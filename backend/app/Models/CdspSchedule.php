@@ -3,33 +3,28 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class CdspSchedule extends Model
 {
-    use SoftDeletes;
-
-    protected $table = 'cdsp_schedules';
-
     protected $fillable = [
-        'title',
-        'description',
-        'location',
-        'start_datetime',
-        'end_datetime',
+        'institution',
+        'event_date',
+        'time_range',
+        'teacher_name',
+        'teacher_email',
+        'teacher_contact',
+        'teacher_position',
+        'participants',
+        'topics',
         'status',
-        'color',
-        'created_by',
+        'approved_at',
+        'rejection_reason',
     ];
 
     protected $casts = [
-        'start_datetime' => 'datetime',
-        'end_datetime'   => 'datetime',
+        'event_date'  => 'date:Y-m-d',
+        'participants' => 'array',
+        'topics'       => 'array',
+        'approved_at'  => 'datetime',
     ];
-
-    public function creator(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'created_by', 'user_id');
-    }
 }

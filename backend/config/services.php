@@ -34,5 +34,10 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
-
+    'apps_script' => [
+        'cdsp_url' => env('APPS_SCRIPT_CDSP_URL'),
+    ],
+    'otp' => [
+        'secret' => env('OTP_SECRET'),
+    ],
 ];

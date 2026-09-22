@@ -10,16 +10,25 @@ return new class extends Migration
     {
         Schema::create('cdsp_schedules', function (Blueprint $table) {
             $table->id();
-            $table->string('title');
-            $table->text('description')->nullable();
-            $table->string('location')->nullable();
-            $table->dateTime('start_datetime');
-            $table->dateTime('end_datetime');
-            $table->enum('status', ['upcoming', 'ongoing', 'completed', 'cancelled'])->default('upcoming');
-            $table->string('color', 7)->default('#1a1d5e');
-            $table->foreignId('created_by')->constrained('users', 'user_id')->cascadeOnDelete();
+            $table->string('institution');
+            $table->date('event_date');
+            $table->string('time_range');
+            $table->string('teacher_name');
+            $table->string('teacher_email');
+            $table->string('teacher_contact');
+            $table->string('teacher_position')->nullable();
+            $table->json('participants');
+            $table->json('topics');
+            $table->enum('status', ['pending_approval', 'approved', 'rejected'])
+                  ->default('pending_approval');
+
+            $table->timestamp('approved_at')->nullable();
+            $table->string('rejection_reason')->nullable();
+
             $table->timestamps();
-            $table->softDeletes();
+
+            $table->index('status');
+            $table->index('event_date');
         });
     }
 

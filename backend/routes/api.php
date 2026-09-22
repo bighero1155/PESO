@@ -32,9 +32,12 @@ Route::get('/config', function () {
     ]);
 });
 
-// CDSP Schedules — public read
+// CDSP Schedules — public read + public submit
+// store() is public (not auth:sanctum) because teachers submit without
+// logging in — OTP email verification (verificationToken) gates it instead.
 Route::get('/cdsp-schedules', [CdspScheduleController::class, 'index']);
 Route::get('/cdsp-schedules/{id}', [CdspScheduleController::class, 'show']);
+Route::post('/cdsp-schedules', [CdspScheduleController::class, 'store']);
 
 // ── Protected ─────────────────────────────────────────────────────────────────
 Route::middleware('auth:sanctum')->group(function () {
@@ -68,8 +71,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/my-applications', [JobApplicationController::class, 'myApplications']);
     Route::delete('/my-applications/{application_id}', [JobApplicationController::class, 'destroy']);
 
-    // ── CDSP Schedules — admin write ──────────────────────────────────────────
-    Route::post('/cdsp-schedules', [CdspScheduleController::class, 'store']);
+    // ── CDSP Schedules — admin actions ────────────────────────────────────────
+    Route::get('/cdsp-schedules-pending', [CdspScheduleController::class, 'pending']);
+    Route::post('/cdsp-schedules/{id}/approve', [CdspScheduleController::class, 'approve']);
+    Route::post('/cdsp-schedules/{id}/reject', [CdspScheduleController::class, 'reject']);
     Route::put('/cdsp-schedules/{id}', [CdspScheduleController::class, 'update']);
     Route::delete('/cdsp-schedules/{id}', [CdspScheduleController::class, 'destroy']);
 });

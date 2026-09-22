@@ -5,183 +5,277 @@ namespace App\Http\Controllers;
 use App\Models\CdspSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class CdspScheduleController extends Controller
 {
     /**
-     * GET /cdsp-schedules
-     * Public — anyone can view schedules.
-     * Accepts optional ?month=2026-06 or ?start=2026-06-01&end=2026-06-30
+     * Public — feeds the CDSP calendar. Only approved rows are ever returned.
      */
-    public function index(Request $request)
+    public function index()
     {
-        $query = CdspSchedule::whereNull('deleted_at')
-            ->orderBy('start_datetime');
-
-        // Optional month filter: ?month=2026-06
-        if ($request->has('month')) {
-            $month = $request->query('month');
-            $query->whereYear('start_datetime', substr($month, 0, 4))
-                  ->whereMonth('start_datetime', substr($month, 5, 2));
-        }
-
-        // Optional range filter: ?start=2026-06-01&end=2026-06-30
-        if ($request->has('start') && $request->has('end')) {
-            $query->whereBetween('start_datetime', [
-                $request->query('start') . ' 00:00:00',
-                $request->query('end')   . ' 23:59:59',
-            ]);
-        }
-
-        // Cast each result explicitly to CdspSchedule to satisfy static analysis
-        $schedules = $query->get()->map(function (CdspSchedule $s) {
-            return $this->format($s);
-        });
-
-        return response()->json($schedules);
+        return CdspSchedule::where('status', 'approved')
+            ->orderBy('event_date')
+            ->get(['id', 'institution', 'event_date', 'time_range', 'participants', 'topics']);
     }
 
     /**
-     * GET /cdsp-schedules/{id}
-     * Public — view a single schedule.
+     * Public — single approved schedule, e.g. for a detail/share link.
      */
-    public function show(int|string $id)
+    public function show(string $id)
     {
-        $schedule = CdspSchedule::whereNull('deleted_at')->find($id);
-
-        if (!$schedule) {
-            return response()->json(['message' => 'Schedule not found'], 404);
-        }
-
-        return response()->json($this->format($schedule));
+        $schedule = CdspSchedule::where('status', 'approved')->findOrFail($id);
+        return response()->json($schedule);
     }
 
     /**
-     * POST /cdsp-schedules
-     * Admin only.
+     * Teacher submits a schedule. Requires a verificationToken proving the
+     * OTP flow (client-side, same as Jobs.tsx) already confirmed their email.
      */
     public function store(Request $request)
     {
-        if ($request->user()->role !== 'admin') {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
-        $validator = Validator::make($request->all(), [
-            'title'          => 'required|string|max:255',
-            'description'    => 'nullable|string',
-            'location'       => 'nullable|string|max:255',
-            'start_datetime' => 'required|date',
-            'end_datetime'   => 'required|date|after_or_equal:start_datetime',
-            'status'         => 'nullable|in:upcoming,ongoing,completed,cancelled',
-            'color'          => 'nullable|string|max:7|regex:/^#[0-9A-Fa-f]{6}$/',
+        $validated = $request->validate([
+            'verificationToken'      => 'required|string',
+            'institution'            => 'required|string|max:255',
+            'event_date'             => 'required|date|after_or_equal:today',
+            'time_range'             => 'required|string|max:100',
+            'teacher_name'           => 'required|string|max:255',
+            'teacher_email'          => 'required|email',
+            'teacher_contact'        => 'required|string|max:20',
+            'teacher_position'       => 'nullable|string|max:255',
+            'participants'           => 'required|array|min:1',
+            'participants.*.label'  => 'required|string|max:100',
+            'participants.*.female' => 'required|integer|min:0',
+            'participants.*.male'   => 'required|integer|min:0',
+            'topics'                 => 'required|array|min:1',
+            'topics.*'               => 'required|string|max:255',
         ]);
 
-        if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
+        if (!$this->isVerifiedToken($validated['teacher_email'], $validated['verificationToken'])) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Your email verification has expired or is invalid. Please verify your email again.',
+            ], 422);
         }
 
         $schedule = CdspSchedule::create([
-            'title'          => $request->title,
-            'description'    => $request->description,
-            'location'       => $request->location,
-            'start_datetime' => $request->start_datetime,
-            'end_datetime'   => $request->end_datetime,
-            'status'         => $request->status ?? 'upcoming',
-            'color'          => $request->color ?? '#1a1d5e',
-            'created_by'     => $request->user()->user_id,
+            'institution'      => $validated['institution'],
+            'event_date'       => $validated['event_date'],
+            'time_range'       => $validated['time_range'],
+            'teacher_name'     => $validated['teacher_name'],
+            'teacher_email'    => $validated['teacher_email'],
+            'teacher_contact'  => $validated['teacher_contact'],
+            'teacher_position' => $validated['teacher_position'] ?? null,
+            'participants'     => $validated['participants'],
+            'topics'           => $validated['topics'],
+            'status'           => 'pending_approval',
         ]);
+
+        $this->notifyAdminViaAppsScript($schedule);
+
+        // Backup log to Google Sheets — best-effort, never blocks the
+        // response even if it fails. Remove this line if you'd rather the
+        // backup only run manually / on-demand instead of every submission.
+        $this->logCdspBackupViaAppsScript($schedule);
 
         return response()->json([
-            'message'  => 'Schedule created successfully',
-            'schedule' => $this->format($schedule),
-        ], 201);
-    }
-
-    /**
-     * PUT /cdsp-schedules/{id}
-     * Admin only.
-     */
-    public function update(Request $request, int|string $id)
-    {
-        if ($request->user()->role !== 'admin') {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
-        $schedule = CdspSchedule::whereNull('deleted_at')->find($id);
-
-        if (!$schedule) {
-            return response()->json(['message' => 'Schedule not found'], 404);
-        }
-
-        $validator = Validator::make($request->all(), [
-            'title'          => 'sometimes|required|string|max:255',
-            'description'    => 'nullable|string',
-            'location'       => 'nullable|string|max:255',
-            'start_datetime' => 'sometimes|required|date',
-            'end_datetime'   => 'sometimes|required|date|after_or_equal:start_datetime',
-            'status'         => 'nullable|in:upcoming,ongoing,completed,cancelled',
-            'color'          => 'nullable|string|max:7|regex:/^#[0-9A-Fa-f]{6}$/',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
-        }
-
-        $schedule->update($request->only([
-            'title',
-            'description',
-            'location',
-            'start_datetime',
-            'end_datetime',
-            'status',
-            'color',
-        ]));
-
-        return response()->json([
-            'message'  => 'Schedule updated successfully',
-            'schedule' => $this->format($schedule->fresh()),
+            'success' => true,
+            'message' => 'Submitted! Your CDSP schedule is now awaiting admin approval.',
         ]);
     }
 
     /**
-     * DELETE /cdsp-schedules/{id}
-     * Admin only — soft delete.
+     * Admin — list everything awaiting approval.
      */
-    public function destroy(Request $request, int|string $id)
+    public function pending()
     {
-        if ($request->user()->role !== 'admin') {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
-
-        $schedule = CdspSchedule::whereNull('deleted_at')->find($id);
-
-        if (!$schedule) {
-            return response()->json(['message' => 'Schedule not found'], 404);
-        }
-
-        $schedule->delete();
-
-        return response()->json(['message' => 'Schedule deleted successfully']);
+        return CdspSchedule::where('status', 'pending_approval')
+            ->orderBy('created_at')
+            ->get();
     }
 
     /**
-     * Shared response shape.
-     * start/end keys match what FullCalendar expects on the frontend.
+     * Admin — approve a submission. It becomes visible on the public calendar
+     * immediately and the teacher gets notified via Apps Script/Gmail.
      */
-    private function format(CdspSchedule $s): array
+    public function approve(string $id)
     {
-        return [
-            'id'          => $s->id,
-            'title'       => $s->title,
-            'description' => $s->description,
-            'location'    => $s->location,
-            'start'       => $s->start_datetime->toIso8601String(),
-            'end'         => $s->end_datetime->toIso8601String(),
-            'status'      => $s->status,
-            'color'       => $s->color,
-            'created_by'  => $s->created_by,
-            'created_at'  => $s->created_at?->toIso8601String(),
-        ];
+        $schedule = CdspSchedule::findOrFail($id);
+
+        $schedule->update([
+            'status'      => 'approved',
+            'approved_at' => now(),
+        ]);
+
+        $this->sendStatusEmailViaAppsScript($schedule, 'approved');
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Admin — reject a submission, optionally with a reason sent to the teacher.
+     */
+    public function reject(Request $request, string $id)
+    {
+        $schedule = CdspSchedule::findOrFail($id);
+
+        $validated = $request->validate([
+            'reason' => 'nullable|string|max:500',
+        ]);
+
+        $schedule->update([
+            'status'           => 'rejected',
+            'rejection_reason' => $validated['reason'] ?? null,
+        ]);
+
+        $this->sendStatusEmailViaAppsScript($schedule, 'rejected');
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Admin — edit any field on a schedule (e.g. fix a typo before approving).
+     */
+    public function update(Request $request, string $id)
+    {
+        $schedule = CdspSchedule::findOrFail($id);
+
+        $validated = $request->validate([
+            'institution'            => 'sometimes|string|max:255',
+            'event_date'             => 'sometimes|date',
+            'time_range'             => 'sometimes|string|max:100',
+            'teacher_name'           => 'sometimes|string|max:255',
+            'teacher_email'          => 'sometimes|email',
+            'teacher_contact'        => 'sometimes|string|max:20',
+            'teacher_position'       => 'nullable|string|max:255',
+            'participants'           => 'sometimes|array|min:1',
+            'topics'                 => 'sometimes|array|min:1',
+        ]);
+
+        $schedule->update($validated);
+
+        return response()->json(['success' => true, 'schedule' => $schedule]);
+    }
+
+    public function destroy(string $id)
+    {
+        CdspSchedule::findOrFail($id)->delete();
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Notifies the PESO admin (the Apps Script project owner's own inbox)
+     * that a new schedule needs review. No admin email is passed from
+     * Laravel — the script resolves its own owner's address internally.
+     */
+    private function notifyAdminViaAppsScript(CdspSchedule $schedule): void
+    {
+        Http::post(config('services.apps_script.cdsp_url'), [
+            'action'         => 'sendCdspAdminNotification',
+            'institution'    => $schedule->institution,
+            'date'           => $schedule->event_date->format('F j, Y'),
+            'time'           => $schedule->time_range,
+            'teacherName'    => $schedule->teacher_name,
+            'teacherEmail'   => $schedule->teacher_email,
+            'teacherContact' => $schedule->teacher_contact,
+        ]);
+    }
+
+    /**
+     * Notifies the teacher that their schedule was approved/rejected.
+     */
+    private function sendStatusEmailViaAppsScript(CdspSchedule $schedule, string $status): void
+    {
+        Http::post(config('services.apps_script.cdsp_url'), [
+            'action'       => 'sendCdspStatusEmail',
+            'email'        => $schedule->teacher_email,
+            'name'         => $schedule->teacher_name,
+            'status'       => $status,
+            'institution'  => $schedule->institution,
+            'date'         => $schedule->event_date->format('F j, Y'),
+            'time'         => $schedule->time_range,
+            'participants' => $schedule->participants,
+            'topics'       => $schedule->topics,
+            'reason'       => $schedule->rejection_reason,
+        ]);
+    }
+
+    /**
+     * Fire-and-forget backup log to a Google Sheet, independent of the
+     * database write above (which already succeeded by the time this runs).
+     * Wrapped in try/catch and given a short timeout so a slow/broken Apps
+     * Script call can never fail or delay the teacher's actual submission —
+     * this is a safety net, not a dependency.
+     */
+    private function logCdspBackupViaAppsScript(CdspSchedule $schedule): void
+    {
+        try {
+            Http::timeout(5)->post(config('services.apps_script.cdsp_url'), [
+                'action'          => 'logCdspBackup',
+                'institution'     => $schedule->institution,
+                'eventDate'       => $schedule->event_date->format('Y-m-d'),
+                'timeRange'       => $schedule->time_range,
+                'teacherName'     => $schedule->teacher_name,
+                'teacherEmail'    => $schedule->teacher_email,
+                'teacherContact'  => $schedule->teacher_contact,
+                'teacherPosition' => $schedule->teacher_position,
+                'participants'    => $schedule->participants,
+                'topics'          => $schedule->topics,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('CDSP Sheets backup failed: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Verifies a token issued by the SAME HMAC scheme as Jobs.gs's signToken_():
+     *   token = base64url(email + "|" + expiryEpochMs) + "." + base64url(HMAC-SHA256(payloadB64, secret))
+     */
+    private function isVerifiedToken(string $email, string $token): bool
+    {
+        $parts = explode('.', $token);
+        if (count($parts) !== 2) {
+            return false;
+        }
+
+        [$payloadB64, $sigB64] = $parts;
+
+        $expectedSig = $this->base64UrlEncode(
+            hash_hmac('sha256', $payloadB64, config('services.otp.secret'), true)
+        );
+
+        if (!hash_equals($expectedSig, $sigB64)) {
+            return false;
+        }
+
+        $payload = $this->base64UrlDecode($payloadB64);
+        $split   = explode('|', $payload);
+        if (count($split) !== 2) {
+            return false;
+        }
+
+        [$tokenEmail, $expiry] = $split;
+
+        if (strtolower(trim($tokenEmail)) !== strtolower(trim($email))) {
+            return false;
+        }
+
+        if (!is_numeric($expiry) || (int) $expiry < (int) (microtime(true) * 1000)) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function base64UrlEncode(string $data): string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+
+    private function base64UrlDecode(string $data): string
+    {
+        $padded = str_pad($data, strlen($data) % 4 === 0 ? strlen($data) : strlen($data) + 4 - (strlen($data) % 4), '=');
+        return base64_decode(strtr($padded, '-_', '+/'));
     }
 }

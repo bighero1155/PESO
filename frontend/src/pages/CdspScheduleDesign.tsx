@@ -1,0 +1,662 @@
+import React, { useState } from "react";
+import { createPortal } from "react-dom";
+import isEmail from "validator/lib/isEmail";
+import type {
+  CdspEvent, CdspPhoto, SummaryModalType, SubmitFormState,
+} from "./CdspSchedulePage";
+import {
+  MONTH_NAMES, DAY_NAMES, formatEventDateLabel, eventSortKey, totalForEvent,
+  getParticipantGroupBreakdown, getInstitutionBreakdown,
+  PARTICIPANT_GROUP_OPTIONS, EMPTY_SUBMIT_FORM,
+  sendCdspOtp, verifyCdspOtp, submitCdspSchedule,
+} from "./CdspSchedulePage";
+
+// ── Design tokens ──────────────────────────────────────────────────────────────
+
+const PESO_NAVY = "#1a1d5e";
+const PESO_RED  = "#c0151a";
+const PESO_GOLD = "#e8a800";
+
+const getThStyle = (isMobile: boolean): React.CSSProperties => ({
+  textAlign: "left", padding: isMobile ? "7px 10px" : "8px 12px",
+  fontSize: isMobile ? "0.62rem" : "0.66rem", fontWeight: 700, letterSpacing: 0.5,
+  textTransform: "uppercase", color: "#94a3b8", whiteSpace: "nowrap",
+});
+const getThStyleRight = (isMobile: boolean): React.CSSProperties => ({ ...getThStyle(isMobile), textAlign: "right" });
+const getTdStyle = (isMobile: boolean): React.CSSProperties => ({
+  padding: isMobile ? "7px 10px" : "8px 12px", color: "#5a5a7a", fontSize: isMobile ? "0.8rem" : "0.85rem",
+});
+const getTdStyleRight = (isMobile: boolean): React.CSSProperties => ({ ...getTdStyle(isMobile), textAlign: "right" });
+
+const inputStyle = (isMobile: boolean): React.CSSProperties => ({
+  width: "100%", padding: isMobile ? "11px 14px" : "12px 16px",
+  border: "1.5px solid rgba(26,29,94,0.15)", borderRadius: 8,
+  fontSize: isMobile ? "1rem" : "0.93rem", color: PESO_NAVY, background: "white",
+  fontFamily: "'Source Sans 3', sans-serif", outline: "none", boxSizing: "border-box",
+});
+const labelStyle: React.CSSProperties = {
+  display: "block", fontSize: "0.78rem", fontWeight: 700, color: PESO_NAVY,
+  marginBottom: 6, letterSpacing: 0.5,
+};
+
+// ── Shared small components ────────────────────────────────────────────────────
+
+function ScrollableTable({ children, isMobile, minWidth }: { children: React.ReactNode; isMobile: boolean; minWidth: number }) {
+  return (
+    <div style={{ border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10, overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+      <table style={{ width: "100%", minWidth: isMobile ? minWidth : "100%", borderCollapse: "collapse" }}>{children}</table>
+    </div>
+  );
+}
+
+function ScrollHint({ isMobile }: { isMobile: boolean }) {
+  if (!isMobile) return null;
+  return <p style={{ fontSize: "0.68rem", color: "#94a3b8", fontStyle: "italic", margin: "0 0 6px" }}>← Swipe table to see more →</p>;
+}
+
+// ── Breakdown tables ────────────────────────────────────────────────────────────
+
+function ActivitiesBreakdown({ isMobile, events }: { isMobile: boolean; events: CdspEvent[] }) {
+  const rows = [...events].sort((a, b) => eventSortKey(b.date).localeCompare(eventSortKey(a.date)));
+  const th = getThStyle(isMobile), thR = getThStyleRight(isMobile), td = getTdStyle(isMobile), tdR = getTdStyleRight(isMobile);
+  return (
+    <>
+      <ScrollHint isMobile={isMobile} />
+      <ScrollableTable isMobile={isMobile} minWidth={560}>
+        <thead><tr style={{ background: "#f4f4f6" }}><th style={th}>Date</th><th style={th}>Institution</th><th style={thR}>Participants</th></tr></thead>
+        <tbody>
+          {rows.map((ev, i) => (
+            <tr key={i} style={{ borderTop: "1px solid rgba(26,29,94,0.06)" }}>
+              <td style={{ ...td, color: PESO_NAVY, fontWeight: 600, whiteSpace: "nowrap" }}>{formatEventDateLabel(ev.date)}</td>
+              <td style={{ ...td, whiteSpace: isMobile ? "nowrap" : "normal" }}>{ev.institution}</td>
+              <td style={{ ...tdR, fontWeight: 700, color: PESO_NAVY, whiteSpace: "nowrap" }}>{totalForEvent(ev)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </ScrollableTable>
+    </>
+  );
+}
+
+function ParticipantsBreakdown({ isMobile, events }: { isMobile: boolean; events: CdspEvent[] }) {
+  const groupRows = getParticipantGroupBreakdown(events);
+  const institutionRows = [...getInstitutionBreakdown(events)].sort((a, b) => b.totalParticipants - a.totalParticipants);
+  const grandTotal = groupRows.reduce((s, g) => s + g.female + g.male, 0);
+  const th = getThStyle(isMobile), thR = getThStyleRight(isMobile), td = getTdStyle(isMobile), tdR = getTdStyleRight(isMobile);
+  return (
+    <>
+      <p style={{ margin: "0 0 8px", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: PESO_RED }}>By Participant Group</p>
+      <ScrollHint isMobile={isMobile} />
+      <div style={{ marginBottom: 20 }}>
+        <ScrollableTable isMobile={isMobile} minWidth={420}>
+          <thead><tr style={{ background: "#f4f4f6" }}><th style={th}>Group</th><th style={thR}>Female</th><th style={thR}>Male</th><th style={thR}>Total</th></tr></thead>
+          <tbody>
+            {groupRows.map((g, i) => (
+              <tr key={i} style={{ borderTop: "1px solid rgba(26,29,94,0.06)" }}>
+                <td style={{ ...td, color: PESO_NAVY, fontWeight: 600, whiteSpace: "nowrap" }}>{g.label}</td>
+                <td style={{ ...tdR, whiteSpace: "nowrap" }}>{g.female}</td>
+                <td style={{ ...tdR, whiteSpace: "nowrap" }}>{g.male}</td>
+                <td style={{ ...tdR, fontWeight: 700, color: PESO_NAVY, whiteSpace: "nowrap" }}>{g.female + g.male}</td>
+              </tr>
+            ))}
+            <tr style={{ borderTop: "1.5px solid rgba(26,29,94,0.12)", background: "#fff1f2" }}>
+              <td colSpan={3} style={{ ...td, color: PESO_RED, fontWeight: 700, whiteSpace: "nowrap" }}>Grand Total</td>
+              <td style={{ ...tdR, color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{grandTotal}</td>
+            </tr>
+          </tbody>
+        </ScrollableTable>
+      </div>
+      <p style={{ margin: "0 0 8px", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: PESO_RED }}>By Institution</p>
+      <ScrollHint isMobile={isMobile} />
+      <ScrollableTable isMobile={isMobile} minWidth={480}>
+        <thead><tr style={{ background: "#f4f4f6" }}><th style={th}>Institution</th><th style={thR}>Total Participants</th></tr></thead>
+        <tbody>
+          {institutionRows.map((row, i) => (
+            <tr key={i} style={{ borderTop: "1px solid rgba(26,29,94,0.06)" }}>
+              <td style={{ ...td, color: PESO_NAVY, fontWeight: 600, whiteSpace: isMobile ? "nowrap" : "normal" }}>{row.institution}</td>
+              <td style={{ ...tdR, fontWeight: 700, color: PESO_NAVY, whiteSpace: "nowrap" }}>{row.totalParticipants}</td>
+            </tr>
+          ))}
+        </tbody>
+      </ScrollableTable>
+    </>
+  );
+}
+
+function InstitutionsBreakdown({ isMobile, events }: { isMobile: boolean; events: CdspEvent[] }) {
+  const rows = getInstitutionBreakdown(events);
+  const th = getThStyle(isMobile), thR = getThStyleRight(isMobile), td = getTdStyle(isMobile), tdR = getTdStyleRight(isMobile);
+  return (
+    <>
+      <ScrollHint isMobile={isMobile} />
+      <ScrollableTable isMobile={isMobile} minWidth={520}>
+        <thead><tr style={{ background: "#f4f4f6" }}><th style={th}>Institution</th><th style={thR}>Visits</th><th style={thR}>Total Participants</th></tr></thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i} style={{ borderTop: "1px solid rgba(26,29,94,0.06)" }}>
+              <td style={{ ...td, color: PESO_NAVY, fontWeight: 600, whiteSpace: isMobile ? "nowrap" : "normal" }}>{row.institution}</td>
+              <td style={{ ...tdR, whiteSpace: "nowrap" }}>{row.visits}</td>
+              <td style={{ ...tdR, fontWeight: 700, color: PESO_NAVY, whiteSpace: "nowrap" }}>{row.totalParticipants}</td>
+            </tr>
+          ))}
+        </tbody>
+      </ScrollableTable>
+    </>
+  );
+}
+
+// ── Image Lightbox ────────────────────────────────────────────────────────────
+
+function ImageLightbox({ photo, institution, onClose }: { photo: CdspPhoto; institution: string; onClose: () => void }) {
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return createPortal(
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 2000, background: "rgba(10,11,38,0.92)", display: "flex", alignItems: "center", justifyContent: "center", padding: "48px 24px", cursor: "zoom-out" }}>
+      <button onClick={(e) => { e.stopPropagation(); onClose(); }} aria-label="Close" style={{ position: "fixed", top: 20, right: 24, width: 42, height: 42, borderRadius: "50%", border: "1.5px solid rgba(255,255,255,0.3)", background: "rgba(255,255,255,0.08)", color: "white", fontSize: "1.3rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2001 }}>✕</button>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+        <img src={photo.src} alt={photo.alt} onClick={(e) => e.stopPropagation()} style={{ maxWidth: "90vw", maxHeight: "82vh", objectFit: "contain", borderRadius: 10, boxShadow: "0 24px 80px rgba(0,0,0,0.5)", cursor: "default", display: "block" }} />
+        <span style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: PESO_GOLD, textAlign: "center" }}>{institution}</span>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+// ── Day Detail Modal ──────────────────────────────────────────────────────────
+
+function DayModal({ day, month, year, events, onClose, onOpenLightbox, isMobile }: {
+  day: number; month: number; year: number; events: (CdspEvent & { day: number })[];
+  onClose: () => void; onOpenLightbox: (photo: CdspPhoto, institution: string) => void; isMobile: boolean;
+}) {
+  return (
+    <>
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,0.45)", backdropFilter: "blur(3px)" }} />
+      <div style={{ position: "fixed", inset: 0, zIndex: 1001, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 10 : 16 }}>
+        <div style={{ background: "white", borderRadius: 16, width: "100%", maxWidth: 460, boxShadow: "0 24px 64px rgba(0,0,0,0.2)", overflow: "hidden", animation: "modalIn 0.2s ease", maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
+          <div style={{ background: PESO_NAVY, padding: isMobile ? "14px 16px" : "18px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+            <div>
+              <p style={{ color: PESO_GOLD, fontSize: "0.68rem", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: "0 0 3px" }}>CDSP Activity</p>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1.2rem", margin: 0 }}>{MONTH_NAMES[month - 1]} {day}, {year}</h2>
+            </div>
+            <button onClick={onClose} aria-label="Close" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "50%", width: 32, height: 32, color: "white", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
+          </div>
+          <div style={{ overflowY: "auto", flex: 1, padding: isMobile ? "16px 14px" : "20px 24px" }}>
+            {events.map((ev, i) => (
+              <div key={i} style={{ paddingBottom: i === events.length - 1 ? 0 : 20, marginBottom: i === events.length - 1 ? 0 : 20, borderBottom: i === events.length - 1 ? "none" : "1.5px solid rgba(26,29,94,0.08)" }}>
+                <h3 style={{ fontFamily: "'Playfair Display', serif", color: PESO_NAVY, fontSize: "1.1rem", margin: "0 0 14px", lineHeight: 1.3 }}>{ev.institution}</h3>
+                <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 16 }}>
+                  <span style={{ fontSize: "1rem" }}>🕐</span>
+                  <div>
+                    <p style={{ margin: 0, fontSize: "0.68rem", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: PESO_RED }}>Time</p>
+                    <p style={{ margin: "2px 0 0", fontSize: "0.88rem", color: "#5a5a7a" }}>{ev.time}</p>
+                  </div>
+                </div>
+                <p style={{ margin: "0 0 8px", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: PESO_RED }}>Participants</p>
+                <ScrollHint isMobile={isMobile} />
+                <div style={{ marginBottom: 16 }}>
+                  <ScrollableTable isMobile={isMobile} minWidth={380}>
+                    <thead><tr style={{ background: "#f4f4f6" }}><th style={getThStyle(isMobile)}>Group</th><th style={getThStyleRight(isMobile)}>Female</th><th style={getThStyleRight(isMobile)}>Male</th><th style={getThStyleRight(isMobile)}>Total</th></tr></thead>
+                    <tbody>
+                      {ev.participants.map((group, gi) => (
+                        <tr key={gi} style={{ borderTop: "1px solid rgba(26,29,94,0.06)" }}>
+                          <td style={{ ...getTdStyle(isMobile), color: PESO_NAVY, fontWeight: 600, whiteSpace: "nowrap" }}>{group.label}</td>
+                          <td style={{ ...getTdStyleRight(isMobile), whiteSpace: "nowrap" }}>{group.female}</td>
+                          <td style={{ ...getTdStyleRight(isMobile), whiteSpace: "nowrap" }}>{group.male}</td>
+                          <td style={{ ...getTdStyleRight(isMobile), fontWeight: 700, whiteSpace: "nowrap" }}>{group.female + group.male}</td>
+                        </tr>
+                      ))}
+                      <tr style={{ borderTop: "1.5px solid rgba(26,29,94,0.12)", background: "#fff1f2" }}>
+                        <td colSpan={3} style={{ ...getTdStyle(isMobile), color: PESO_RED, fontWeight: 700, whiteSpace: "nowrap" }}>Grand Total</td>
+                        <td style={{ ...getTdStyleRight(isMobile), color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{ev.participants.reduce((sum, g) => sum + g.female + g.male, 0)}</td>
+                      </tr>
+                    </tbody>
+                  </ScrollableTable>
+                </div>
+                <p style={{ margin: "0 0 8px", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: PESO_RED }}>Topics Requested</p>
+                <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4, marginBottom: 16 }}>
+                  {ev.topics.map((topic, idx) => <li key={idx} style={{ fontSize: "0.88rem", color: "#5a5a7a", lineHeight: 1.5 }}>{topic}</li>)}
+                </ul>
+                <p style={{ margin: "0 0 8px", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 1.5, textTransform: "uppercase", color: PESO_RED }}>Photos</p>
+                {ev.images.length > 0 ? (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+                    {ev.images.map((photo, pi) => (
+                      <div key={pi} onClick={() => onOpenLightbox(photo, ev.institution)} style={{ aspectRatio: "4/3", borderRadius: 8, overflow: "hidden", cursor: "zoom-in", border: "1px solid rgba(26,29,94,0.08)" }}>
+                        <img src={photo.src} alt={photo.alt} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+                    {Array.from({ length: ev.placeholderCount }).map((_, pi) => (
+                      <div key={pi} style={{ aspectRatio: "4/3", borderRadius: 8, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, background: "rgba(26,29,94,0.03)", border: "1.5px dashed rgba(26,29,94,0.14)" }}>
+                        <span style={{ fontSize: "1.1rem", opacity: 0.3 }}>🖼️</span>
+                        <span style={{ fontSize: "0.55rem", fontWeight: 700, color: "#9a9ab0", letterSpacing: 0.3, textAlign: "center", padding: "0 4px" }}>Photo coming soon</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div style={{ padding: isMobile ? "12px 16px" : "14px 24px", borderTop: "1px solid #f0f0f4", display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
+            <button onClick={onClose} style={{ background: PESO_NAVY, color: "white", border: "none", borderRadius: 8, padding: "10px 24px", fontWeight: 700, fontSize: "0.88rem", cursor: "pointer" }}>Close</button>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ── Summary Detail Modal ───────────────────────────────────────────────────────
+
+function SummaryModal({ type, onClose, isMobile, events }: { type: SummaryModalType; onClose: () => void; isMobile: boolean; events: CdspEvent[] }) {
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const titles: Record<SummaryModalType, string> = { activities: "CDSP Activities Conducted", participants: "Total Participants Reached", institutions: "Institutions Visited" };
+  const subtitles: Record<SummaryModalType, string> = { activities: "Every scheduled activity, most recent first.", participants: "Broken down by participant group and by institution.", institutions: "Every institution visited, with visit count and reach." };
+
+  return createPortal(
+    <>
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1500, background: "rgba(0,0,0,0.45)", backdropFilter: "blur(3px)" }} />
+      <div style={{ position: "fixed", inset: 0, zIndex: 1501, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 10 : 16 }}>
+        <div style={{ background: "white", borderRadius: 16, width: "100%", maxWidth: 560, boxShadow: "0 24px 64px rgba(0,0,0,0.2)", overflow: "hidden", animation: "modalIn 0.2s ease", maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
+          <div style={{ background: PESO_NAVY, padding: isMobile ? "14px 16px" : "18px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+            <div>
+              <p style={{ color: PESO_GOLD, fontSize: "0.68rem", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: "0 0 3px" }}>Summary Breakdown</p>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: isMobile ? "1.05rem" : "1.2rem", margin: 0 }}>{titles[type]}</h2>
+            </div>
+            <button onClick={onClose} aria-label="Close" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "50%", width: 32, height: 32, color: "white", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
+          </div>
+          <div style={{ overflowY: "auto", flex: 1, padding: isMobile ? "16px 14px" : "20px 24px" }}>
+            <p style={{ margin: "0 0 16px", fontSize: "0.85rem", color: "#5a5a7a", lineHeight: 1.5 }}>{subtitles[type]}</p>
+            {type === "activities" && <ActivitiesBreakdown isMobile={isMobile} events={events} />}
+            {type === "participants" && <ParticipantsBreakdown isMobile={isMobile} events={events} />}
+            {type === "institutions" && <InstitutionsBreakdown isMobile={isMobile} events={events} />}
+          </div>
+          <div style={{ padding: isMobile ? "12px 16px" : "14px 24px", borderTop: "1px solid #f0f0f4", display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
+            <button onClick={onClose} style={{ background: PESO_NAVY, color: "white", border: "none", borderRadius: 8, padding: "10px 24px", fontWeight: 700, fontSize: "0.88rem", cursor: "pointer" }}>Close</button>
+          </div>
+        </div>
+      </div>
+    </>,
+    document.body
+  );
+}
+
+// ── Teacher Submission Modal (form + OTP) ──────────────────────────────────────
+
+function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () => void; onSubmitted: () => void; isMobile: boolean }) {
+  const [form, setForm] = useState<SubmitFormState>(EMPTY_SUBMIT_FORM);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [verified, setVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const update = (patch: Partial<SubmitFormState>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  const addParticipantGroup = () => update({ participants: [...form.participants, { label: "Junior High School", female: 0, male: 0 }] });
+  const removeParticipantGroup = (i: number) => update({ participants: form.participants.filter((_, idx) => idx !== i) });
+  const updateParticipantGroup = (i: number, patch: Partial<SubmitFormState["participants"][0]>) =>
+    update({ participants: form.participants.map((g, idx) => (idx === i ? { ...g, ...patch } : g)) });
+
+  const addTopic = () => update({ topics: [...form.topics, ""] });
+  const removeTopic = (i: number) => update({ topics: form.topics.filter((_, idx) => idx !== i) });
+  const updateTopic = (i: number, value: string) => update({ topics: form.topics.map((t, idx) => (idx === i ? value : t)) });
+
+  const handleSendOtp = async () => {
+    if (!isEmail(form.teacher_email.trim())) { setOtpError("Please enter a valid email first."); return; }
+    setOtpSending(true); setOtpError(null);
+    const result = await sendCdspOtp(form.teacher_email.trim());
+    setOtpSending(false);
+    if (result.success) setOtpSent(true);
+    else setOtpError(result.error || "Failed to send verification code.");
+  };
+
+  const handleVerifyOtp = async () => {
+    if (!otpCode.trim()) { setOtpError("Please enter the code sent to your email."); return; }
+    setOtpVerifying(true); setOtpError(null);
+    const result = await verifyCdspOtp(form.teacher_email.trim(), otpCode.trim());
+    setOtpVerifying(false);
+    if (result.success && result.token) { setVerified(true); setVerificationToken(result.token); }
+    else setOtpError(result.error || "Incorrect or expired code.");
+  };
+
+  const handleChangeEmail = () => {
+    setOtpSent(false); setOtpCode(""); setVerified(false); setVerificationToken(null); setOtpError(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitError(null);
+
+    if (!verified || !verificationToken) { setSubmitError("Please verify your email before submitting."); return; }
+    if (!form.institution.trim() || !form.event_date || !form.time_range.trim()) { setSubmitError("Please fill in institution, date, and time."); return; }
+    if (!form.teacher_name.trim() || !form.teacher_contact.trim()) { setSubmitError("Please fill in your name and contact number."); return; }
+    if (form.topics.filter((t) => t.trim()).length === 0) { setSubmitError("Please add at least one topic."); return; }
+
+    setSubmitting(true);
+    const result = await submitCdspSchedule(form, verificationToken);
+    setSubmitting(false);
+
+    if (result.success) onSubmitted();
+    else setSubmitError(result.error || "Something went wrong. Please try again.");
+  };
+
+  const input = inputStyle(isMobile);
+
+  return createPortal(
+    <>
+      <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1800, background: "rgba(0,0,0,0.45)", backdropFilter: "blur(3px)" }} />
+      <div style={{ position: "fixed", inset: 0, zIndex: 1801, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? 10 : 16 }}>
+        <div style={{ background: "white", borderRadius: 16, width: "100%", maxWidth: 560, boxShadow: "0 24px 64px rgba(0,0,0,0.2)", overflow: "hidden", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
+          <div style={{ background: PESO_RED, padding: isMobile ? "16px 18px" : "20px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+            <div>
+              <p style={{ color: PESO_GOLD, fontSize: "0.68rem", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: "0 0 3px" }}>Submit a Schedule</p>
+              <h2 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1.15rem", margin: 0 }}>Request a CDSP Activity</h2>
+            </div>
+            <button onClick={onClose} aria-label="Close" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "50%", width: 32, height: 32, color: "white", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
+          </div>
+
+          <form onSubmit={handleSubmit} style={{ overflowY: "auto", padding: isMobile ? "18px" : "26px 28px", display: "flex", flexDirection: "column", gap: 16 }}>
+            {submitError && (
+              <div style={{ background: "rgba(192,21,26,0.08)", border: "1.5px solid rgba(192,21,26,0.25)", borderRadius: 8, padding: "12px 16px", color: PESO_RED, fontSize: "0.85rem", fontWeight: 600 }}>{submitError}</div>
+            )}
+
+            <div>
+              <label style={labelStyle}>Institution *</label>
+              <input type="text" value={form.institution} onChange={(e) => update({ institution: e.target.value })} placeholder="e.g. Bungsuan National High School, Dumarao, Capiz" style={input} />
+            </div>
+
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 160px" }}>
+                <label style={labelStyle}>Date *</label>
+                <input type="date" value={form.event_date} onChange={(e) => update({ event_date: e.target.value })} style={input} />
+              </div>
+              <div style={{ flex: "1 1 200px" }}>
+                <label style={labelStyle}>Time *</label>
+                <input type="text" value={form.time_range} onChange={(e) => update({ time_range: e.target.value })} placeholder="8:00 a.m. – 11:00 a.m." style={input} />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <div style={{ flex: "1 1 200px" }}>
+                <label style={labelStyle}>Your Name *</label>
+                <input type="text" value={form.teacher_name} onChange={(e) => update({ teacher_name: e.target.value })} placeholder="Juan dela Cruz" style={input} />
+              </div>
+              <div style={{ flex: "1 1 200px" }}>
+                <label style={labelStyle}>Position (optional)</label>
+                <input type="text" value={form.teacher_position} onChange={(e) => update({ teacher_position: e.target.value })} placeholder="e.g. Guidance Counselor" style={input} />
+              </div>
+            </div>
+
+            <div>
+              <label style={labelStyle}>Contact Number *</label>
+              <input type="text" value={form.teacher_contact} onChange={(e) => update({ teacher_contact: e.target.value })} placeholder="09XXXXXXXXX" style={input} />
+            </div>
+
+            {/* Email + OTP */}
+            <div>
+              <label style={labelStyle}>Email Address *</label>
+              {verified ? (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 8, border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)" }}>
+                  <span style={{ color: "#2f8a48", fontWeight: 700, fontSize: "0.92rem" }}>✓ {form.teacher_email.trim()}</span>
+                  <button type="button" onClick={handleChangeEmail} style={{ background: "transparent", border: "none", color: PESO_RED, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer" }}>Change</button>
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input type="email" value={form.teacher_email} onChange={(e) => update({ teacher_email: e.target.value })} placeholder="juandelacruz@gmail.com" disabled={otpSent} style={{ ...input, flex: "1 1 180px", opacity: otpSent ? 0.7 : 1 }} />
+                    {!otpSent && (
+                      <button type="button" onClick={handleSendOtp} disabled={otpSending || !isEmail(form.teacher_email.trim())}
+                        style={{ flex: "0 0 auto", background: !isEmail(form.teacher_email.trim()) ? "#ccc" : PESO_RED, color: "white", border: "none", padding: "0 18px", borderRadius: 8, fontWeight: 700, fontSize: "0.85rem", cursor: !isEmail(form.teacher_email.trim()) ? "not-allowed" : "pointer" }}>
+                        {otpSending ? "Sending…" : "Send Code"}
+                      </button>
+                    )}
+                  </div>
+                  {otpSent && (
+                    <div style={{ marginTop: 10 }}>
+                      <p style={{ color: "#9a9ab0", fontSize: "0.8rem", margin: "0 0 8px" }}>Code sent to <strong style={{ color: PESO_NAVY }}>{form.teacher_email.trim()}</strong>. Check your inbox and spam folder.</p>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <input value={otpCode} onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit code" style={{ ...input, flex: "1 1 140px", letterSpacing: 4, fontWeight: 700, textAlign: "center" }} />
+                        <button type="button" onClick={handleVerifyOtp} disabled={otpCode.length !== 6 || otpVerifying}
+                          style={{ flex: "0 0 auto", background: otpCode.length !== 6 ? "#ccc" : PESO_NAVY, color: "white", border: "none", padding: "0 18px", borderRadius: 8, fontWeight: 700, fontSize: "0.85rem", cursor: otpCode.length !== 6 ? "not-allowed" : "pointer" }}>
+                          {otpVerifying ? "Verifying…" : "Verify"}
+                        </button>
+                      </div>
+                      <button type="button" onClick={handleSendOtp} style={{ background: "transparent", border: "none", color: PESO_RED, fontSize: "0.78rem", fontWeight: 700, cursor: "pointer", padding: "6px 0 0" }}>Resend code</button>
+                    </div>
+                  )}
+                  {otpError && <p style={{ color: PESO_RED, fontSize: "0.78rem", marginTop: 8 }}>⚠️ {otpError}</p>}
+                </>
+              )}
+            </div>
+
+            {/* Participant groups */}
+            <div>
+              <label style={labelStyle}>Participants *</label>
+              {form.participants.map((group, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <div style={{ flex: "1 1 160px" }}>
+                    <select value={group.label} onChange={(e) => updateParticipantGroup(i, { label: e.target.value })} style={input}>
+                      {PARTICIPANT_GROUP_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                    </select>
+                  </div>
+                  <input type="number" min={0} value={group.female} onChange={(e) => updateParticipantGroup(i, { female: Number(e.target.value) })} placeholder="Female" style={{ ...input, flex: "0 1 90px" }} />
+                  <input type="number" min={0} value={group.male} onChange={(e) => updateParticipantGroup(i, { male: Number(e.target.value) })} placeholder="Male" style={{ ...input, flex: "0 1 90px" }} />
+                  {form.participants.length > 1 && (
+                    <button type="button" onClick={() => removeParticipantGroup(i)} style={{ background: "transparent", border: "none", color: PESO_RED, cursor: "pointer", fontSize: "1.1rem", padding: "0 6px" }}>✕</button>
+                  )}
+                </div>
+              ))}
+              <button type="button" onClick={addParticipantGroup} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another group</button>
+            </div>
+
+            {/* Topics */}
+            <div>
+              <label style={labelStyle}>Topics Requested *</label>
+              {form.topics.map((topic, i) => (
+                <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  <input type="text" value={topic} onChange={(e) => updateTopic(i, e.target.value)} placeholder="e.g. Programs and Core Services of PESO" style={input} />
+                  {form.topics.length > 1 && (
+                    <button type="button" onClick={() => removeTopic(i)} style={{ background: "transparent", border: "none", color: PESO_RED, cursor: "pointer", fontSize: "1.1rem", padding: "0 6px" }}>✕</button>
+                  )}
+                </div>
+              ))}
+              <button type="button" onClick={addTopic} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another topic</button>
+            </div>
+
+            <button type="submit" disabled={submitting}
+              style={{ background: submitting ? "#aaa" : PESO_RED, color: "white", border: "none", borderRadius: 8, padding: "13px 24px", fontSize: "0.95rem", fontWeight: 700, cursor: submitting ? "not-allowed" : "pointer" }}>
+              {submitting ? "Submitting…" : "Submit for Approval"}
+            </button>
+          </form>
+        </div>
+      </div>
+    </>,
+    document.body
+  );
+}
+
+// ── Success toast for after submission ────────────────────────────────────────
+
+function SubmittedNotice({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <div style={{ background: "rgba(63,174,90,0.08)", border: "1.5px solid rgba(63,174,90,0.3)", borderRadius: 10, padding: "14px 18px", marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+      <p style={{ margin: 0, color: "#2f8a48", fontWeight: 600, fontSize: "0.88rem" }}>
+        ✓ Submitted! Your CDSP schedule is now awaiting admin approval. You'll be notified by email.
+      </p>
+      <button onClick={onDismiss} style={{ background: "transparent", border: "none", color: "#2f8a48", cursor: "pointer", fontSize: "1rem" }}>✕</button>
+    </div>
+  );
+}
+
+// ── Root design ────────────────────────────────────────────────────────────────
+
+interface CdspScheduleDesignProps {
+  year: number;
+  month: number;
+  cells: (number | null)[];
+  allEvents: CdspEvent[];
+  monthEvents: (CdspEvent & { day: number })[];
+  summary: { totalActivities: number; totalParticipants: number; uniqueInstitutions: number };
+  selectedDay: number | null;
+  lightbox: { photo: CdspPhoto; institution: string } | null;
+  summaryModal: SummaryModalType | null;
+  isMobile: boolean;
+  loadingEvents: boolean;
+  showSubmissionModal: boolean;
+  justSubmitted: boolean;
+  onPrevMonth: () => void;
+  onNextMonth: () => void;
+  onSelectDay: (day: number | null) => void;
+  onOpenLightbox: (photo: CdspPhoto, institution: string) => void;
+  onCloseLightbox: () => void;
+  onOpenSummaryModal: (type: SummaryModalType) => void;
+  onCloseSummaryModal: () => void;
+  onOpenSubmissionModal: () => void;
+  onCloseSubmissionModal: () => void;
+  onSubmitted: () => void;
+  onDismissJustSubmitted: () => void;
+  eventsForDay: (day: number) => (CdspEvent & { day: number })[];
+  isToday: (day: number) => boolean;
+  onNavigateHome: () => void;
+}
+
+export default function CdspScheduleDesign({
+  year, month, cells, allEvents, summary, selectedDay, lightbox, summaryModal,
+  isMobile, showSubmissionModal, justSubmitted,
+  onPrevMonth, onNextMonth, onSelectDay, onOpenLightbox, onCloseLightbox,
+  onOpenSummaryModal, onCloseSummaryModal, onOpenSubmissionModal, onCloseSubmissionModal,
+  onSubmitted, onDismissJustSubmitted, eventsForDay, isToday, onNavigateHome,
+}: CdspScheduleDesignProps) {
+
+  const summaryCardStyle: React.CSSProperties = {
+    background: "white", borderRadius: 12, border: "1.5px solid rgba(26,29,94,0.08)",
+    boxShadow: "0 2px 10px rgba(0,0,0,0.04)", padding: isMobile ? "14px 14px" : "18px 20px",
+    cursor: "pointer", textAlign: "left", width: "100%", transition: "box-shadow 0.15s, transform 0.15s, border-color 0.15s",
+  };
+  const onSummaryHoverEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.boxShadow = "0 6px 18px rgba(26,29,94,0.12)";
+    e.currentTarget.style.transform = "translateY(-2px)";
+  };
+  const onSummaryHoverLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.boxShadow = "0 2px 10px rgba(0,0,0,0.04)";
+    e.currentTarget.style.transform = "translateY(0)";
+  };
+
+  return (
+    <>
+      <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet" />
+      <style>{`@keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }`}</style>
+
+      <div style={{ minHeight: "100vh", background: "#f4f4f6", fontFamily: "'Source Sans 3', sans-serif" }}>
+        <div style={{ background: PESO_NAVY, padding: isMobile ? "32px 20px 28px" : "48px 32px 40px", borderBottom: `4px solid ${PESO_GOLD}` }}>
+          <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+              <button onClick={onNavigateHome} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.1)", border: "1.5px solid rgba(255,255,255,0.25)", borderRadius: 8, padding: "7px 14px", color: "rgba(255,255,255,0.85)", fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", marginBottom: 20, letterSpacing: 0.3 }}>← Back to Home</button>
+              <button onClick={onOpenSubmissionModal} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: PESO_RED, border: "none", borderRadius: 8, padding: "9px 18px", color: "white", fontSize: "0.85rem", fontWeight: 700, cursor: "pointer" }}>+ Submit a Schedule</button>
+            </div>
+            <p style={{ color: PESO_GOLD, fontSize: "0.72rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", margin: "0 0 8px" }}>Career Development Support</p>
+            <h1 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: isMobile ? "1.8rem" : "clamp(1.8rem, 3.5vw, 2.8rem)", margin: "0 0 10px", lineHeight: 1.2 }}>CDSP Schedule</h1>
+            <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.95rem", fontWeight: 300, margin: 0, maxWidth: isMobile ? "100%" : 520 }}>
+              Scheduled CDSP activities — click any highlighted date to view the institution, time, participants, and topics requested.
+            </p>
+          </div>
+        </div>
+
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: isMobile ? "20px 12px 0" : "32px 24px 0" }}>
+          {justSubmitted && <SubmittedNotice onDismiss={onDismissJustSubmitted} />}
+          <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, 1fr)", gap: isMobile ? 10 : 16 }}>
+            <button onClick={() => onOpenSummaryModal("activities")} style={summaryCardStyle} onMouseEnter={onSummaryHoverEnter} onMouseLeave={onSummaryHoverLeave}>
+              <p style={{ fontSize: isMobile ? "1.5rem" : "1.9rem", fontWeight: 800, color: PESO_NAVY, margin: "0 0 2px", fontFamily: "'Playfair Display', serif" }}>{summary.totalActivities}</p>
+              <p style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: "#94a3b8", margin: 0, textTransform: "uppercase" }}>CDSP Activities Conducted</p>
+            </button>
+            <button onClick={() => onOpenSummaryModal("participants")} style={summaryCardStyle} onMouseEnter={onSummaryHoverEnter} onMouseLeave={onSummaryHoverLeave}>
+              <p style={{ fontSize: isMobile ? "1.5rem" : "1.9rem", fontWeight: 800, color: PESO_RED, margin: "0 0 2px", fontFamily: "'Playfair Display', serif" }}>{summary.totalParticipants}</p>
+              <p style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: "#94a3b8", margin: 0, textTransform: "uppercase" }}>Total Participants Reached</p>
+            </button>
+            <button onClick={() => onOpenSummaryModal("institutions")} style={{ ...summaryCardStyle, gridColumn: isMobile ? "span 2" : undefined }} onMouseEnter={onSummaryHoverEnter} onMouseLeave={onSummaryHoverLeave}>
+              <p style={{ fontSize: isMobile ? "1.5rem" : "1.9rem", fontWeight: 800, color: "#e8a800", margin: "0 0 2px", fontFamily: "'Playfair Display', serif" }}>{summary.uniqueInstitutions}</p>
+              <p style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: "#94a3b8", margin: 0, textTransform: "uppercase" }}>Institutions Visited</p>
+            </button>
+          </div>
+        </div>
+
+        <div style={{ maxWidth: 1100, margin: "0 auto", padding: isMobile ? "24px 12px" : "40px 24px" }}>
+          <div style={{ background: "white", borderRadius: isMobile ? 12 : 16, boxShadow: "0 4px 24px rgba(0,0,0,0.07)", overflow: "hidden" }}>
+            <div style={{ background: PESO_NAVY, padding: "16px 24px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <button onClick={onPrevMonth} aria-label="Previous month" style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 8, width: 36, height: 36, color: "white", fontSize: "1.2rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>‹</button>
+              <h3 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: isMobile ? "1rem" : "1.2rem", margin: 0 }}>{MONTH_NAMES[month - 1]} {year}</h3>
+              <button onClick={onNextMonth} aria-label="Next month" style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 8, width: 36, height: 36, color: "white", fontSize: "1.2rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>›</button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", background: "#f4f4f6", borderBottom: "1px solid #e2e8f0" }}>
+              {DAY_NAMES.map((d) => (
+                <div key={d} style={{ padding: isMobile ? "8px 0" : "10px 0", textAlign: "center", fontSize: isMobile ? "0.62rem" : "0.7rem", fontWeight: 700, color: "#94a3b8", letterSpacing: 1, textTransform: "uppercase" }}>{isMobile ? d.charAt(0) : d}</div>
+              ))}
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", borderLeft: "1px solid #f0f0f4" }}>
+              {cells.map((day, i) => {
+                if (day === null) return <div key={`empty-${i}`} style={{ minHeight: isMobile ? 52 : 80, minWidth: 0, background: "#fafafa", borderRight: "1px solid #f0f0f4", borderBottom: "1px solid #f0f0f4", boxSizing: "border-box" }} />;
+
+                const dayEvs = eventsForDay(day);
+                const hasEvs = dayEvs.length > 0;
+                const isSelected = selectedDay === day;
+                const isTod = isToday(day);
+
+                return (
+                  <div key={day} onClick={() => (hasEvs ? onSelectDay(isSelected ? null : day) : undefined)}
+                    style={{ minHeight: isMobile ? 52 : 80, minWidth: 0, padding: isMobile ? "4px 4px" : "6px 8px", borderRight: "1px solid #f0f0f4", borderBottom: "1px solid #f0f0f4", background: isSelected ? "rgba(26,29,94,0.06)" : isTod ? "rgba(232,168,0,0.06)" : "white", cursor: hasEvs ? "pointer" : "default", overflow: "hidden", boxSizing: "border-box" }}>
+                    <div style={{ width: isMobile ? 22 : 26, height: isMobile ? 22 : 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isTod ? PESO_RED : isSelected ? PESO_NAVY : "transparent", color: isTod || isSelected ? "white" : "#1e293b", fontSize: isMobile ? "0.7rem" : "0.8rem", fontWeight: isTod || isSelected ? 700 : 400, marginBottom: 3, flexShrink: 0 }}>{day}</div>
+                    {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: PESO_RED }} />}
+                    {hasEvs && !isMobile && (
+                      <div style={{ marginTop: 4, width: "100%", overflow: "hidden" }}>
+                        {dayEvs.slice(0, 1).map((ev, idx) => (
+                          <div key={idx} title={ev.institution} style={{ background: "#fff1f2", color: PESO_RED, fontSize: "0.6rem", fontWeight: 600, borderRadius: 3, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%", boxSizing: "border-box" }}>{ev.institution}</div>
+                        ))}
+                        {dayEvs.length > 1 && <div style={{ fontSize: "0.6rem", color: "#94a3b8", fontWeight: 600, paddingLeft: 2, marginTop: 2 }}>+{dayEvs.length - 1} more</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {allEvents.length === 0 && (
+              <div style={{ borderTop: "1px solid #f0f0f4", padding: "32px 24px", textAlign: "center", color: "#94a3b8" }}>
+                <div style={{ fontSize: "2rem", marginBottom: 8 }}>📭</div>
+                <p style={{ fontSize: "0.88rem", margin: 0 }}>No CDSP activities scheduled for this month.</p>
+              </div>
+            )}
+          </div>
+
+          {isMobile && <p style={{ fontSize: "0.75rem", color: "#94a3b8", fontStyle: "italic", marginTop: 12, textAlign: "center" }}>Tap a highlighted date to view details</p>}
+        </div>
+      </div>
+
+      {selectedDay && eventsForDay(selectedDay).length > 0 && (
+        <DayModal day={selectedDay} month={month} year={year} events={eventsForDay(selectedDay)} onClose={() => onSelectDay(null)} onOpenLightbox={onOpenLightbox} isMobile={isMobile} />
+      )}
+
+      {summaryModal && <SummaryModal type={summaryModal} isMobile={isMobile} onClose={onCloseSummaryModal} events={allEvents} />}
+
+      {lightbox && <ImageLightbox photo={lightbox.photo} institution={lightbox.institution} onClose={onCloseLightbox} />}
+
+      {showSubmissionModal && <CdspSubmissionModal onClose={onCloseSubmissionModal} onSubmitted={onSubmitted} isMobile={isMobile} />}
+    </>
+  );
+}

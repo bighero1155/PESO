@@ -53,10 +53,11 @@ export interface SubmitFormState {
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
+// Single Apps Script endpoint now handles OTP send/verify, submission, and
+// (once wired) fetching approved schedules for display — Laravel/Render is
+// no longer in the loop for the CDSP flow.
 const CDSP_OTP_URL =
   "https://script.google.com/macros/s/AKfycbxVUdDDcjlero2CFR_8W7zPa313LMvwD08Rl-5xMyz219Yt8PA-cxezW9IgjNXdxaZ_Og/exec";
-
-const API_BASE_URL = "https://peso-sf2h.onrender.com/api";
 
 export const PARTICIPANT_GROUP_OPTIONS = [
   "Junior High School",
@@ -534,10 +535,12 @@ export const getEventsForMonth = (
   return results.sort((a, b) => a.day - b.day);
 };
 
-// ── API: fetch approved schedules from Laravel ────────────────────────────────
+// ── API: fetch approved schedules (now from Apps Script / Sheets, not Laravel) ─
+// TODO: confirm the exact action name + response shape once the .gs file is
+// shared. Assuming a "getSchedules" action that returns rows shaped like
+// ApiCdspRow below (mirrors what handleLogCdspBackup_ presumably writes).
 
 interface ApiCdspRow {
-  id: number;
   institution: string;
   event_date: string;
   time_range: string;
@@ -547,9 +550,15 @@ interface ApiCdspRow {
 
 export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
   try {
-    const res = await fetch(`${API_BASE_URL}/cdsp-schedules`);
+    const res = await fetch(CDSP_OTP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "getSchedules" }), // TODO: confirm action name
+    });
     if (!res.ok) return [];
-    const rows: ApiCdspRow[] = await res.json();
+    const data = await res.json();
+    if (!data.success || !Array.isArray(data.rows)) return [];
+    const rows: ApiCdspRow[] = data.rows;
     return rows.map((row) => ({
       date: row.event_date,
       institution: row.institution,
@@ -599,17 +608,22 @@ export async function verifyCdspOtp(
   }
 }
 
-// ── API: submit schedule to Laravel ───────────────────────────────────────────
+// ── API: submit schedule (now to Apps Script → Sheets, not Laravel/Render) ────
+// TODO: confirm exact action name + whether the .gs code re-checks the OTP
+// token server-side (it should — verifyOtp's token needs to be validated
+// again here, not just trusted from the client) once handleLogCdspBackup_ is
+// shared. Assuming an action of "submitSchedule".
 
 export async function submitCdspSchedule(
   form: SubmitFormState,
   verificationToken: string
 ): Promise<{ success: boolean; message?: string; error?: string }> {
   try {
-    const res = await fetch(`${API_BASE_URL}/cdsp-schedules`, {
+    const res = await fetch(CDSP_OTP_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({
+        action: "submitSchedule", // TODO: confirm action name
         verificationToken,
         institution: form.institution.trim(),
         event_date: form.event_date,

@@ -32,6 +32,14 @@ class CdspScheduleController extends Controller
     /**
      * Teacher submits a schedule. Requires a verificationToken proving the
      * OTP flow (client-side, same as Jobs.tsx) already confirmed their email.
+     *
+     * `participants` now arrives from the frontend as a flat array of group
+     * labels (e.g. ["Junior High School", "Faculty"]) — no headcounts are
+     * collected anymore. Before saving, each label is normalized into the
+     * existing {label, female, male} shape (with female/male defaulted to 0)
+     * so index(), the summary breakdown tables, and the approval email all
+     * keep working unchanged. If an admin later wants real numbers on a
+     * submission, they can still fill them in via update().
      */
     public function store(Request $request)
     {
@@ -45,9 +53,7 @@ class CdspScheduleController extends Controller
             'teacher_contact'        => 'required|string|max:20',
             'teacher_position'       => 'nullable|string|max:255',
             'participants'           => 'required|array|min:1',
-            'participants.*.label'  => 'required|string|max:100',
-            'participants.*.female' => 'required|integer|min:0',
-            'participants.*.male'   => 'required|integer|min:0',
+            'participants.*'         => 'required|string|max:100',
             'topics'                 => 'required|array|min:1',
             'topics.*'               => 'required|string|max:255',
         ]);
@@ -59,6 +65,11 @@ class CdspScheduleController extends Controller
             ], 422);
         }
 
+        $participants = collect($validated['participants'])
+            ->map(fn ($label) => ['label' => $label, 'female' => 0, 'male' => 0])
+            ->values()
+            ->all();
+
         $schedule = CdspSchedule::create([
             'institution'      => $validated['institution'],
             'event_date'       => $validated['event_date'],
@@ -67,7 +78,7 @@ class CdspScheduleController extends Controller
             'teacher_email'    => $validated['teacher_email'],
             'teacher_contact'  => $validated['teacher_contact'],
             'teacher_position' => $validated['teacher_position'] ?? null,
-            'participants'     => $validated['participants'],
+            'participants'     => $participants,
             'topics'           => $validated['topics'],
             'status'           => 'pending_approval',
         ]);
@@ -75,8 +86,7 @@ class CdspScheduleController extends Controller
         $this->notifyAdminViaAppsScript($schedule);
 
         // Backup log to Google Sheets — best-effort, never blocks the
-        // response even if it fails. Remove this line if you'd rather the
-        // backup only run manually / on-demand instead of every submission.
+        // response even if it fails.
         $this->logCdspBackupViaAppsScript($schedule);
 
         return response()->json([
@@ -135,7 +145,8 @@ class CdspScheduleController extends Controller
     }
 
     /**
-     * Admin — edit any field on a schedule (e.g. fix a typo before approving).
+     * Admin — edit any field on a schedule (e.g. fix a typo before approving,
+     * or fill in real female/male counts on a `participants` group later).
      */
     public function update(Request $request, string $id)
     {

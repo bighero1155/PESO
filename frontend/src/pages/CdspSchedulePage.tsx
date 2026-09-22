@@ -47,7 +47,7 @@ export interface SubmitFormState {
   teacher_email: string;
   teacher_contact: string;
   teacher_position: string;
-  participants: ParticipantGroup[];
+  participants: string[];   // just the group labels checked — no headcounts
   topics: string[];
 }
 
@@ -73,7 +73,7 @@ export const EMPTY_SUBMIT_FORM: SubmitFormState = {
   teacher_email: "",
   teacher_contact: "",
   teacher_position: "",
-  participants: [{ label: "Junior High School", female: 0, male: 0 }],
+  participants: [],
   topics: [""],
 };
 

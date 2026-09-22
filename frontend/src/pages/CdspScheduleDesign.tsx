@@ -307,10 +307,18 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
 
   const update = (patch: Partial<SubmitFormState>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  const addParticipantGroup = () => update({ participants: [...form.participants, { label: "Junior High School", female: 0, male: 0 }] });
-  const removeParticipantGroup = (i: number) => update({ participants: form.participants.filter((_, idx) => idx !== i) });
-  const updateParticipantGroup = (i: number, patch: Partial<SubmitFormState["participants"][0]>) =>
-    update({ participants: form.participants.map((g, idx) => (idx === i ? { ...g, ...patch } : g)) });
+  // Participants are now just a list of selected group labels (no headcounts).
+  const toggleParticipantGroup = (label: string) => {
+    setForm((prev) => {
+      const already = prev.participants.includes(label);
+      return {
+        ...prev,
+        participants: already
+          ? prev.participants.filter((l) => l !== label)
+          : [...prev.participants, label],
+      };
+    });
+  };
 
   const addTopic = () => update({ topics: [...form.topics, ""] });
   const removeTopic = (i: number) => update({ topics: form.topics.filter((_, idx) => idx !== i) });
@@ -345,6 +353,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
     if (!verified || !verificationToken) { setSubmitError("Please verify your email before submitting."); return; }
     if (!form.institution.trim() || !form.event_date || !form.time_range.trim()) { setSubmitError("Please fill in institution, date, and time."); return; }
     if (!form.teacher_name.trim() || !form.teacher_contact.trim()) { setSubmitError("Please fill in your name and contact number."); return; }
+    if (form.participants.length === 0) { setSubmitError("Please select at least one participant group."); return; }
     if (form.topics.filter((t) => t.trim()).length === 0) { setSubmitError("Please add at least one topic."); return; }
 
     setSubmitting(true);
@@ -444,24 +453,33 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
               )}
             </div>
 
-            {/* Participant groups */}
+            {/* Participant groups — simple multi-select checkboxes, no headcounts */}
             <div>
               <label style={labelStyle}>Participants *</label>
-              {form.participants.map((group, i) => (
-                <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-                  <div style={{ flex: "1 1 160px" }}>
-                    <select value={group.label} onChange={(e) => updateParticipantGroup(i, { label: e.target.value })} style={input}>
-                      {PARTICIPANT_GROUP_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                    </select>
-                  </div>
-                  <input type="number" min={0} value={group.female} onChange={(e) => updateParticipantGroup(i, { female: Number(e.target.value) })} placeholder="Female" style={{ ...input, flex: "0 1 90px" }} />
-                  <input type="number" min={0} value={group.male} onChange={(e) => updateParticipantGroup(i, { male: Number(e.target.value) })} placeholder="Male" style={{ ...input, flex: "0 1 90px" }} />
-                  {form.participants.length > 1 && (
-                    <button type="button" onClick={() => removeParticipantGroup(i)} style={{ background: "transparent", border: "none", color: PESO_RED, cursor: "pointer", fontSize: "1.1rem", padding: "0 6px" }}>✕</button>
-                  )}
-                </div>
-              ))}
-              <button type="button" onClick={addParticipantGroup} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another group</button>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {PARTICIPANT_GROUP_OPTIONS.map((opt) => {
+                  const checked = form.participants.includes(opt);
+                  return (
+                    <label
+                      key={opt}
+                      style={{
+                        display: "flex", alignItems: "center", gap: 10,
+                        padding: "10px 14px", borderRadius: 8, cursor: "pointer",
+                        border: `1.5px solid ${checked ? PESO_NAVY : "rgba(26,29,94,0.15)"}`,
+                        background: checked ? "rgba(26,29,94,0.05)" : "white",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleParticipantGroup(opt)}
+                        style={{ width: 16, height: 16, accentColor: PESO_NAVY, cursor: "pointer" }}
+                      />
+                      <span style={{ fontSize: "0.9rem", fontWeight: 600, color: PESO_NAVY }}>{opt}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Topics */}

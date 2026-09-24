@@ -562,10 +562,11 @@ interface ApiCdspRow {
   institution: string;
   event_date: string;
   time_range: string;
-  // The Sheet stores just the checked group labels (no headcounts collected
-  // from teachers), e.g. ["Senior High School", "Faculty"] — plain strings,
-  // NOT ParticipantGroup objects. Converted below.
-  participants: string[];
+  // The backend now returns each checked group with its real admin-entered
+  // attendance counts (female/male), falling back to 0/0 per group if the
+  // admin hasn't entered actual attendance yet. Already in ParticipantGroup
+  // shape — no conversion needed on this side anymore.
+  participants: ParticipantGroup[];
   topics: string[];
   // Comma-separated Google Drive share links the admin attached from the
   // Master Dashboard. Converted to embeddable thumbnail URLs below.
@@ -587,14 +588,9 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
       date: row.event_date,
       institution: row.institution,
       time: row.time_range,
-      // Convert plain group-label strings back into the ParticipantGroup
-      // shape the calendar UI (DayModal, ParticipantsBreakdown, etc.) expects.
-      // Headcounts are always 0 here since teachers only check off groups.
-      participants: (row.participants || []).map((label) => ({
-        label,
-        female: 0,
-        male: 0,
-      })),
+      // Already {label, female, male} from the backend — admin-entered
+      // attendance counts if present, otherwise 0/0 per checked group.
+      participants: row.participants || [],
       topics: row.topics,
       images: (row.photos || []).map((url) => ({
         src: driveLinkToEmbedUrl(url),

@@ -57,7 +57,7 @@ export interface SubmitFormState {
 // fetching approved schedules for display — Laravel/Render is no longer in
 // the loop for the CDSP flow.
 const CDSP_OTP_URL =
-  "https://script.google.com/macros/s/AKfycbxpAYBF6XpnEzVNca8aEWDjeMgKRcArheomhHTaBUCR7qcHOCC5lDNDAkkbKNliBJA5_A/exec";
+  "https://script.google.com/macros/s/AKfycbxVUdDDcjlero2CFR_8W7zPa313LMvwD08Rl-5xMyz219Yt8PA-cxezW9IgjNXdxaZ_Og/exec";
 
 export const PARTICIPANT_GROUP_OPTIONS = [
   "Junior High School",

@@ -535,6 +535,27 @@ export const getEventsForMonth = (
   return results.sort((a, b) => a.day - b.day);
 };
 
+// ── Drive link → embeddable image URL ───────────────────────────────────────
+// Admin pastes a normal Drive share link (e.g.
+// "https://drive.google.com/file/d/FILE_ID/view?usp=sharing") into the
+// dashboard. That form doesn't work as an <img src>, so pull the file ID out
+// and rewrite it to a Drive thumbnail URL, which does. Handles the two link
+// shapes Drive commonly hands out: /d/FILE_ID/ and ?id=FILE_ID.
+
+const extractDriveFileId = (url: string): string | null => {
+  const pathMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (pathMatch) return pathMatch[1];
+  const queryMatch = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (queryMatch) return queryMatch[1];
+  return null;
+};
+
+export const driveLinkToEmbedUrl = (url: string): string => {
+  const fileId = extractDriveFileId(url);
+  if (!fileId) return url;
+  return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`;
+};
+
 // ── API: fetch approved schedules (from Apps Script / Sheets, not Laravel) ────
 
 interface ApiCdspRow {
@@ -546,6 +567,9 @@ interface ApiCdspRow {
   // NOT ParticipantGroup objects. Converted below.
   participants: string[];
   topics: string[];
+  // Comma-separated Google Drive share links the admin attached from the
+  // Master Dashboard. Converted to embeddable thumbnail URLs below.
+  photos?: string[];
 }
 
 export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
@@ -572,7 +596,10 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
         male: 0,
       })),
       topics: row.topics,
-      images: [],
+      images: (row.photos || []).map((url) => ({
+        src: driveLinkToEmbedUrl(url),
+        alt: "",
+      })),
       placeholderCount: 3,
     }));
   } catch {

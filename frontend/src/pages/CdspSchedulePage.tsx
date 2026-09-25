@@ -27,9 +27,12 @@ export interface CdspEvent {
 
 // A PESO-blocked date (admin-managed, from the "CDSPcalendarevents" tab).
 // date is always "YYYY-MM-DD" (unlike CdspEvent.date, this never repeats yearly).
+// period marks whether the WHOLE day is blocked, or just the morning/afternoon —
+// one date can carry more than one of these rows (e.g. a separate AM and PM block).
 export interface UnavailableDate {
-  date: string;   // "YYYY-MM-DD"
-  label: string;  // short reason, e.g. "Office Closed", "Job Fair" — may be blank
+  date: string;              // "YYYY-MM-DD"
+  period: "full" | "am" | "pm";
+  label: string;             // short reason, e.g. "Office Closed", "Job Fair" — may be blank
 }
 
 export type SummaryModalType = "activities" | "participants" | "institutions";
@@ -552,25 +555,77 @@ export const getEventsForMonth = (
 export const formatDateYMD = (year: number, month: number, day: number): string =>
   `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
-// Builds a date → reason lookup for O(1) checks while rendering the calendar
-// or validating the submission form.
+// One date can carry more than one entry (e.g. a morning block and a separate
+// afternoon block added independently), so this maps date → every
+// UnavailableDate row for that day, not just a single reason string.
 export const buildUnavailableDateMap = (
   unavailableDates: UnavailableDate[]
-): Map<string, string> => {
-  const map = new Map<string, string>();
+): Map<string, UnavailableDate[]> => {
+  const map = new Map<string, UnavailableDate[]>();
   unavailableDates.forEach((u) => {
-    if (u.date) map.set(u.date, u.label || "PESO is unavailable on this date");
+    if (!u.date) return;
+    const existing = map.get(u.date) || [];
+    existing.push(u);
+    map.set(u.date, existing);
   });
   return map;
 };
 
-// Returns the admin's reason if the given "YYYY-MM-DD" date is blocked,
-// otherwise null. Use this both to grey out calendar cells and to block the
-// teacher submission form before it ever hits the backend's own guard.
+// Summary used to grey out / badge a calendar cell: whether the whole day is
+// blocked, and if not, whether the morning and/or afternoon are.
+export interface DayBlockInfo {
+  full: string | null;   // reason, if the whole day is blocked
+  am: string | null;     // reason, if just the morning is blocked
+  pm: string | null;     // reason, if just the afternoon is blocked
+}
+
+export const getDayBlockInfo = (
+  dateStr: string,
+  unavailableByDate: Map<string, UnavailableDate[]>
+): DayBlockInfo => {
+  const entries = unavailableByDate.get(dateStr) || [];
+  const info: DayBlockInfo = { full: null, am: null, pm: null };
+  entries.forEach((u) => {
+    const reason = u.label || "PESO is unavailable";
+    if (u.period === "full") info.full = reason;
+    else if (u.period === "am") info.am = reason;
+    else if (u.period === "pm") info.pm = reason;
+  });
+  return info;
+};
+
+// Very light heuristic: does a free-text time range (e.g. "8:00 a.m. –
+// 11:00 a.m.", "1:00 p.m. – 3:00 p.m.") fall in the morning, the afternoon,
+// or straddle both? Used only to warn the submitter, not as a hard parser —
+// the backend's own guard is the real source of truth.
+const guessPeriodsInTimeRange = (timeRange: string): ("am" | "pm")[] => {
+  const t = timeRange.toLowerCase();
+  const hasAm = /\ba\.?m\.?\b/.test(t);
+  const hasPm = /\bp\.?m\.?\b/.test(t);
+  const periods: ("am" | "pm")[] = [];
+  if (hasAm) periods.push("am");
+  if (hasPm) periods.push("pm");
+  return periods;
+};
+
+// Checks a "YYYY-MM-DD" + the typed time range against admin-blocked dates.
+// A full-day block always wins. A morning/afternoon block only applies if the
+// typed time mentions that period — a teacher typing an afternoon slot on a
+// morning-blocked day is not stopped, and vice versa.
 export const getUnavailableReason = (
   dateStr: string,
-  unavailableByDate: Map<string, string>
-): string | null => unavailableByDate.get(dateStr) ?? null;
+  timeRange: string,
+  unavailableByDate: Map<string, UnavailableDate[]>
+): string | null => {
+  const info = getDayBlockInfo(dateStr, unavailableByDate);
+  if (info.full) return info.full;
+  if (!info.am && !info.pm) return null;
+
+  const periods = guessPeriodsInTimeRange(timeRange);
+  if (periods.includes("am") && info.am) return info.am;
+  if (periods.includes("pm") && info.pm) return info.pm;
+  return null;
+};
 
 export const getUnavailableDatesForMonth = (
   unavailableDates: UnavailableDate[],
@@ -659,6 +714,7 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
 
 interface ApiUnavailableDateRow {
   date: string;
+  period?: string;
   label: string;
 }
 
@@ -673,7 +729,13 @@ export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
     const data = await res.json();
     if (!data.success || !Array.isArray(data.dates)) return [];
     const rows: ApiUnavailableDateRow[] = data.dates;
-    return rows.map((row) => ({ date: row.date, label: row.label || "" }));
+    return rows.map((row) => ({
+      date: row.date,
+      // Rows added before this feature existed have no period column —
+      // treat those as blocking the whole day, same as before.
+      period: row.period === "am" || row.period === "pm" ? row.period : "full",
+      label: row.label || "",
+    }));
   } catch {
     return [];
   }
@@ -764,9 +826,10 @@ export default function CdspSchedule() {
   const [showSubmissionModal, setShowSubmissionModal] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
 
-  // Admin-blocked dates (PESO unavailable — "Office Closed", "Job Fair", etc.),
-  // fetched alongside the approved schedules so the calendar can grey them out
-  // and the submission form can refuse them before the backend guard even runs.
+  // Admin-blocked dates (PESO unavailable — "Office Closed", "Job Fair", etc.,
+  // each possibly scoped to just the morning or afternoon), fetched alongside
+  // the approved schedules so the calendar can grey/badge them and the
+  // submission form can refuse them before the backend guard even runs.
   const [unavailableDates, setUnavailableDates] = useState<UnavailableDate[]>([]);
   const [loadingUnavailableDates, setLoadingUnavailableDates] = useState(true);
 
@@ -819,16 +882,16 @@ export default function CdspSchedule() {
   const isToday = (day: number) =>
     day === today.getDate() && month === today.getMonth() + 1 && year === today.getFullYear();
 
-  // Returns the admin's reason if a given day in the currently-viewed month
-  // is blocked, otherwise null. Pass this to the calendar grid to grey out
-  // the cell, and to the submission form to disable/reject that date.
-  const isDayUnavailable = (day: number): string | null =>
-    getUnavailableReason(formatDateYMD(year, month, day), unavailableByDate);
+  // Returns the full/am/pm block info for a given day in the currently-viewed
+  // month. Pass this to the calendar grid to grey out or badge the cell.
+  const isDayUnavailable = (day: number): DayBlockInfo =>
+    getDayBlockInfo(formatDateYMD(year, month, day), unavailableByDate);
 
-  // Same check, but by raw "YYYY-MM-DD" (e.g. from the date <input> in the
-  // submission form, which isn't necessarily in the month currently shown).
-  const isDateStringUnavailable = (dateStr: string): string | null =>
-    getUnavailableReason(dateStr, unavailableByDate);
+  // Same check, but by raw "YYYY-MM-DD" + the typed time range (e.g. from the
+  // submission form, which isn't necessarily in the month currently shown,
+  // and needs the time to know whether an AM/PM block actually applies).
+  const isDateStringUnavailable = (dateStr: string, timeRange: string): string | null =>
+    getUnavailableReason(dateStr, timeRange, unavailableByDate);
 
   const handleSubmitted = () => {
     setShowSubmissionModal(false);
@@ -850,7 +913,7 @@ export default function CdspSchedule() {
       loadingEvents={loadingEvents}
       showSubmissionModal={showSubmissionModal}
       justSubmitted={justSubmitted}
-      // Unavailable-dates props — new. See CdspScheduleDesign.tsx notes below.
+      // Unavailable-dates props — now AM/PM aware.
       unavailableDates={unavailableDates}
       monthUnavailableDates={monthUnavailableDates}
       loadingUnavailableDates={loadingUnavailableDates}

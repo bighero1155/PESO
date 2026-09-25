@@ -4,7 +4,6 @@ import heroBg from "/assets/bg.jpg";
 import capizSeal from "/assets/sealofcapiz.png";
 import dpoDpsLogo from "/assets/dpodps1.jpg";
 import PesoNavbar from "../pesolanding/PesoNavbar";
-import { useNavigate } from "react-router-dom";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -558,14 +557,6 @@ const sectionSub: React.CSSProperties = { color: "#5a5a7a", fontSize: "1.05rem",
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function PesoLanding() {
-  const navigate = useNavigate();
-
-  const handleLoginClick = () => {
-    navigate("/login");
-  };
-  const handleRegisterClick = () => {
-    navigate("/register");
-  };
 
   return (
     <>
@@ -594,7 +585,7 @@ export default function PesoLanding() {
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
       `}</style>
 
-      <PesoNavbar onLoginClick={handleLoginClick} onRegisterClick={handleRegisterClick} />
+      <PesoNavbar/>
       <Hero />
       <MarqueeBar />
       <MandateVisionMission />

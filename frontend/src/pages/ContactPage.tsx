@@ -747,16 +747,6 @@ function ContactFooter() {
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function ContactPage() {
-  // Login and Register aren't wired up yet — same pattern as PesoLanding and
-  // OjtPage. Passed through so PesoNavbar renders, but they intentionally
-  // do nothing until the login/register flow is ready.
-  const handleLoginClick = () => {
-    // navigate("/login");
-  };
-  const handleRegisterClick = () => {
-    // navigate("/register");
-  };
-
   return (
     <>
       <style>{`
@@ -767,7 +757,7 @@ export default function ContactPage() {
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
       `}</style>
 
-      <PesoNavbar onLoginClick={handleLoginClick} onRegisterClick={handleRegisterClick} />
+      <PesoNavbar />
       <ContactHero />
       <InfoCards />
       <MapAndForm />

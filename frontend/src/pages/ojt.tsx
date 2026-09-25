@@ -576,15 +576,6 @@ const sectionSub: React.CSSProperties = {
 export default function OjtPage() {
   const [lightboxItem, setLightboxItem] = useState<GalleryItem | null>(null);
 
-  // Login and Register aren't wired up yet — same as PesoLanding, these are
-  // passed through so the navbar renders, but they intentionally do nothing.
-  const handleLoginClick = () => {
-    // navigate("/login");
-  };
-  const handleRegisterClick = () => {
-    // navigate("/register");
-  };
-
   return (
     <>
       <link
@@ -607,7 +598,7 @@ export default function OjtPage() {
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
       `}</style>
 
-      <PesoNavbar onLoginClick={handleLoginClick} onRegisterClick={handleRegisterClick} />
+      <PesoNavbar />
       <OjtHero />
       <OjtHighlights />
       <OjtDocumentation onOpen={setLightboxItem} />

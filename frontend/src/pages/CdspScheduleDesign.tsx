@@ -16,6 +16,7 @@ import {
 const PESO_NAVY = "#1a1d5e";
 const PESO_RED  = "#c0151a";
 const PESO_GOLD = "#e8a800";
+const PESO_GREEN = "#3fae5a";
 
 const getThStyle = (isMobile: boolean): React.CSSProperties => ({
   textAlign: "left", padding: isMobile ? "7px 10px" : "8px 12px",
@@ -38,6 +39,19 @@ const labelStyle: React.CSSProperties = {
   display: "block", fontSize: "0.78rem", fontWeight: 700, color: PESO_NAVY,
   marginBottom: 6, letterSpacing: 0.5,
 };
+
+// ── Date helpers ────────────────────────────────────────────────────────────────
+// A calendar cell's status relative to "now": past (activity already done) vs
+// today-or-future (activity upcoming / ongoing). Compared at day granularity
+// so "today" always counts as upcoming/ongoing, never past.
+
+function isPastCellDate(year: number, month: number, day: number): boolean {
+  const cellDate = new Date(year, month - 1, day);
+  cellDate.setHours(0, 0, 0, 0);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return cellDate.getTime() < now.getTime();
+}
 
 // ── Shared small components ────────────────────────────────────────────────────
 
@@ -521,6 +535,28 @@ function SubmittedNotice({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
+// ── Calendar legend ─────────────────────────────────────────────────────────────
+// Explains what the colored dots on the calendar mean: red = the activity's
+// date has already passed (completed), green = today or a future date
+// (upcoming / ongoing).
+
+function CalendarLegend({ isMobile }: { isMobile: boolean }) {
+  const itemStyle: React.CSSProperties = {
+    display: "inline-flex", alignItems: "center", gap: 6,
+    fontSize: isMobile ? "0.68rem" : "0.72rem", fontWeight: 600, color: "#5a5a7a",
+  };
+  const dotStyle = (color: string): React.CSSProperties => ({
+    display: "inline-block", width: isMobile ? 7 : 8, height: isMobile ? 7 : 8,
+    borderRadius: "50%", background: color, flexShrink: 0,
+  });
+  return (
+    <div style={{ display: "flex", gap: isMobile ? 14 : 20, flexWrap: "wrap", padding: isMobile ? "8px 10px" : "10px 12px", background: "#f4f4f6", borderBottom: "1px solid #e2e8f0" }}>
+      <span style={itemStyle}><span style={dotStyle(PESO_RED)} /> Completed</span>
+      <span style={itemStyle}><span style={dotStyle(PESO_GREEN)} /> Upcoming / Today</span>
+    </div>
+  );
+}
+
 // ── Root design ────────────────────────────────────────────────────────────────
 
 interface CdspScheduleDesignProps {
@@ -621,6 +657,8 @@ export default function CdspScheduleDesign({
               <button onClick={onNextMonth} aria-label="Next month" style={{ background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 8, width: 36, height: 36, color: "white", fontSize: "1.2rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}>›</button>
             </div>
 
+            <CalendarLegend isMobile={isMobile} />
+
             <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", background: "#f4f4f6", borderBottom: "1px solid #e2e8f0" }}>
               {DAY_NAMES.map((d) => (
                 <div key={d} style={{ padding: isMobile ? "8px 0" : "10px 0", textAlign: "center", fontSize: isMobile ? "0.62rem" : "0.7rem", fontWeight: 700, color: "#94a3b8", letterSpacing: 1, textTransform: "uppercase" }}>{isMobile ? d.charAt(0) : d}</div>
@@ -635,16 +673,20 @@ export default function CdspScheduleDesign({
                 const hasEvs = dayEvs.length > 0;
                 const isSelected = selectedDay === day;
                 const isTod = isToday(day);
+                const isPast = isPastCellDate(year, month, day);
+                const dotColor = isPast ? PESO_RED : PESO_GREEN;
+                const badgeBg = isPast ? "#fff1f2" : "rgba(63,174,90,0.1)";
+                const badgeColor = isPast ? PESO_RED : "#2f8a48";
 
                 return (
                   <div key={day} onClick={() => (hasEvs ? onSelectDay(isSelected ? null : day) : undefined)}
                     style={{ minHeight: isMobile ? 52 : 80, minWidth: 0, padding: isMobile ? "4px 4px" : "6px 8px", borderRight: "1px solid #f0f0f4", borderBottom: "1px solid #f0f0f4", background: isSelected ? "rgba(26,29,94,0.06)" : isTod ? "rgba(232,168,0,0.06)" : "white", cursor: hasEvs ? "pointer" : "default", overflow: "hidden", boxSizing: "border-box" }}>
                     <div style={{ width: isMobile ? 22 : 26, height: isMobile ? 22 : 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isTod ? PESO_RED : isSelected ? PESO_NAVY : "transparent", color: isTod || isSelected ? "white" : "#1e293b", fontSize: isMobile ? "0.7rem" : "0.8rem", fontWeight: isTod || isSelected ? 700 : 400, marginBottom: 3, flexShrink: 0 }}>{day}</div>
-                    {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: PESO_RED }} />}
+                    {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: dotColor }} />}
                     {hasEvs && !isMobile && (
                       <div style={{ marginTop: 4, width: "100%", overflow: "hidden" }}>
                         {dayEvs.slice(0, 1).map((ev, idx) => (
-                          <div key={idx} title={ev.institution} style={{ background: "#fff1f2", color: PESO_RED, fontSize: "0.6rem", fontWeight: 600, borderRadius: 3, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%", boxSizing: "border-box" }}>{ev.institution}</div>
+                          <div key={idx} title={ev.institution} style={{ background: badgeBg, color: badgeColor, fontSize: "0.6rem", fontWeight: 600, borderRadius: 3, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%", boxSizing: "border-box" }}>{ev.institution}</div>
                         ))}
                         {dayEvs.length > 1 && <div style={{ fontSize: "0.6rem", color: "#94a3b8", fontWeight: 600, paddingLeft: 2, marginTop: 2 }}>+{dayEvs.length - 1} more</div>}
                       </div>

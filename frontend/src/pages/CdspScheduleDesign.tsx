@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import isEmail from "validator/lib/isEmail";
 import type {
-  CdspEvent, CdspPhoto, SummaryModalType, SubmitFormState,
+  CdspEvent, CdspPhoto, SummaryModalType, SubmitFormState, UnavailableDate,
 } from "./CdspSchedulePage";
 import {
   MONTH_NAMES, DAY_NAMES, formatEventDateLabel, eventSortKey, totalForEvent,
@@ -17,6 +17,7 @@ const PESO_NAVY = "#1a1d5e";
 const PESO_RED  = "#c0151a";
 const PESO_GOLD = "#e8a800";
 const PESO_GREEN = "#3fae5a";
+const PESO_GREY = "#9a9ab0";
 
 const getThStyle = (isMobile: boolean): React.CSSProperties => ({
   textAlign: "left", padding: isMobile ? "7px 10px" : "8px 12px",
@@ -307,7 +308,14 @@ function SummaryModal({ type, onClose, isMobile, events }: { type: SummaryModalT
 
 // ── Teacher Submission Modal (form + OTP) ──────────────────────────────────────
 
-function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () => void; onSubmitted: () => void; isMobile: boolean }) {
+function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable }: {
+  onClose: () => void;
+  onSubmitted: () => void;
+  isMobile: boolean;
+  // Checks a "YYYY-MM-DD" string against the admin-blocked dates fetched by
+  // CdspSchedulePage.tsx. Returns the admin's reason if blocked, else null.
+  isDateUnavailable: (dateStr: string) => string | null;
+}) {
   const [form, setForm] = useState<SubmitFormState>(EMPTY_SUBMIT_FORM);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
@@ -320,6 +328,11 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const update = (patch: Partial<SubmitFormState>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  // The reason PESO is unavailable on the currently-picked date, or null if
+  // it's fine (or no date picked yet). Recomputed on every render since it
+  // only depends on cheap inputs (a date string + a Map lookup).
+  const blockedReason = form.event_date ? isDateUnavailable(form.event_date) : null;
 
   // Participants are now just a list of selected group labels (no headcounts).
   const toggleParticipantGroup = (label: string) => {
@@ -369,6 +382,10 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
     if (!form.teacher_name.trim() || !form.teacher_contact.trim()) { setSubmitError("Please fill in your name and contact number."); return; }
     if (form.participants.length === 0) { setSubmitError("Please select at least one participant group."); return; }
     if (form.topics.filter((t) => t.trim()).length === 0) { setSubmitError("Please add at least one topic."); return; }
+    // Client-side mirror of the backend's own guard (isDateUnavailable_ in
+    // Cdsp.gs) — catches it before the round trip, but submitCdspSchedule()
+    // will still be rejected server-side if this is ever bypassed.
+    if (blockedReason) { setSubmitError(`PESO is unavailable on this date (${blockedReason}). Please choose another date.`); return; }
 
     setSubmitting(true);
     const result = await submitCdspSchedule(form, verificationToken);
@@ -406,7 +423,22 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <div style={{ flex: "1 1 160px" }}>
                 <label style={labelStyle}>Date *</label>
-                <input type="date" value={form.event_date} onChange={(e) => update({ event_date: e.target.value })} style={input} />
+                <input
+                  type="date"
+                  value={form.event_date}
+                  onChange={(e) => update({ event_date: e.target.value })}
+                  style={{
+                    ...input,
+                    ...(blockedReason
+                      ? { border: `1.5px solid ${PESO_RED}`, background: "rgba(192,21,26,0.04)" }
+                      : {}),
+                  }}
+                />
+                {blockedReason && (
+                  <p style={{ margin: "6px 0 0", fontSize: "0.76rem", fontWeight: 600, color: PESO_RED, lineHeight: 1.4 }}>
+                    ⚠️ PESO is unavailable on this date — {blockedReason}. Please pick another date.
+                  </p>
+                )}
               </div>
               <div style={{ flex: "1 1 200px" }}>
                 <label style={labelStyle}>Time *</label>
@@ -510,9 +542,9 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile }: { onClose: () =
               <button type="button" onClick={addTopic} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another topic</button>
             </div>
 
-            <button type="submit" disabled={submitting}
-              style={{ background: submitting ? "#aaa" : PESO_RED, color: "white", border: "none", borderRadius: 8, padding: "13px 24px", fontSize: "0.95rem", fontWeight: 700, cursor: submitting ? "not-allowed" : "pointer" }}>
-              {submitting ? "Submitting…" : "Submit for Approval"}
+            <button type="submit" disabled={submitting || !!blockedReason}
+              style={{ background: submitting || blockedReason ? "#aaa" : PESO_RED, color: "white", border: "none", borderRadius: 8, padding: "13px 24px", fontSize: "0.95rem", fontWeight: 700, cursor: submitting || blockedReason ? "not-allowed" : "pointer" }}>
+              {submitting ? "Submitting…" : blockedReason ? "Unavailable on this date" : "Submit for Approval"}
             </button>
           </form>
         </div>
@@ -538,7 +570,7 @@ function SubmittedNotice({ onDismiss }: { onDismiss: () => void }) {
 // ── Calendar legend ─────────────────────────────────────────────────────────────
 // Explains what the colored dots on the calendar mean: red = the activity's
 // date has already passed (completed), green = today or a future date
-// (upcoming / ongoing).
+// (upcoming / ongoing), grey/hatched = PESO has marked the date unavailable.
 
 function CalendarLegend({ isMobile }: { isMobile: boolean }) {
   const itemStyle: React.CSSProperties = {
@@ -553,6 +585,7 @@ function CalendarLegend({ isMobile }: { isMobile: boolean }) {
     <div style={{ display: "flex", gap: isMobile ? 14 : 20, flexWrap: "wrap", padding: isMobile ? "8px 10px" : "10px 12px", background: "#f4f4f6", borderBottom: "1px solid #e2e8f0" }}>
       <span style={itemStyle}><span style={dotStyle(PESO_RED)} /> Completed</span>
       <span style={itemStyle}><span style={dotStyle(PESO_GREEN)} /> Upcoming / Today</span>
+      <span style={itemStyle}><span style={dotStyle(PESO_GREY)} /> PESO Unavailable</span>
     </div>
   );
 }
@@ -573,6 +606,12 @@ interface CdspScheduleDesignProps {
   loadingEvents: boolean;
   showSubmissionModal: boolean;
   justSubmitted: boolean;
+  // Admin-blocked ("unavailable") dates — new.
+  unavailableDates: UnavailableDate[];
+  monthUnavailableDates: (UnavailableDate & { day: number })[];
+  loadingUnavailableDates: boolean;
+  isDayUnavailable: (day: number) => string | null;
+  isDateStringUnavailable: (dateStr: string) => string | null;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onSelectDay: (day: number | null) => void;
@@ -592,6 +631,7 @@ interface CdspScheduleDesignProps {
 export default function CdspScheduleDesign({
   year, month, cells, allEvents, summary, selectedDay, lightbox, summaryModal,
   isMobile, showSubmissionModal, justSubmitted,
+  isDayUnavailable, isDateStringUnavailable,
   onPrevMonth, onNextMonth, onSelectDay, onOpenLightbox, onCloseLightbox,
   onOpenSummaryModal, onCloseSummaryModal, onOpenSubmissionModal, onCloseSubmissionModal,
   onSubmitted, onDismissJustSubmitted, eventsForDay, isToday, onNavigateHome,
@@ -674,22 +714,41 @@ export default function CdspScheduleDesign({
                 const isSelected = selectedDay === day;
                 const isTod = isToday(day);
                 const isPast = isPastCellDate(year, month, day);
+                const unavailableReason = isDayUnavailable(day);
+                const isBlocked = !!unavailableReason;
                 const dotColor = isPast ? PESO_RED : PESO_GREEN;
                 const badgeBg = isPast ? "#fff1f2" : "rgba(63,174,90,0.1)";
                 const badgeColor = isPast ? PESO_RED : "#2f8a48";
 
                 return (
-                  <div key={day} onClick={() => (hasEvs ? onSelectDay(isSelected ? null : day) : undefined)}
-                    style={{ minHeight: isMobile ? 52 : 80, minWidth: 0, padding: isMobile ? "4px 4px" : "6px 8px", borderRight: "1px solid #f0f0f4", borderBottom: "1px solid #f0f0f4", background: isSelected ? "rgba(26,29,94,0.06)" : isTod ? "rgba(232,168,0,0.06)" : "white", cursor: hasEvs ? "pointer" : "default", overflow: "hidden", boxSizing: "border-box" }}>
-                    <div style={{ width: isMobile ? 22 : 26, height: isMobile ? 22 : 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isTod ? PESO_RED : isSelected ? PESO_NAVY : "transparent", color: isTod || isSelected ? "white" : "#1e293b", fontSize: isMobile ? "0.7rem" : "0.8rem", fontWeight: isTod || isSelected ? 700 : 400, marginBottom: 3, flexShrink: 0 }}>{day}</div>
-                    {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: dotColor }} />}
-                    {hasEvs && !isMobile && (
-                      <div style={{ marginTop: 4, width: "100%", overflow: "hidden" }}>
-                        {dayEvs.slice(0, 1).map((ev, idx) => (
-                          <div key={idx} title={ev.institution} style={{ background: badgeBg, color: badgeColor, fontSize: "0.6rem", fontWeight: 600, borderRadius: 3, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%", boxSizing: "border-box" }}>{ev.institution}</div>
-                        ))}
-                        {dayEvs.length > 1 && <div style={{ fontSize: "0.6rem", color: "#94a3b8", fontWeight: 600, paddingLeft: 2, marginTop: 2 }}>+{dayEvs.length - 1} more</div>}
-                      </div>
+                  <div
+                    key={day}
+                    onClick={() => (hasEvs ? onSelectDay(isSelected ? null : day) : undefined)}
+                    title={isBlocked ? `PESO unavailable: ${unavailableReason}` : undefined}
+                    style={{
+                      minHeight: isMobile ? 52 : 80, minWidth: 0, padding: isMobile ? "4px 4px" : "6px 8px",
+                      borderRight: "1px solid #f0f0f4", borderBottom: "1px solid #f0f0f4",
+                      background: isBlocked
+                        ? "repeating-linear-gradient(45deg, #f0f0f4, #f0f0f4 6px, #e6e6ea 6px, #e6e6ea 12px)"
+                        : isSelected ? "rgba(26,29,94,0.06)" : isTod ? "rgba(232,168,0,0.06)" : "white",
+                      cursor: hasEvs ? "pointer" : "default", overflow: "hidden", boxSizing: "border-box",
+                    }}
+                  >
+                    <div style={{ width: isMobile ? 22 : 26, height: isMobile ? 22 : 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isTod ? PESO_RED : isSelected ? PESO_NAVY : "transparent", color: isBlocked ? PESO_GREY : isTod || isSelected ? "white" : "#1e293b", fontSize: isMobile ? "0.7rem" : "0.8rem", fontWeight: isTod || isSelected ? 700 : 400, marginBottom: 3, flexShrink: 0 }}>{day}</div>
+                    {isBlocked ? (
+                      <span style={{ display: "block", fontSize: isMobile ? "0.62rem" : "0.66rem", fontWeight: 700, color: PESO_GREY }}>🚫{!isMobile && " Unavailable"}</span>
+                    ) : (
+                      <>
+                        {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: dotColor }} />}
+                        {hasEvs && !isMobile && (
+                          <div style={{ marginTop: 4, width: "100%", overflow: "hidden" }}>
+                            {dayEvs.slice(0, 1).map((ev, idx) => (
+                              <div key={idx} title={ev.institution} style={{ background: badgeBg, color: badgeColor, fontSize: "0.6rem", fontWeight: 600, borderRadius: 3, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%", boxSizing: "border-box" }}>{ev.institution}</div>
+                            ))}
+                            {dayEvs.length > 1 && <div style={{ fontSize: "0.6rem", color: "#94a3b8", fontWeight: 600, paddingLeft: 2, marginTop: 2 }}>+{dayEvs.length - 1} more</div>}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 );
@@ -716,7 +775,14 @@ export default function CdspScheduleDesign({
 
       {lightbox && <ImageLightbox photo={lightbox.photo} institution={lightbox.institution} onClose={onCloseLightbox} />}
 
-      {showSubmissionModal && <CdspSubmissionModal onClose={onCloseSubmissionModal} onSubmitted={onSubmitted} isMobile={isMobile} />}
+      {showSubmissionModal && (
+        <CdspSubmissionModal
+          onClose={onCloseSubmissionModal}
+          onSubmitted={onSubmitted}
+          isMobile={isMobile}
+          isDateUnavailable={isDateStringUnavailable}
+        />
+      )}
     </>
   );
 }

@@ -25,6 +25,13 @@ export interface CdspEvent {
   placeholderCount: number;
 }
 
+// A PESO-blocked date (admin-managed, from the "CDSPcalendarevents" tab).
+// date is always "YYYY-MM-DD" (unlike CdspEvent.date, this never repeats yearly).
+export interface UnavailableDate {
+  date: string;   // "YYYY-MM-DD"
+  label: string;  // short reason, e.g. "Office Closed", "Job Fair" — may be blank
+}
+
 export type SummaryModalType = "activities" | "participants" | "institutions";
 
 export interface InstitutionBreakdownRow {
@@ -53,9 +60,9 @@ export interface SubmitFormState {
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-// Single Apps Script endpoint handles OTP send/verify, submission, and
-// fetching approved schedules for display — Laravel/Render is no longer in
-// the loop for the CDSP flow.
+// Single Apps Script endpoint handles OTP send/verify, submission, fetching
+// approved schedules, and fetching admin-blocked (unavailable) dates —
+// Laravel/Render is no longer in the loop for the CDSP flow.
 const CDSP_OTP_URL =
   "https://script.google.com/macros/s/AKfycbxVUdDDcjlero2CFR_8W7zPa313LMvwD08Rl-5xMyz219Yt8PA-cxezW9IgjNXdxaZ_Og/exec";
 
@@ -535,6 +542,48 @@ export const getEventsForMonth = (
   return results.sort((a, b) => a.day - b.day);
 };
 
+// ── Unavailable-dates helpers ────────────────────────────────────────────────
+// Admin-blocked dates always come back as "YYYY-MM-DD" (see CDSPcalendarevents
+// tab / getUnavailableDates in Cdsp.gs), so no "MM-DD yearly repeat" handling
+// is needed here the way it is for CdspEvent.date.
+
+// Zero-pads a calendar cell's (year, month 1-12, day) into "YYYY-MM-DD" so it
+// can be looked up against the admin-blocked dates returned by the backend.
+export const formatDateYMD = (year: number, month: number, day: number): string =>
+  `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+// Builds a date → reason lookup for O(1) checks while rendering the calendar
+// or validating the submission form.
+export const buildUnavailableDateMap = (
+  unavailableDates: UnavailableDate[]
+): Map<string, string> => {
+  const map = new Map<string, string>();
+  unavailableDates.forEach((u) => {
+    if (u.date) map.set(u.date, u.label || "PESO is unavailable on this date");
+  });
+  return map;
+};
+
+// Returns the admin's reason if the given "YYYY-MM-DD" date is blocked,
+// otherwise null. Use this both to grey out calendar cells and to block the
+// teacher submission form before it ever hits the backend's own guard.
+export const getUnavailableReason = (
+  dateStr: string,
+  unavailableByDate: Map<string, string>
+): string | null => unavailableByDate.get(dateStr) ?? null;
+
+export const getUnavailableDatesForMonth = (
+  unavailableDates: UnavailableDate[],
+  year: number,
+  month: number,
+): (UnavailableDate & { day: number })[] => {
+  const prefix = `${year}-${String(month).padStart(2, "0")}-`;
+  return unavailableDates
+    .filter((u) => u.date.startsWith(prefix))
+    .map((u) => ({ ...u, day: Number(u.date.slice(-2)) }))
+    .sort((a, b) => a.day - b.day);
+};
+
 // ── Drive link → embeddable image URL ───────────────────────────────────────
 // Admin pastes a normal Drive share link (e.g.
 // "https://drive.google.com/file/d/FILE_ID/view?usp=sharing") into the
@@ -598,6 +647,33 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
       })),
       placeholderCount: 3,
     }));
+  } catch {
+    return [];
+  }
+}
+
+// ── API: fetch admin-blocked (unavailable) dates ──────────────────────────────
+// Backed by handleGetUnavailableDates_ / the "CDSPcalendarevents" tab. The
+// admin manages this list from the Master Dashboard's "Unavailable Dates" tab
+// (addUnavailableDate / removeUnavailableDate) — this just reads it.
+
+interface ApiUnavailableDateRow {
+  date: string;
+  label: string;
+}
+
+export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
+  try {
+    const res = await fetch(CDSP_OTP_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "getUnavailableDates" }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!data.success || !Array.isArray(data.dates)) return [];
+    const rows: ApiUnavailableDateRow[] = data.dates;
+    return rows.map((row) => ({ date: row.date, label: row.label || "" }));
   } catch {
     return [];
   }
@@ -688,12 +764,23 @@ export default function CdspSchedule() {
   const [showSubmissionModal, setShowSubmissionModal] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
 
+  // Admin-blocked dates (PESO unavailable — "Office Closed", "Job Fair", etc.),
+  // fetched alongside the approved schedules so the calendar can grey them out
+  // and the submission form can refuse them before the backend guard even runs.
+  const [unavailableDates, setUnavailableDates] = useState<UnavailableDate[]>([]);
+  const [loadingUnavailableDates, setLoadingUnavailableDates] = useState(true);
+
   const allEvents = [...STATIC_EVENTS, ...dbEvents];
+  const unavailableByDate = buildUnavailableDateMap(unavailableDates);
 
   useEffect(() => {
     fetchApprovedCdspSchedules().then((events) => {
       setDbEvents(events);
       setLoadingEvents(false);
+    });
+    fetchUnavailableDates().then((dates) => {
+      setUnavailableDates(dates);
+      setLoadingUnavailableDates(false);
     });
   }, []);
 
@@ -705,6 +792,7 @@ export default function CdspSchedule() {
   }, []);
 
   const monthEvents = getEventsForMonth(allEvents, year, month);
+  const monthUnavailableDates = getUnavailableDatesForMonth(unavailableDates, year, month);
   const summary = getOverallSummary(allEvents);
   const firstDow = new Date(year, month - 1, 1).getDay();
   const daysInMonth = new Date(year, month, 0).getDate();
@@ -731,6 +819,17 @@ export default function CdspSchedule() {
   const isToday = (day: number) =>
     day === today.getDate() && month === today.getMonth() + 1 && year === today.getFullYear();
 
+  // Returns the admin's reason if a given day in the currently-viewed month
+  // is blocked, otherwise null. Pass this to the calendar grid to grey out
+  // the cell, and to the submission form to disable/reject that date.
+  const isDayUnavailable = (day: number): string | null =>
+    getUnavailableReason(formatDateYMD(year, month, day), unavailableByDate);
+
+  // Same check, but by raw "YYYY-MM-DD" (e.g. from the date <input> in the
+  // submission form, which isn't necessarily in the month currently shown).
+  const isDateStringUnavailable = (dateStr: string): string | null =>
+    getUnavailableReason(dateStr, unavailableByDate);
+
   const handleSubmitted = () => {
     setShowSubmissionModal(false);
     setJustSubmitted(true);
@@ -751,6 +850,12 @@ export default function CdspSchedule() {
       loadingEvents={loadingEvents}
       showSubmissionModal={showSubmissionModal}
       justSubmitted={justSubmitted}
+      // Unavailable-dates props — new. See CdspScheduleDesign.tsx notes below.
+      unavailableDates={unavailableDates}
+      monthUnavailableDates={monthUnavailableDates}
+      loadingUnavailableDates={loadingUnavailableDates}
+      isDayUnavailable={isDayUnavailable}
+      isDateStringUnavailable={isDateStringUnavailable}
       onPrevMonth={prevMonth}
       onNextMonth={nextMonth}
       onSelectDay={setSelectedDay}

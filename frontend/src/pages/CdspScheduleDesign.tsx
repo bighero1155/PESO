@@ -632,8 +632,8 @@ function SubmittedNotice({ onDismiss }: { onDismiss: () => void }) {
 // ── Calendar legend ─────────────────────────────────────────────────────────────
 // Explains what the colored dots/badges on the calendar mean: red = the
 // activity's date has already passed (completed), green = today or a future
-// date (upcoming / ongoing), solid grey = PESO has blocked the whole day,
-// small grey AM/PM chips = only that half of the day is blocked.
+// date (upcoming / ongoing), grey = PESO has blocked that date — either the
+// whole day or half of it (a split-color cell shows which half).
 
 function CalendarLegend({ isMobile }: { isMobile: boolean }) {
   const itemStyle: React.CSSProperties = {
@@ -648,8 +648,7 @@ function CalendarLegend({ isMobile }: { isMobile: boolean }) {
     <div style={{ display: "flex", gap: isMobile ? 14 : 20, flexWrap: "wrap", padding: isMobile ? "8px 10px" : "10px 12px", background: "#f4f4f6", borderBottom: "1px solid #e2e8f0" }}>
       <span style={itemStyle}><span style={dotStyle(PESO_RED)} /> Completed</span>
       <span style={itemStyle}><span style={dotStyle(PESO_GREEN)} /> Upcoming / Today</span>
-      <span style={itemStyle}><span style={dotStyle(PESO_GREY)} /> PESO Unavailable (Full Day)</span>
-      <span style={itemStyle}><span style={{ display: "inline-block", fontSize: "0.55rem", fontWeight: 700, color: "white", background: PESO_GREY, borderRadius: 3, padding: "1px 4px" }}>AM/PM</span> PESO Unavailable (Half Day)</span>
+      <span style={itemStyle}><span style={dotStyle(PESO_GREY)} /> Unavailable</span>
     </div>
   );
 }
@@ -786,13 +785,21 @@ export default function CdspScheduleDesign({
                 const badgeColor = isPast ? PESO_RED : "#2f8a48";
 
                 const blockTitle = isFullyBlocked
-                  ? `PESO unavailable: ${dayBlock.full}`
+                  ? `Unavailable: ${dayBlock.full}`
                   : isHalfBlocked
                     ? [
                         dayBlock.am ? `Morning: ${dayBlock.am}` : null,
                         dayBlock.pm ? `Afternoon: ${dayBlock.pm}` : null,
                       ].filter(Boolean).join(" · ")
                     : undefined;
+
+                // Half-day blocks tint just the blocked half of the cell — the
+                // grey half sits on top (AM) or bottom (PM) — rather than
+                // striping the whole cell like a full-day block does.
+                const halfBlockBackground = dayBlock.am
+                  ? "linear-gradient(to bottom, #e6e6ea 0%, #e6e6ea 50%, white 50%, white 100%)"
+                  : "linear-gradient(to bottom, white 0%, white 50%, #e6e6ea 50%, #e6e6ea 100%)";
+                const halfBlockLabel = dayBlock.am ? "Unavailable (Morning)" : "Unavailable (Afternoon)";
 
                 return (
                   <div
@@ -804,18 +811,19 @@ export default function CdspScheduleDesign({
                       borderRight: "1px solid #f0f0f4", borderBottom: "1px solid #f0f0f4",
                       background: isFullyBlocked
                         ? "repeating-linear-gradient(45deg, #f0f0f4, #f0f0f4 6px, #e6e6ea 6px, #e6e6ea 12px)"
-                        : isSelected ? "rgba(26,29,94,0.06)" : isTod ? "rgba(232,168,0,0.06)" : "white",
+                        : isHalfBlocked
+                          ? halfBlockBackground
+                          : isSelected ? "rgba(26,29,94,0.06)" : isTod ? "rgba(232,168,0,0.06)" : "white",
                       cursor: hasEvs ? "pointer" : "default", overflow: "hidden", boxSizing: "border-box",
                     }}
                   >
-                    <div style={{ width: isMobile ? 22 : 26, height: isMobile ? 22 : 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isTod ? PESO_RED : isSelected ? PESO_NAVY : "transparent", color: isFullyBlocked ? PESO_GREY : isTod || isSelected ? "white" : "#1e293b", fontSize: isMobile ? "0.7rem" : "0.8rem", fontWeight: isTod || isSelected ? 700 : 400, marginBottom: 3, flexShrink: 0 }}>{day}</div>
+                    <div style={{ width: isMobile ? 22 : 26, height: isMobile ? 22 : 26, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: isTod ? PESO_RED : isSelected ? PESO_NAVY : "transparent", color: isFullyBlocked || isHalfBlocked ? PESO_GREY : isTod || isSelected ? "white" : "#1e293b", fontSize: isMobile ? "0.7rem" : "0.8rem", fontWeight: isTod || isSelected ? 700 : 400, marginBottom: 3, flexShrink: 0 }}>{day}</div>
                     {isFullyBlocked ? (
-                      <span style={{ display: "block", fontSize: isMobile ? "0.62rem" : "0.66rem", fontWeight: 700, color: PESO_GREY }}>🚫{!isMobile && " Unavailable"}</span>
+                      <span style={{ display: "block", fontSize: isMobile ? "0.58rem" : "0.62rem", fontWeight: 700, color: PESO_GREY, lineHeight: 1.2 }}>🚫{!isMobile && " Unavailable"}</span>
                     ) : isHalfBlocked ? (
-                      <div style={{ display: "flex", gap: 3, flexWrap: "wrap" }}>
-                        {dayBlock.am && <span style={{ fontSize: isMobile ? "0.56rem" : "0.6rem", fontWeight: 700, color: "white", background: PESO_GREY, borderRadius: 3, padding: "1px 4px" }}>AM 🚫</span>}
-                        {dayBlock.pm && <span style={{ fontSize: isMobile ? "0.56rem" : "0.6rem", fontWeight: 700, color: "white", background: PESO_GREY, borderRadius: 3, padding: "1px 4px" }}>PM 🚫</span>}
-                      </div>
+                      <span style={{ display: "block", fontSize: isMobile ? "0.54rem" : "0.6rem", fontWeight: 700, color: PESO_GREY, lineHeight: 1.2 }}>
+                        {isMobile ? "🚫" : halfBlockLabel}
+                      </span>
                     ) : (
                       <>
                         {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: dotColor }} />}

@@ -312,8 +312,6 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   onClose: () => void;
   onSubmitted: () => void;
   isMobile: boolean;
-  // Checks a "YYYY-MM-DD" string against the admin-blocked dates fetched by
-  // CdspSchedulePage.tsx. Returns the admin's reason if blocked, else null.
   isDateUnavailable: (dateStr: string) => string | null;
 }) {
   const [form, setForm] = useState<SubmitFormState>(EMPTY_SUBMIT_FORM);
@@ -325,16 +323,21 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   const [verified, setVerified] = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Backend/network failure only — validation errors live in fieldErrors below.
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Field-level validation errors, keyed by the field they belong to, so each
+  // one renders right under the input that caused it instead of one big
+  // banner the person has to cross-reference against the form.
+  const [fieldErrors, setFieldErrors] = useState<{
+    institution?: string; date?: string; time?: string;
+    name?: string; contact?: string; email?: string;
+    participants?: string; topics?: string;
+  }>({});
 
   const update = (patch: Partial<SubmitFormState>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  // The reason PESO is unavailable on the currently-picked date, or null if
-  // it's fine (or no date picked yet). Recomputed on every render since it
-  // only depends on cheap inputs (a date string + a Map lookup).
   const blockedReason = form.event_date ? isDateUnavailable(form.event_date) : null;
 
-  // Participants are now just a list of selected group labels (no headcounts).
   const toggleParticipantGroup = (label: string) => {
     setForm((prev) => {
       const already = prev.participants.includes(label);
@@ -377,18 +380,22 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
     e.preventDefault();
     setSubmitError(null);
 
-    if (!verified || !verificationToken) { setSubmitError("Please verify your email before submitting."); return; }
-    if (!form.institution.trim() || !form.event_date || !form.time_range.trim()) { setSubmitError("Please fill in institution, date, and time."); return; }
-    if (!form.teacher_name.trim() || !form.teacher_contact.trim()) { setSubmitError("Please fill in your name and contact number."); return; }
-    if (form.participants.length === 0) { setSubmitError("Please select at least one participant group."); return; }
-    if (form.topics.filter((t) => t.trim()).length === 0) { setSubmitError("Please add at least one topic."); return; }
-    // Client-side mirror of the backend's own guard (isDateUnavailable_ in
-    // Cdsp.gs) — catches it before the round trip, but submitCdspSchedule()
-    // will still be rejected server-side if this is ever bypassed.
-    if (blockedReason) { setSubmitError(`PESO is unavailable on this date (${blockedReason}). Please choose another date.`); return; }
+    const errors: typeof fieldErrors = {};
+    if (!form.institution.trim()) errors.institution = "Please enter the institution.";
+    if (!form.event_date) errors.date = "Please pick a date.";
+    else if (blockedReason) errors.date = `PESO is unavailable on this date — ${blockedReason}. Please choose another date.`;
+    if (!form.time_range.trim()) errors.time = "Please enter a time range.";
+    if (!form.teacher_name.trim()) errors.name = "Please enter your name.";
+    if (!form.teacher_contact.trim()) errors.contact = "Please enter a contact number.";
+    if (!verified || !verificationToken) errors.email = "Please verify your email before submitting.";
+    if (form.participants.length === 0) errors.participants = "Please select at least one participant group.";
+    if (form.topics.filter((t) => t.trim()).length === 0) errors.topics = "Please add at least one topic.";
+
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
 
     setSubmitting(true);
-    const result = await submitCdspSchedule(form, verificationToken);
+    const result = await submitCdspSchedule(form, verificationToken!);
     setSubmitting(false);
 
     if (result.success) onSubmitted();
@@ -396,6 +403,11 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   };
 
   const input = inputStyle(isMobile);
+  const fieldErrorStyle: React.CSSProperties = {
+    margin: "6px 0 0", fontSize: "0.76rem", fontWeight: 600, color: PESO_RED, lineHeight: 1.4,
+  };
+  const errStyle = (hasErr: boolean): React.CSSProperties =>
+    hasErr ? { border: `1.5px solid ${PESO_RED}`, background: "rgba(192,21,26,0.04)" } : {};
 
   return createPortal(
     <>
@@ -411,13 +423,21 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
           </div>
 
           <form onSubmit={handleSubmit} style={{ overflowY: "auto", padding: isMobile ? "18px" : "26px 28px", display: "flex", flexDirection: "column", gap: 16 }}>
+            {/* Only real submit (network/backend) failures show here now. */}
             {submitError && (
               <div style={{ background: "rgba(192,21,26,0.08)", border: "1.5px solid rgba(192,21,26,0.25)", borderRadius: 8, padding: "12px 16px", color: PESO_RED, fontSize: "0.85rem", fontWeight: 600 }}>{submitError}</div>
             )}
 
             <div>
               <label style={labelStyle}>Institution *</label>
-              <input type="text" value={form.institution} onChange={(e) => update({ institution: e.target.value })} placeholder="e.g. Bungsuan National High School, Dumarao, Capiz" style={input} />
+              <input
+                type="text"
+                value={form.institution}
+                onChange={(e) => update({ institution: e.target.value })}
+                placeholder="e.g. Bungsuan National High School, Dumarao, Capiz"
+                style={{ ...input, ...errStyle(!!fieldErrors.institution) }}
+              />
+              {fieldErrors.institution && <p style={fieldErrorStyle}>⚠️ {fieldErrors.institution}</p>}
             </div>
 
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -427,29 +447,38 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                   type="date"
                   value={form.event_date}
                   onChange={(e) => update({ event_date: e.target.value })}
-                  style={{
-                    ...input,
-                    ...(blockedReason
-                      ? { border: `1.5px solid ${PESO_RED}`, background: "rgba(192,21,26,0.04)" }
-                      : {}),
-                  }}
+                  style={{ ...input, ...errStyle(!!blockedReason || !!fieldErrors.date) }}
                 />
-                {blockedReason && (
-                  <p style={{ margin: "6px 0 0", fontSize: "0.76rem", fontWeight: 600, color: PESO_RED, lineHeight: 1.4 }}>
-                    ⚠️ PESO is unavailable on this date — {blockedReason}. Please pick another date.
+                {(fieldErrors.date || blockedReason) && (
+                  <p style={fieldErrorStyle}>
+                    ⚠️ {fieldErrors.date || `PESO is unavailable on this date — ${blockedReason}. Please pick another date.`}
                   </p>
                 )}
               </div>
               <div style={{ flex: "1 1 200px" }}>
                 <label style={labelStyle}>Time *</label>
-                <input type="text" value={form.time_range} onChange={(e) => update({ time_range: e.target.value })} placeholder="8:00 a.m. – 11:00 a.m." style={input} />
+                <input
+                  type="text"
+                  value={form.time_range}
+                  onChange={(e) => update({ time_range: e.target.value })}
+                  placeholder="8:00 a.m. – 11:00 a.m."
+                  style={{ ...input, ...errStyle(!!fieldErrors.time) }}
+                />
+                {fieldErrors.time && <p style={fieldErrorStyle}>⚠️ {fieldErrors.time}</p>}
               </div>
             </div>
 
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               <div style={{ flex: "1 1 200px" }}>
                 <label style={labelStyle}>Your Name *</label>
-                <input type="text" value={form.teacher_name} onChange={(e) => update({ teacher_name: e.target.value })} placeholder="Juan dela Cruz" style={input} />
+                <input
+                  type="text"
+                  value={form.teacher_name}
+                  onChange={(e) => update({ teacher_name: e.target.value })}
+                  placeholder="Juan dela Cruz"
+                  style={{ ...input, ...errStyle(!!fieldErrors.name) }}
+                />
+                {fieldErrors.name && <p style={fieldErrorStyle}>⚠️ {fieldErrors.name}</p>}
               </div>
               <div style={{ flex: "1 1 200px" }}>
                 <label style={labelStyle}>Position (optional)</label>
@@ -459,7 +488,14 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
 
             <div>
               <label style={labelStyle}>Contact Number *</label>
-              <input type="text" value={form.teacher_contact} onChange={(e) => update({ teacher_contact: e.target.value })} placeholder="09XXXXXXXXX" style={input} />
+              <input
+                type="text"
+                value={form.teacher_contact}
+                onChange={(e) => update({ teacher_contact: e.target.value })}
+                placeholder="09XXXXXXXXX"
+                style={{ ...input, ...errStyle(!!fieldErrors.contact) }}
+              />
+              {fieldErrors.contact && <p style={fieldErrorStyle}>⚠️ {fieldErrors.contact}</p>}
             </div>
 
             {/* Email + OTP */}
@@ -473,7 +509,14 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               ) : (
                 <>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <input type="email" value={form.teacher_email} onChange={(e) => update({ teacher_email: e.target.value })} placeholder="juandelacruz@gmail.com" disabled={otpSent} style={{ ...input, flex: "1 1 180px", opacity: otpSent ? 0.7 : 1 }} />
+                    <input
+                      type="email"
+                      value={form.teacher_email}
+                      onChange={(e) => update({ teacher_email: e.target.value })}
+                      placeholder="juandelacruz@gmail.com"
+                      disabled={otpSent}
+                      style={{ ...input, flex: "1 1 180px", opacity: otpSent ? 0.7 : 1, ...errStyle(!!fieldErrors.email && !otpSent) }}
+                    />
                     {!otpSent && (
                       <button type="button" onClick={handleSendOtp} disabled={otpSending || !isEmail(form.teacher_email.trim())}
                         style={{ flex: "0 0 auto", background: !isEmail(form.teacher_email.trim()) ? "#ccc" : PESO_RED, color: "white", border: "none", padding: "0 18px", borderRadius: 8, fontWeight: 700, fontSize: "0.85rem", cursor: !isEmail(form.teacher_email.trim()) ? "not-allowed" : "pointer" }}>
@@ -494,12 +537,14 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                       <button type="button" onClick={handleSendOtp} style={{ background: "transparent", border: "none", color: PESO_RED, fontSize: "0.78rem", fontWeight: 700, cursor: "pointer", padding: "6px 0 0" }}>Resend code</button>
                     </div>
                   )}
-                  {otpError && <p style={{ color: PESO_RED, fontSize: "0.78rem", marginTop: 8 }}>⚠️ {otpError}</p>}
+                  {/* OTP-specific errors (send/verify failures) stay right here, next to the OTP controls. */}
+                  {otpError && <p style={fieldErrorStyle}>⚠️ {otpError}</p>}
+                  {!otpError && fieldErrors.email && <p style={fieldErrorStyle}>⚠️ {fieldErrors.email}</p>}
                 </>
               )}
             </div>
 
-            {/* Participant groups — simple multi-select checkboxes, no headcounts */}
+            {/* Participant groups */}
             <div>
               <label style={labelStyle}>Participants *</label>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -511,7 +556,9 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                       style={{
                         display: "flex", alignItems: "center", gap: 10,
                         padding: "10px 14px", borderRadius: 8, cursor: "pointer",
-                        border: `1.5px solid ${checked ? PESO_NAVY : "rgba(26,29,94,0.15)"}`,
+                        border: `1.5px solid ${
+                          fieldErrors.participants ? PESO_RED : checked ? PESO_NAVY : "rgba(26,29,94,0.15)"
+                        }`,
                         background: checked ? "rgba(26,29,94,0.05)" : "white",
                       }}
                     >
@@ -526,6 +573,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                   );
                 })}
               </div>
+              {fieldErrors.participants && <p style={fieldErrorStyle}>⚠️ {fieldErrors.participants}</p>}
             </div>
 
             {/* Topics */}
@@ -533,13 +581,20 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               <label style={labelStyle}>Topics Requested *</label>
               {form.topics.map((topic, i) => (
                 <div key={i} style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                  <input type="text" value={topic} onChange={(e) => updateTopic(i, e.target.value)} placeholder="e.g. Programs and Core Services of PESO" style={input} />
+                  <input
+                    type="text"
+                    value={topic}
+                    onChange={(e) => updateTopic(i, e.target.value)}
+                    placeholder="e.g. Programs and Core Services of PESO"
+                    style={{ ...input, ...errStyle(!!fieldErrors.topics) }}
+                  />
                   {form.topics.length > 1 && (
                     <button type="button" onClick={() => removeTopic(i)} style={{ background: "transparent", border: "none", color: PESO_RED, cursor: "pointer", fontSize: "1.1rem", padding: "0 6px" }}>✕</button>
                   )}
                 </div>
               ))}
               <button type="button" onClick={addTopic} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another topic</button>
+              {fieldErrors.topics && <p style={fieldErrorStyle}>⚠️ {fieldErrors.topics}</p>}
             </div>
 
             <button type="submit" disabled={submitting || !!blockedReason}
@@ -553,7 +608,6 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
     document.body
   );
 }
-
 // ── Success toast for after submission ────────────────────────────────────────
 
 function SubmittedNotice({ onDismiss }: { onDismiss: () => void }) {

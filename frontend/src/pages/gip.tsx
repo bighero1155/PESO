@@ -603,19 +603,6 @@ export default function GipPage() {
               >
                 Learn More at GIP Group →
               </a>
-              <button
-                onClick={() => navigate("/")}
-                style={{
-                  background: "rgba(255,255,255,0.08)", color: "white",
-                  border: "1.5px solid rgba(255,255,255,0.2)", padding: "13px 24px",
-                  borderRadius: 8, fontWeight: 700, fontSize: "0.92rem", cursor: "pointer",
-                  letterSpacing: 0.3, transition: "background 0.18s", fontFamily: "'Source Sans 3', sans-serif",
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = "rgba(255,255,255,0.14)"; }}
-                onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.08)"; }}
-              >
-                🏠 Back to Home
-              </button>
             </div>
           </div>
         </section>

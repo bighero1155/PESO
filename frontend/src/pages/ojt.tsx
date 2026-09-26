@@ -470,84 +470,6 @@ function OjtCallToAction() {
   );
 }
 
-// ── Footer ────────────────────────────────────────────────────────────────────
-
-function Footer() {
-  return (
-    <footer style={{ background: "#1a1d5e", color: "rgba(255,255,255,0.6)", padding: "48px 24px 28px" }}>
-      <div
-        style={{
-          maxWidth: 1100,
-          margin: "0 auto",
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-          gap: 40,
-          marginBottom: 40,
-        }}
-      >
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
-            <div style={{ width: 52, height: 52, borderRadius: "50%", overflow: "hidden", flexShrink: 0 }}>
-              <img src={pesoLogo} alt="PESO" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-            </div>
-            <div style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1rem", lineHeight: 1.3 }}>
-              Public Employment<br />Service Office
-            </div>
-          </div>
-          <p style={{ fontSize: "0.88rem", lineHeight: 1.75, maxWidth: 260 }}>
-            Serving the Filipino workforce with integrity, dedication, and compassion. A service
-            under the Department of Labor and Employment.
-          </p>
-        </div>
-        <div>
-          <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>
-            Quick Links
-          </h5>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-            {["Job Search", "DOLE Programs", "TESDA Courses"].map((link) => (
-              <li key={link}>
-                <a
-                  href="https://dole.gov.ph/"
-                  style={{ color: "rgba(255,255,255,0.55)", textDecoration: "none", fontSize: "0.9rem" }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = "white")}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = "rgba(255,255,255,0.55)")}
-                >
-                  {link}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>
-            Contact
-          </h5>
-          <p style={{ fontSize: "0.9rem", lineHeight: 1.8 }}>
-            Room 208, 2nd Floor, Provincial Capitol, Taft St., Brgy. III, Roxas City, Capiz.
-            <br />Philippines 5800<br /><br />
-            📞 (036) 620 3550<br />✉️ pesocapiz@gmail.com<br />🕐 Mon–Fri, 8:00 AM – 5:00 PM
-          </p>
-        </div>
-      </div>
-      <div
-        style={{
-          maxWidth: 1100,
-          margin: "0 auto",
-          borderTop: "1px solid rgba(255,255,255,0.1)",
-          paddingTop: 24,
-          display: "flex",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: 12,
-        }}
-      >
-        <p style={{ fontSize: "0.82rem" }}>© 2026 Public Employment Service Office Capiz. All rights reserved.</p>
-        <p style={{ fontSize: "0.82rem" }}>Department of Labor and Employment</p>
-      </div>
-    </footer>
-  );
-}
-
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const container: React.CSSProperties = { maxWidth: 1100, margin: "0 auto" };
@@ -609,7 +531,6 @@ export default function OjtPage() {
       <OjtDocumentation onOpen={setLightboxItem} />
       <OjtInAction onOpen={setLightboxItem} />
       <OjtCallToAction />
-      <Footer />
 
       <Lightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </>

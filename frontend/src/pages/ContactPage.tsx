@@ -735,7 +735,7 @@ function ContactFooter() {
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <img src={pesoLogo} alt="PESO" style={{ width: 32, height: 32, objectFit: "contain" }} />
           <span style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.85rem" }}>
-            © 2026 PESO – Roxas City · Capiz
+            © 2026 PESO · Capiz
           </span>
         </div>
         <p style={{ fontSize: "0.82rem" }}>Department of Labor and Employment</p>

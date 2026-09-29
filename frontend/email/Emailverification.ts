@@ -15,7 +15,7 @@ export interface UseEmailVerificationResult {
   error: string | null;
   token: string | null;
   cooldown: number;
-  sendCode: (email: string, formLabel: string, turnstileToken?: string) => Promise<void>;
+  sendCode: (email: string, formLabel: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<string | null>;
   reset: () => void;
 }
@@ -49,14 +49,14 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
     }, 1000);
   }, []);
 
-  const sendCode = useCallback(async (email: string, formLabel: string, turnstileToken?: string) => {
+  const sendCode = useCallback(async (email: string, formLabel: string) => {
     setStatus("sending");
     setError(null);
     try {
       const res = await fetch(otpUrl, {
         method:  "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action: "sendOtp", email, formLabel, turnstileToken }),
+        body:    JSON.stringify({ action: "sendOtp", email, formLabel }),
       });
       const data = await res.json();
 

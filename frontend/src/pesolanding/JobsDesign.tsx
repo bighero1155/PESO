@@ -1,7 +1,7 @@
+/* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
-import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import {
   JOB_LISTINGS,
   EDUCATION_LEVELS,
@@ -25,6 +25,8 @@ import {
   type JobResult,
 } from "./Jobs";
 import { useEmailVerification } from "../../email/Emailverification";
+
+// ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface JobsDesignProps {
   step: 1 | 2;
@@ -59,6 +61,8 @@ export interface JobsDesignProps {
   onNavigateHome: () => void;
 }
 
+// ── Shared design tokens ───────────────────────────────────────────────────────
+
 const COLORS = {
   red: "#c0151a",
   redHover: "#a01015",
@@ -73,7 +77,6 @@ const COLORS = {
 
 const inputBorder = "1.5px solid rgba(26,29,94,0.15)";
 
-// eslint-disable-next-line react-refresh/only-export-components
 export const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "10px 14px",
@@ -138,6 +141,9 @@ const microLabel: React.CSSProperties = {
   fontWeight: 800,
   marginBottom: 10,
 };
+
+// ── Custom scrollable dropdown: plain select (no typing) ──────────────────────
+// Used for Educational Attainment.
 
 interface ScrollSelectProps {
   value: string;
@@ -266,6 +272,8 @@ function ScrollSelect({
   );
 }
 
+// ── Degree / Course combobox with search + "Type my own" ──────────────────────
+
 interface DegreeComboboxProps {
   value: string;
   onChange: (value: string) => void;
@@ -284,17 +292,20 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
   const ROW_HEIGHT = 40;
   const VISIBLE    = 6;
 
+  // If the current value is not a preset, seed the own-text input
   useEffect(() => {
     if (value && !DEGREE_OPTIONS.includes(value)) {
       setOwnMode(true);
       setOwnText(value);
     }
-  }, [value]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const filtered = query.trim()
     ? DEGREE_OPTIONS.filter(d => d.toLowerCase().includes(query.toLowerCase()))
     : DEGREE_OPTIONS;
 
+  // Close on outside click, committing own-text if active
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
@@ -384,6 +395,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
 
   return (
     <div ref={containerRef} style={{ position: "relative", width: "100%" }}>
+      {/* Trigger */}
       <div
         style={triggerStyle}
         onClick={() => { if (open) { setOpen(false); } else { openPanel(); } }}
@@ -426,6 +438,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
         </span>
       </div>
 
+      {/* Confirmation badge */}
       {hasValue && (
         <p style={{
           fontSize: "0.76rem",
@@ -448,9 +461,11 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
         </p>
       )}
 
+      {/* Dropdown panel */}
       {open && (
         <div style={panelStyle}>
 
+          {/* Search input */}
           <div style={{ padding: "8px 10px", borderBottom: "1px solid rgba(26,29,94,0.08)" }}>
             <input
               ref={searchRef}
@@ -467,6 +482,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             />
           </div>
 
+          {/* Options list */}
           <div style={{ maxHeight: `${ROW_HEIGHT * VISIBLE}px`, overflowY: "auto" }}>
             {filtered.length > 0
               ? filtered.map(d => (
@@ -486,6 +502,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             }
           </div>
 
+          {/* "Type my own course" section */}
           <div style={{ borderTop: "1.5px dashed rgba(26,29,94,0.12)" }}>
             <button
               type="button"
@@ -544,7 +561,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   value={ownText}
                   onChange={e => {
                     setOwnText(e.target.value);
-                    onChange(e.target.value);
+                    onChange(e.target.value); // live update so badge reflects typing
                   }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
@@ -559,6 +576,8 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
     </div>
   );
 }
+
+// ── Shared hover-aware option row ─────────────────────────────────────────────
 
 function HoverOption({
   label,
@@ -588,6 +607,17 @@ function HoverOption({
   );
 }
 
+// ── Inline email verification widget ──────────────────────────────────────────
+// Lives directly inside the Email Address field in Step 1, using the same
+// useEmailVerification hook that EmailVerificationGate.tsx uses — so LRA and
+// any other consumer of the full-page gate is completely unaffected.
+//
+// Unlike the old gate, this widget is ALWAYS mounted once Step 1 renders (no
+// unmount/remount cycle tied to emailVerified). The one exception is
+// "Change email": since the hook has no reset function, the parent
+// (Step1Card) forces a fresh instance by bumping a `key` prop, which remounts
+// this component back to a clean idle state.
+
 interface InlineEmailVerificationProps {
   formLabel: string;
   otpUrl: string;
@@ -598,10 +628,8 @@ interface InlineEmailVerificationProps {
 function InlineEmailVerification({
   formLabel, otpUrl, onVerified, onChangeEmail,
 }: InlineEmailVerificationProps) {
-  const [email, setEmail]   = useState("");
-  const [code, setCode]     = useState("");
-  const [tsToken, setTsToken] = useState<string | null>(null);
-  const tsRef = useRef<TurnstileInstance>(null);
+  const [email, setEmail] = useState("");
+  const [code, setCode]   = useState("");
   const { status, error, token, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
 
   const emailValid    = isEmail(email.trim());
@@ -612,19 +640,18 @@ function InlineEmailVerification({
     if (status === "verified" && token) {
       onVerified(email.trim(), token);
     }
-  }, [email, onVerified, status, token]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, token]);
 
   const handleSend = () => {
-    if (!emailValid || status === "sending" || !tsToken) return;
-    sendCode(email.trim(), formLabel, tsToken);
-    setTsToken(null);
-    tsRef.current?.reset();
+    if (emailValid && status !== "sending") sendCode(email.trim(), formLabel);
   };
 
   const handleVerify = () => {
     if (code.length === 6 && status !== "verifying") verifyCode(email.trim(), code.trim());
   };
 
+  // ── Verified: compact pill, matches the old read-only box ───────────────
   if (status === "verified") {
     return (
       <div
@@ -654,8 +681,7 @@ function InlineEmailVerification({
     );
   }
 
-  const sendDisabled = !emailValid || !tsToken || status === "sending";
-
+  // ── Idle / sending / sent / verifying / error: input + inline send/verify ──
   return (
     <div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -672,17 +698,17 @@ function InlineEmailVerification({
           <button
             type="button"
             onClick={handleSend}
-            disabled={sendDisabled}
+            disabled={!emailValid || status === "sending"}
             style={{
               flex: "0 0 auto",
-              background: !emailValid || !tsToken ? "#ccc" : COLORS.red,
+              background: !emailValid ? "#ccc" : COLORS.red,
               color: "white",
               border: "none",
               padding: "0 18px",
               borderRadius: 8,
               fontWeight: 700,
               fontSize: "0.85rem",
-              cursor: sendDisabled ? "not-allowed" : "pointer",
+              cursor: !emailValid ? "not-allowed" : "pointer",
               fontFamily: "'Source Sans 3', sans-serif",
               transition: "background 0.15s",
             }}
@@ -690,16 +716,6 @@ function InlineEmailVerification({
             {status === "sending" ? "Sending…" : "Send Code"}
           </button>
         )}
-      </div>
-
-      <div style={{ marginTop: 10 }}>
-        <Turnstile
-          ref={tsRef}
-          siteKey={import.meta.env.VITE_TURNSTILE_SITE_KEY}
-          onSuccess={setTsToken}
-          onExpire={() => setTsToken(null)}
-          onError={() => setTsToken(null)}
-        />
       </div>
 
       {showCodeEntry && (
@@ -740,14 +756,14 @@ function InlineEmailVerification({
           <button
             type="button"
             onClick={handleSend}
-            disabled={cooldown > 0 || !tsToken || status === "verifying"}
+            disabled={cooldown > 0 || status === "verifying"}
             style={{
               background: "transparent",
               border: "none",
-              color: cooldown > 0 || !tsToken ? COLORS.mutedText : COLORS.red,
+              color: cooldown > 0 ? COLORS.mutedText : COLORS.red,
               fontSize: "0.78rem",
               fontWeight: 700,
-              cursor: cooldown > 0 || !tsToken ? "default" : "pointer",
+              cursor: cooldown > 0 ? "default" : "pointer",
               fontFamily: "'Source Sans 3', sans-serif",
               padding: "6px 0 0",
             }}
@@ -765,6 +781,9 @@ function InlineEmailVerification({
     </div>
   );
 }
+
+// ── Deadline badge (shown in header) ──────────────────────────────────────────
+// Live countdown, ticking every second, down to the application deadline.
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -799,7 +818,7 @@ function DeadlineBadge() {
     );
   }
 
-  const urgent = time.totalMs < 1000 * 60 * 60 * 24;
+  const urgent = time.totalMs < 1000 * 60 * 60 * 24; // under 24h left
 
   const countdownStr = `${time.days > 0 ? `${time.days}d ` : ""}${pad2(time.hours)}:${pad2(time.minutes)}:${pad2(time.seconds)}`;
 
@@ -824,6 +843,8 @@ function DeadlineBadge() {
     </span>
   );
 }
+
+// ── Applications Closed page ──────────────────────────────────────────────────
 
 function ApplicationsClosed({
   isMobile,
@@ -911,6 +932,8 @@ function ApplicationsClosed({
     </>
   );
 }
+
+// ── Root design component ─────────────────────────────────────────────────────
 
 export default function JobsDesign({
   step,
@@ -1050,6 +1073,8 @@ export default function JobsDesign({
   );
 }
 
+// ── Step pill ─────────────────────────────────────────────────────────────────
+
 function StepPill({ number, label, active, done }: { number: number; label: string; active: boolean; done: boolean }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -1062,6 +1087,13 @@ function StepPill({ number, label, active, done }: { number: number; label: stri
     </div>
   );
 }
+
+// ── Step 1 right panel ────────────────────────────────────────────────────────
+//
+// Search + company filter + highlighted matches over JOB_LISTINGS. State is
+// local to this component (search text, selected company) — nothing needs to
+// be lifted to Jobs.tsx since it only ever reads the static JOB_LISTINGS array
+// and doesn't affect form state or submission.
 
 function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
   const [search, setSearch] = useState("");
@@ -1076,6 +1108,7 @@ function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
     );
   }, [search]);
 
+  // Wraps the matched substring of the company name in a highlighted <mark>.
   const highlightCompany = (company: string) => {
     const q = search.trim().toLowerCase();
     if (!q || !company.toLowerCase().includes(q)) return company;
@@ -1116,6 +1149,7 @@ function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
               Available Positions
             </h2>
 
+            {/* Search bar */}
             <input
               type="text"
               value={search}
@@ -1147,6 +1181,10 @@ function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
   );
 }
 
+// Collapsed by default: just position + company, click to expand the
+// requirement details. Keeps the reference panel short when there are more
+// than a couple of listings, instead of always showing every job's full
+// requirement breakdown at once.
 function ReferenceJobRow({
   job,
   isFirst,
@@ -1217,6 +1255,8 @@ function RefRequirementRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+// ── Step 1 card ───────────────────────────────────────────────────────────────
+
 interface Step1CardProps {
   form: FormState;
   step1Issues: string[];
@@ -1230,10 +1270,13 @@ interface Step1CardProps {
 }
 
 function Step1Card({
-  form, step1Issues,
+  form, step1Issues, 
   onUpdateForm, onToggleLanguage, onNext, onNavigateHome,
   onEmailVerified, onChangeEmail,
 }: Step1CardProps) {
+  // Bumped whenever "Change email" is clicked, to force a fresh
+  // InlineEmailVerification instance (and thus a fresh useEmailVerification
+  // hook) back at idle — the hook itself has no reset function.
   const [emailWidgetKey, setEmailWidgetKey] = useState(0);
 
   const handleEmailChangeClick = () => {
@@ -1241,6 +1284,11 @@ function Step1Card({
     setEmailWidgetKey(k => k + 1);
   };
 
+  // Checks for EXACT issue messages returned by getStep1Issues, rather than
+  // loose substring keywords. Substring matching previously caused false
+  // positives — e.g. hasIssue("address") also matched the word "addresses"
+  // inside the disposable-email message, which incorrectly put the Address
+  // field into an error state whenever the Email field had an unrelated error.
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => step1Issues.includes(msg));
 
@@ -1268,6 +1316,7 @@ function Step1Card({
           </Field>
         </div>
 
+        {/* Email (inline three-state verification widget) + Contact */}
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
           <Field
             label="Email Address"
@@ -1290,11 +1339,11 @@ function Step1Card({
 
         <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
           <input
-            style={fieldInputStyle(hasIssue("Address is required."))}
-            value={form.address}
-            onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
-            placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
-          />
+          style={fieldInputStyle(hasIssue("Address is required."))}
+          value={form.address}
+          onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
+          placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
+        />
         </Field>
 
         <SectionDivider title="Personal Profile" />
@@ -1414,6 +1463,8 @@ function Step1Card({
   );
 }
 
+// ── Step 2 card ───────────────────────────────────────────────────────────────
+
 interface Step2CardProps {
   form: FormState;
   chosenJobIds: string[];
@@ -1504,6 +1555,7 @@ function Step2Card({
             <input style={fieldInputStyle(schoolError)} value={form.school} onChange={e => onUpdateForm({ school: e.target.value })} placeholder="e.g. Filamer Christian University" />
           </Field>
 
+          {/* ── NEW: DegreeCombobox replaces ScrollCombobox ── */}
           <Field
             label="Degree / Course"
             required
@@ -1581,6 +1633,17 @@ function Step2Card({
           highlightError={consentError}
         />
 
+        {/*
+          FIX: submitError used to only be rendered inside the
+          `jobResults.length > 0` block below. But Jobs.tsx can now set
+          submitError (e.g. "you've already applied to the selected
+          position(s)") in a path that returns *before* jobResults is ever
+          populated — so that message would be set in state but never
+          actually shown, making Submit look like it silently did nothing.
+          This banner covers that gap without duplicating the message once
+          jobResults IS populated (the qualified/error banners below already
+          show submitError in that case).
+        */}
         {submitError && jobResults.length === 0 && (
           <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
             <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: 0 }}>{submitError}</p>
@@ -1674,6 +1737,8 @@ function Step2Card({
   );
 }
 
+// ── Job option card ───────────────────────────────────────────────────────────
+
 function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJob, onToggleSkill }: {
   job: JobListing; isChosen: boolean; isApplied: boolean; result: JobResult | null;
   form: FormState; onToggleChosenJob: (id: string) => void; onToggleSkill: (skill: string) => void;
@@ -1757,6 +1822,8 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
   );
 }
 
+// ── Results banner ────────────────────────────────────────────────────────────
+
 const RESULT_TONES = {
   success: { bg: "rgba(63,174,90,0.07)", border: "rgba(63,174,90,0.3)" },
   warning: { bg: "rgba(245,200,66,0.08)", border: "rgba(245,200,66,0.4)" },
@@ -1782,6 +1849,8 @@ function JobResultList({ results, color, prefix }: { results: JobResult[]; color
     </ul>
   );
 }
+
+// ── Small reusable subcomponents ──────────────────────────────────────────────
 
 function Field({ label, required, hint, style, error, children }: { label: string; required?: boolean; hint?: string; style?: React.CSSProperties; error?: string; children: React.ReactNode }) {
   return (

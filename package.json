@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "@marsidev/react-turnstile": "^1.6.1",
     "bootstrap": "^5.3.6",
     "docx": "^9.5.1",
     "file-saver": "^2.0.5"

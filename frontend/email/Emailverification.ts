@@ -15,7 +15,9 @@ export interface UseEmailVerificationResult {
   error: string | null;
   token: string | null;
   cooldown: number;
-  sendCode: (email: string, formLabel: string) => Promise<void>;
+  // turnstileToken is optional so forms that don't use Cloudflare Turnstile
+  // (LRA, SRA, etc.) keep working unchanged.
+  sendCode: (email: string, formLabel: string, turnstileToken?: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<string | null>;
   reset: () => void;
 }
@@ -49,20 +51,21 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
     }, 1000);
   }, []);
 
-  const sendCode = useCallback(async (email: string, formLabel: string) => {
+  const sendCode = useCallback(async (email: string, formLabel: string, turnstileToken?: string) => {
     setStatus("sending");
     setError(null);
     try {
       const res = await fetch(otpUrl, {
         method:  "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body:    JSON.stringify({ action: "sendOtp", email, formLabel }),
+        body:    JSON.stringify({ action: "sendOtp", email, formLabel, turnstileToken }),
       });
       const data = await res.json();
 
       if (data.success) {
         setStatus("sent");
-        startCooldown(45);
+        // Matches OTP_COOLDOWN_SECONDS (60) in the Apps Script.
+        startCooldown(60);
       } else {
         setStatus("error");
         setError(data.error || "Could not send verification code. Please try again.");

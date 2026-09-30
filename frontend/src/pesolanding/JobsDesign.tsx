@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import {
   JOB_LISTINGS,
   EDUCATION_LEVELS,
@@ -617,6 +618,15 @@ function HoverOption({
 // "Change email": since the hook has no reset function, the parent
 // (Step1Card) forces a fresh instance by bumping a `key` prop, which remounts
 // this component back to a clean idle state.
+//
+// Cloudflare Turnstile: the "Send Code" and "Resend code" actions require a
+// fresh Turnstile token. Tokens are single-use, so the widget is reset after
+// every send. The token is forwarded to Apps Script (sendOtp), which verifies
+// it server-side with the secret key BEFORE rate-limiting or sending email.
+
+// Kept outside the component so the widget doesn't re-render on every keystroke.
+const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
 
 interface InlineEmailVerificationProps {
   formLabel: string;
@@ -628,13 +638,18 @@ interface InlineEmailVerificationProps {
 function InlineEmailVerification({
   formLabel, otpUrl, onVerified, onChangeEmail,
 }: InlineEmailVerificationProps) {
-  const [email, setEmail] = useState("");
-  const [code, setCode]   = useState("");
+  const [email, setEmail]     = useState("");
+  const [code, setCode]       = useState("");
+  const [cfToken, setCfToken] = useState("");
+  const tsRef = useRef<TurnstileInstance>(null);
   const { status, error, token, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
 
   const emailValid    = isEmail(email.trim());
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
   const showCodeEntry = status === "sent" || status === "verifying";
+
+  // Send/Resend need a valid email AND a fresh Turnstile token.
+  const canSend = emailValid && !!cfToken && status !== "sending";
 
   useEffect(() => {
     if (status === "verified" && token) {
@@ -644,7 +659,11 @@ function InlineEmailVerification({
   }, [status, token]);
 
   const handleSend = () => {
-    if (emailValid && status !== "sending") sendCode(email.trim(), formLabel);
+    if (!canSend) return;
+    sendCode(email.trim(), formLabel, cfToken);
+    // Turnstile tokens are single-use: clear it and ask for a new one.
+    setCfToken("");
+    tsRef.current?.reset();
   };
 
   const handleVerify = () => {
@@ -698,23 +717,47 @@ function InlineEmailVerification({
           <button
             type="button"
             onClick={handleSend}
-            disabled={!emailValid || status === "sending"}
+            disabled={!canSend}
             style={{
               flex: "0 0 auto",
-              background: !emailValid ? "#ccc" : COLORS.red,
+              background: !canSend ? "#ccc" : COLORS.red,
               color: "white",
               border: "none",
               padding: "0 18px",
               borderRadius: 8,
               fontWeight: 700,
               fontSize: "0.85rem",
-              cursor: !emailValid ? "not-allowed" : "pointer",
+              cursor: !canSend ? "not-allowed" : "pointer",
               fontFamily: "'Source Sans 3', sans-serif",
               transition: "background 0.15s",
             }}
           >
             {status === "sending" ? "Sending…" : "Send Code"}
           </button>
+        )}
+      </div>
+
+      {/* Turnstile: stays mounted in every non-verified state so Resend can
+          get a fresh token too. Managed mode is usually invisible. */}
+      <div style={{ marginTop: 10 }}>
+        {TURNSTILE_SITE_KEY ? (
+          <Turnstile
+            ref={tsRef}
+            siteKey={TURNSTILE_SITE_KEY}
+            options={TURNSTILE_OPTIONS}
+            onSuccess={setCfToken}
+            onExpire={() => setCfToken("")}
+            onError={() => setCfToken("")}
+          />
+        ) : (
+          <p style={{ color: COLORS.red, fontSize: "0.78rem", margin: 0 }}>
+            ⚠️ Security check is not configured. Please contact PESO Capiz.
+          </p>
+        )}
+        {TURNSTILE_SITE_KEY && emailValid && !cfToken && editingEmail && (
+          <p style={{ color: COLORS.mutedText, fontSize: "0.76rem", margin: "6px 0 0" }}>
+            Running security check…
+          </p>
         )}
       </div>
 
@@ -756,14 +799,14 @@ function InlineEmailVerification({
           <button
             type="button"
             onClick={handleSend}
-            disabled={cooldown > 0 || status === "verifying"}
+            disabled={cooldown > 0 || status === "verifying" || !cfToken}
             style={{
               background: "transparent",
               border: "none",
-              color: cooldown > 0 ? COLORS.mutedText : COLORS.red,
+              color: cooldown > 0 || !cfToken ? COLORS.mutedText : COLORS.red,
               fontSize: "0.78rem",
               fontWeight: 700,
-              cursor: cooldown > 0 ? "default" : "pointer",
+              cursor: cooldown > 0 || !cfToken ? "default" : "pointer",
               fontFamily: "'Source Sans 3', sans-serif",
               padding: "6px 0 0",
             }}

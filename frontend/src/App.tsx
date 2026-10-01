@@ -29,6 +29,7 @@ import GipPage from "./pages/gip";
 import JobStartPage from "./pages/jobstart";
 import TupadPage from "./pages/tupad";
 import OjtPage from "./pages/ojt";
+import TurnstileGate from './services/turnstilegate';
 
 // ---------------------------
 // PESO LOGO LOADING SCREEN
@@ -307,7 +308,11 @@ const App: React.FC = () => {
   return (
     <>
       {loaderMounted && <Loading visible={loaderVisible} />}
-      {!initialLoading && <RouterProvider router={router} />}
+      {!initialLoading && (
+        <TurnstileGate>
+          <RouterProvider router={router} />
+        </TurnstileGate>
+      )}
     </>
   );
 };

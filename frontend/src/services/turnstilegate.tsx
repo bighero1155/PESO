@@ -91,7 +91,7 @@ export default function TurnstileGate({ children }: { children: ReactNode }) {
               margin: "0 0 8px",
             }}
           >
-            P.E.S.O. Capiz — Roxas City
+            PESO Capiz 
           </p>
           <h1
             style={{

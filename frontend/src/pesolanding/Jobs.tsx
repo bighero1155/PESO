@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
@@ -82,9 +82,8 @@ export const LANGUAGE_OPTIONS = ["Filipino", "English", "Hiligaynon/Ilonggo", "C
 
 /**
  * Common Philippine degree/course programs, used to power the Degree/Course
- * datalist on Step 2. This is a suggestion list only — applicants can still
- * type any value not present here (e.g. a major/specialization, or a course
- * we haven't listed).
+ * dropdown on Step 2. This is a suggestion list only — applicants can still
+ * type any value not present here.
  */
 export const DEGREE_OPTIONS = [
   "BS Accountancy",
@@ -125,51 +124,6 @@ export const DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
-export const JOB_LISTINGS: JobListing[] = [
-  {
-    id: "abc-cashier",
-    company: "ABC Company",
-    position: "Cashier",
-    location: "Roxas City, Capiz",
-    salaryRange: "",
-    minAge: 18,
-    maxAge: 35,
-    minEducationRank: 2,
-    requiredSkills: ["Basic Math", "1 year of experience of Customer Service", "Experienced in Cash Handling"],
-    description:
-      "Responsible for processing customer transactions accurately, operating the point-of-sale system, and providing courteous service at checkout.",
-  },
-  {
-    id: "abc-supervisor",           
-    company: "ABC Company",
-    position: "Supervisor",         
-    location: "Roxas City, Capiz",
-    salaryRange: "",
-    minAge: 21,
-    maxAge: 40,
-    minEducationRank: 5,            
-    requiredSkills: [
-      "Leadership",
-      "2 years of supervisory experience",
-    ],
-    description:
-      "Oversees daily store operations, manages a team of staff, ensures customer satisfaction standards are met, and reports directly to the store manager.",
-  },
-  {
-    id: "xyz-bagger",
-    company: "XYZ Company",
-    position: "Bagger",
-    location: "Roxas City, Capiz",
-    salaryRange: "",
-    minAge: 18,
-    maxAge: 40,
-    minEducationRank: 1,
-    requiredSkills: ["Good Physical Stamina", "Experienced in Customer Service"],
-    description:
-      "Packs customer purchases efficiently, assists baggers and cashiers during peak hours, and helps maintain a clean and orderly checkout area.",
-  },
-];
-
 // ── Application Deadline ──────────────────────────────────────────────────────
 
 export const APPLICATION_DEADLINE = "2026-10-10";
@@ -198,10 +152,6 @@ export interface TimeRemaining {
   expired: boolean;
 }
 
-/**
- * Live countdown to APPLICATION_DEADLINE (23:59:59 on the deadline date).
- * Call this fresh (e.g. inside a setInterval tick) to get updated values.
- */
 export function getTimeRemaining(): TimeRemaining {
   const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59").getTime();
   const now      = Date.now();
@@ -242,30 +192,44 @@ const EMPTY_FORM: FormState = {
   consentGiven: false,
 };
 
-// ── Apps Script Web App submission endpoint ───────────────────────────────────
-// This one URL now handles BOTH the OTP send/verify actions AND the final
-// application submission — see Jobs.gs. It's also passed to
-// EmailVerificationGate as `otpUrl` so the gate hits the same self-contained
-// backend, rather than a separate shared OTP-Service.gs.
+// ── Apps Script Web App endpoint ──────────────────────────────────────────────
+// One URL handles: getJobs, sendOtp, verifyOtp, and the final submission.
 
 export const JOBS_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbwFYUipthBAvHaFRyHzL43XUp1l7hWkB4aAyw16Tp0aXZTvgYcYvZrg2PKbUNAvCPSxfA/exec";
 
+// ── Fetch jobs (admin-managed, stored in the "Jobs" sheet tab) ────────────────
+// The server only returns ACTIVE jobs and never includes employer emails.
+
+export async function fetchJobs(): Promise<JobListing[]> {
+  const res = await fetch(JOBS_SUBMIT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "getJobs" }),
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || "Could not load available positions.");
+
+  return (data.jobs as JobListing[]).map(j => ({
+    ...j,
+    minAge: Number(j.minAge),
+    maxAge: Number(j.maxAge),
+    minEducationRank: Number(j.minEducationRank),
+    requiredSkills: Array.isArray(j.requiredSkills) ? j.requiredSkills : [],
+    salaryRange: j.salaryRange || "",
+    description: j.description || "",
+  }));
+}
+
 // ── Payload builder ───────────────────────────────────────────────────────────
-// verificationToken is the signed HMAC token issued by Jobs.gs after a
-// successful OTP check. doPost rejects the submission outright if this
-// doesn't verify, so it's required here.
+// Only job IDS are sent. The server looks up company/position/employer email
+// from the Jobs sheet itself, so the browser can't spoof them.
 
 export function buildSubmissionPayload(
   form: FormState,
   chosenJobIds: string[],
   verificationToken: string
 ) {
-  const chosenJobs = chosenJobIds
-    .map(id => JOB_LISTINGS.find(j => j.id === id))
-    .filter((j): j is JobListing => !!j)
-    .map(j => ({ company: j.company, position: j.position }));
-
   return {
     verificationToken: verificationToken,
     firstName: form.firstName.trim(),
@@ -291,15 +255,11 @@ export function buildSubmissionPayload(
     education: form.education,
     skills: form.skills,
     resumeLink: form.resumeLink.trim(),
-    chosenJobs,
+    chosenJobIds,
   };
 }
 
 // ── Submission ────────────────────────────────────────────────────────────────
-// No longer uses mode: "no-cors" — a rejected/invalid verification token (or
-// an undeliverable email from the Abstract API check) needs to come back as
-// a real, readable error message instead of silently failing as if it
-// succeeded.
 
 export async function submitApplication(
   form: FormState,
@@ -325,14 +285,11 @@ export async function submitApplication(
 
 const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
 
-/** True if the email's domain is a known disposable/throwaway provider. */
 export function isDisposableEmail(value: string): boolean {
   const domain = value.trim().split("@")[1]?.toLowerCase();
   return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
 }
 
-// Common email domains used to catch typos like "gmial.com", "gmail.co", or
-// "gmail.con". Ported from the Job Fair Schedules form.
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",
   "yahoo.com",
@@ -345,7 +302,6 @@ const POPULAR_EMAIL_DOMAINS = [
   "msn.com",
 ];
 
-/** Standard Levenshtein edit-distance between two strings. */
 function levenshteinDistance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;
@@ -366,12 +322,6 @@ function levenshteinDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
-/**
- * If the email's domain is a close-but-not-exact match to a popular domain
- * (e.g. "gmail.co", "gmial.com", "gmail.con"), return the likely-intended
- * domain so the UI can suggest it. Returns null if the domain is an exact
- * match to a popular domain, or isn't close to any of them.
- */
 export function findLikelyDomainTypo(value: string): string | null {
   const domain = value.trim().split("@")[1]?.toLowerCase();
   if (!domain) return null;
@@ -411,17 +361,8 @@ export function isValidGDriveLink(value: string): boolean {
 
 // ── Age helpers ───────────────────────────────────────────────────────────────
 
-/**
- * Absolute floor for anyone applying through this form, regardless of which
- * job(s) they pick. Individual jobs can (and do) set a stricter minAge, but
- * nobody younger than this should ever get past Step 1.
- */
 export const MIN_APPLICANT_AGE = 18;
 
-/**
- * Age in full years as of today, based on a "YYYY-MM-DD" birthday string.
- * Returns null if the string is empty or not a parseable date.
- */
 export function calculateAge(birthday: string): number | null {
   const trimmed = birthday.trim();
   if (!trimmed) return null;
@@ -439,14 +380,6 @@ export function calculateAge(birthday: string): number | null {
   return age;
 }
 
-/**
- * Issues that gate the Step 1 → Step 2 transition.
- * Does NOT include school, degree, resume, or consent — those moved to Step 2.
- *
- * `emailVerified` is required (not optional) so every call site is forced to
- * think about whether verification has happened yet — see JobsDesign.tsx's
- * inline widget, which is the thing that actually sets it to true.
- */
 export function getStep1Issues(form: FormState, emailVerified: boolean): string[] {
   const issues: string[] = [];
 
@@ -502,14 +435,6 @@ export function getStep1Issues(form: FormState, emailVerified: boolean): string[
   return issues;
 }
 
-/**
- * Full validation — all personal issues including school, degree, resume, and consent.
- * School and degree now serve the role the old work-experience requirement used to
- * (replacing it in the qualification check and the match percent calculation), but
- * since they're applicant-level facts rather than job-specific ones, the messaging
- * lives here so it isn't repeated once per selected job.
- * Used at final submission time in handleSubmit.
- */
 export function getPersonalIssues(form: FormState, emailVerified: boolean): string[] {
   const issues = getStep1Issues(form, emailVerified);
 
@@ -579,10 +504,6 @@ function saveAppliedIds(ids: string[]): void {
   try { localStorage.setItem(LS_APPLIED, JSON.stringify(ids)); } catch { /* silent */ }
 }
 
-// PII fields that should never be written to localStorage in plaintext.
-// They're stripped out before saving, so a page refresh clears them and
-// the applicant re-enters them — the rest of the draft (name, education,
-// skills, etc.) still autosaves normally.
 const SENSITIVE_FIELDS: (keyof FormState)[] = ["email", "contact", "address"];
 
 function loadForm(): FormState {
@@ -623,7 +544,6 @@ export default function Jobs() {
 
   const [step, setStep]                   = useState<1 | 2>(() => loadStep());
   const [isMobile, setIsMobile]           = useState(false);
-  const [selectedJobId, setSelectedJobId] = useState(JOB_LISTINGS[0].id);
   const [chosenJobIds, setChosenJobIds]   = useState<string[]>([]);
   const [form, setForm]                   = useState<FormState>(() => loadForm());
   const [jobResults, setJobResults]       = useState<JobResult[]>([]);
@@ -632,47 +552,44 @@ export default function Jobs() {
   const [submitError, setSubmitError]     = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
+  // Admin-managed jobs, loaded from Apps Script.
+  const [jobs, setJobs]                   = useState<JobListing[]>([]);
+  const [jobsLoading, setJobsLoading]     = useState(true);
+  const [jobsError, setJobsError]         = useState<string | null>(null);
+
   const [appliedJobIds, setAppliedJobIds] = useState<string[]>(() => loadAppliedIds());
   const [step1Attempted, setStep1Attempted] = useState(false);
 
-  // Email verification state — intentionally NOT persisted to localStorage.
-  // A page reload always requires re-verification, on purpose. Only Step 1
-  // is gated by this; job matching in Step 2 is unaffected.
+  // Email verification state — intentionally NOT persisted.
   const [emailVerified, setEmailVerified]         = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
 
   const formTopRef = useRef<HTMLDivElement>(null);
 
   // ── Derived ───────────────────────────────────────────────────────────────
-  const activeJob = useMemo(
-    () => JOB_LISTINGS.find(j => j.id === selectedJobId)!,
-    [selectedJobId]
-  );
-
-  const matchPercent = useMemo(
-    () => getMatchPercent(activeJob, form),
-    [activeJob, form]
-  );
-
   const qualifiedResults    = jobResults.filter(r => r.status === "qualified");
   const notQualifiedResults = jobResults.filter(r => r.status === "not-qualified");
 
-  const allChosenSkills = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { skill: string; jobLabel: string }[] = [];
-    for (const id of chosenJobIds) {
-      const job = JOB_LISTINGS.find(j => j.id === id)!;
-      for (const skill of job.requiredSkills) {
-        if (!seen.has(skill)) {
-          seen.add(skill);
-          out.push({ skill, jobLabel: `${job.company} – ${job.position}` });
-        }
-      }
-    }
-    return out;
-  }, [chosenJobIds]);
-
   // ── Effects ───────────────────────────────────────────────────────────────
+  const loadJobs = useCallback(async () => {
+    setJobsLoading(true);
+    setJobsError(null);
+    try {
+      const list = await fetchJobs();
+      setJobs(list);
+      // Drop any selection that is no longer an active job.
+      setChosenJobIds(prev => prev.filter(id => list.some(j => j.id === id)));
+    } catch (err) {
+      setJobsError((err as Error).message || "Could not load available positions.");
+    } finally {
+      setJobsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadJobs();
+  }, [loadJobs]);
+
   useEffect(() => {
     const mq     = window.matchMedia("(max-width: 900px)");
     const update = () => setIsMobile(mq.matches);
@@ -738,10 +655,6 @@ export default function Jobs() {
     resetStatus();
   };
 
-  // Called by the inline email-verification widget once the OTP is
-  // confirmed. Fills the form's email field and flips emailVerified — it no
-  // longer unmounts/replaces anything, since the widget stays mounted inside
-  // the always-visible Step 1 form now.
   const handleEmailVerified = (email: string, token: string) => {
     setForm(prev => ({ ...prev, email }));
     setVerificationToken(token);
@@ -749,15 +662,12 @@ export default function Jobs() {
     setSubmitError(null);
   };
 
-  // Lets someone back out of a completed verification to use a different
-  // address. Clears the stored token too, since it's bound to the old email.
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
     setForm(prev => ({ ...prev, email: "" }));
   };
 
-  /** Step 1 → Step 2: validates step 1 fields, including email verification. */
   const handleNext = () => {
     setStep1Attempted(true);
     const issues = getStep1Issues(form, emailVerified);
@@ -777,8 +687,6 @@ export default function Jobs() {
     setSubmitError(null);
     setSubmitSuccess(false);
 
-    // Second guard on top of Step 1 blocking Next until verified — submit
-    // can't proceed without a verified token no matter how it's triggered.
     if (!emailVerified || !verificationToken) {
       setSubmitError("Please verify your email before submitting.");
       return;
@@ -786,10 +694,6 @@ export default function Jobs() {
 
     const newJobIds = chosenJobIds.filter(id => !appliedJobIds.includes(id));
 
-    // FIX: previously this was a silent `return` — clicking Submit while
-    // every checked job was already applied-for did nothing visible at all,
-    // which looked exactly like a broken/unresponsive button. Now it tells
-    // the applicant why nothing happened.
     if (newJobIds.length === 0) {
       setSubmitError(
         chosenJobIds.length === 0
@@ -802,8 +706,8 @@ export default function Jobs() {
     const personalIssues = getPersonalIssues(form, emailVerified);
 
     const results: JobResult[] = newJobIds.map(id => {
-      const job       = JOB_LISTINGS.find(j => j.id === id)!;
-      const jobIssues = getJobIssues(job, form);
+      const job = jobs.find(j => j.id === id);
+      const jobIssues = job ? getJobIssues(job, form) : ["This position is no longer available."];
       const allIssues = [...personalIssues, ...jobIssues];
       return {
         jobId:  id,
@@ -822,16 +726,10 @@ export default function Jobs() {
     setSubmitting(false);
 
     if (result.success) {
-      const newApplied = Array.from(new Set([...appliedJobIds, ...newJobIds])); 
+      const newApplied = Array.from(new Set([...appliedJobIds, ...newJobIds]));
       setAppliedJobIds(newApplied);
       saveAppliedIds(newApplied);
       setSubmitSuccess(true);
-
-      // FIX: chosenJobIds previously kept the just-submitted ids forever —
-      // they'd only get filtered back out on the *next* submit attempt via
-      // the newJobIds computation above, but in the meantime the checkboxes
-      // stayed visually "chosen" and could confuse later selection state.
-      // Drop anything that's now applied-for out of the working selection.
       setChosenJobIds(prev => prev.filter(id => !newApplied.includes(id)));
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
@@ -844,16 +742,15 @@ export default function Jobs() {
       step={step}
       isMobile={isMobile}
       form={form}
+      jobs={jobs}
+      jobsLoading={jobsLoading}
+      jobsError={jobsError}
       chosenJobIds={chosenJobIds}
-      selectedJobId={selectedJobId}
       jobResults={jobResults}
       submitted={submitted}
       submitting={submitting}
       submitError={submitError}
       submitSuccess={submitSuccess}
-      matchPercent={matchPercent}
-      activeJob={activeJob}
-      allChosenSkills={allChosenSkills}
       qualifiedResults={qualifiedResults}
       notQualifiedResults={notQualifiedResults}
       formTopRef={formTopRef}
@@ -863,7 +760,7 @@ export default function Jobs() {
       onToggleSkill={toggleSkill}
       onToggleLanguage={toggleLanguage}
       onToggleChosenJob={toggleChosenJob}
-      onSelectJobTab={setSelectedJobId}
+      onRetryJobs={loadJobs}
       onEmailVerified={handleEmailVerified}
       onChangeEmail={handleChangeEmail}
       onNext={handleNext}

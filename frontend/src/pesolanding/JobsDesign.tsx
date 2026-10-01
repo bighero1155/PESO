@@ -4,7 +4,6 @@ import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import {
-  JOB_LISTINGS,
   EDUCATION_LEVELS,
   GENDER_OPTIONS,
   CIVIL_STATUS_OPTIONS,
@@ -33,16 +32,15 @@ export interface JobsDesignProps {
   step: 1 | 2;
   isMobile: boolean;
   form: FormState;
+  jobs: JobListing[];
+  jobsLoading: boolean;
+  jobsError: string | null;
   chosenJobIds: string[];
-  selectedJobId: string;
   jobResults: JobResult[];
   submitted: boolean;
   submitting: boolean;
   submitError: string | null;
   submitSuccess: boolean;
-  matchPercent: number;
-  activeJob: JobListing;
-  allChosenSkills: { skill: string; jobLabel: string }[];
   qualifiedResults: JobResult[];
   notQualifiedResults: JobResult[];
   formTopRef: React.RefObject<HTMLDivElement | null>;
@@ -53,7 +51,7 @@ export interface JobsDesignProps {
   onToggleSkill: (skill: string) => void;
   onToggleLanguage: (lang: string) => void;
   onToggleChosenJob: (id: string) => void;
-  onSelectJobTab: (id: string) => void;
+  onRetryJobs: () => void;
   onEmailVerified: (email: string, token: string) => void;
   onChangeEmail: () => void;
   onNext: () => void;
@@ -144,7 +142,6 @@ const microLabel: React.CSSProperties = {
 };
 
 // ── Custom scrollable dropdown: plain select (no typing) ──────────────────────
-// Used for Educational Attainment.
 
 interface ScrollSelectProps {
   value: string;
@@ -293,7 +290,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
   const ROW_HEIGHT = 40;
   const VISIBLE    = 6;
 
-  // If the current value is not a preset, seed the own-text input
   useEffect(() => {
     if (value && !DEGREE_OPTIONS.includes(value)) {
       setOwnMode(true);
@@ -306,7 +302,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
     ? DEGREE_OPTIONS.filter(d => d.toLowerCase().includes(query.toLowerCase()))
     : DEGREE_OPTIONS;
 
-  // Close on outside click, committing own-text if active
   useEffect(() => {
     if (!open) return;
     const handler = (e: MouseEvent) => {
@@ -396,7 +391,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
 
   return (
     <div ref={containerRef} style={{ position: "relative", width: "100%" }}>
-      {/* Trigger */}
       <div
         style={triggerStyle}
         onClick={() => { if (open) { setOpen(false); } else { openPanel(); } }}
@@ -439,7 +433,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
         </span>
       </div>
 
-      {/* Confirmation badge */}
       {hasValue && (
         <p style={{
           fontSize: "0.76rem",
@@ -462,11 +455,8 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
         </p>
       )}
 
-      {/* Dropdown panel */}
       {open && (
         <div style={panelStyle}>
-
-          {/* Search input */}
           <div style={{ padding: "8px 10px", borderBottom: "1px solid rgba(26,29,94,0.08)" }}>
             <input
               ref={searchRef}
@@ -483,7 +473,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             />
           </div>
 
-          {/* Options list */}
           <div style={{ maxHeight: `${ROW_HEIGHT * VISIBLE}px`, overflowY: "auto" }}>
             {filtered.length > 0
               ? filtered.map(d => (
@@ -503,7 +492,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             }
           </div>
 
-          {/* "Type my own course" section */}
           <div style={{ borderTop: "1.5px dashed rgba(26,29,94,0.12)" }}>
             <button
               type="button"
@@ -562,7 +550,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   value={ownText}
                   onChange={e => {
                     setOwnText(e.target.value);
-                    onChange(e.target.value); // live update so badge reflects typing
+                    onChange(e.target.value);
                   }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
@@ -609,22 +597,7 @@ function HoverOption({
 }
 
 // ── Inline email verification widget ──────────────────────────────────────────
-// Lives directly inside the Email Address field in Step 1, using the same
-// useEmailVerification hook that EmailVerificationGate.tsx uses — so LRA and
-// any other consumer of the full-page gate is completely unaffected.
-//
-// Unlike the old gate, this widget is ALWAYS mounted once Step 1 renders (no
-// unmount/remount cycle tied to emailVerified). The one exception is
-// "Change email": since the hook has no reset function, the parent
-// (Step1Card) forces a fresh instance by bumping a `key` prop, which remounts
-// this component back to a clean idle state.
-//
-// Cloudflare Turnstile: the "Send Code" and "Resend code" actions require a
-// fresh Turnstile token. Tokens are single-use, so the widget is reset after
-// every send. The token is forwarded to Apps Script (sendOtp), which verifies
-// it server-side with the secret key BEFORE rate-limiting or sending email.
 
-// Kept outside the component so the widget doesn't re-render on every keystroke.
 const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
 
@@ -648,7 +621,6 @@ function InlineEmailVerification({
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
   const showCodeEntry = status === "sent" || status === "verifying";
 
-  // Send/Resend need a valid email AND a fresh Turnstile token.
   const canSend = emailValid && !!cfToken && status !== "sending";
 
   useEffect(() => {
@@ -661,7 +633,6 @@ function InlineEmailVerification({
   const handleSend = () => {
     if (!canSend) return;
     sendCode(email.trim(), formLabel, cfToken);
-    // Turnstile tokens are single-use: clear it and ask for a new one.
     setCfToken("");
     tsRef.current?.reset();
   };
@@ -670,7 +641,6 @@ function InlineEmailVerification({
     if (code.length === 6 && status !== "verifying") verifyCode(email.trim(), code.trim());
   };
 
-  // ── Verified: compact pill, matches the old read-only box ───────────────
   if (status === "verified") {
     return (
       <div
@@ -700,7 +670,6 @@ function InlineEmailVerification({
     );
   }
 
-  // ── Idle / sending / sent / verifying / error: input + inline send/verify ──
   return (
     <div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -737,8 +706,6 @@ function InlineEmailVerification({
         )}
       </div>
 
-      {/* Turnstile: stays mounted in every non-verified state so Resend can
-          get a fresh token too. Managed mode is usually invisible. */}
       <div style={{ marginTop: 10 }}>
         {TURNSTILE_SITE_KEY ? (
           <Turnstile
@@ -826,7 +793,6 @@ function InlineEmailVerification({
 }
 
 // ── Deadline badge (shown in header) ──────────────────────────────────────────
-// Live countdown, ticking every second, down to the application deadline.
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -861,7 +827,7 @@ function DeadlineBadge() {
     );
   }
 
-  const urgent = time.totalMs < 1000 * 60 * 60 * 24; // under 24h left
+  const urgent = time.totalMs < 1000 * 60 * 60 * 24;
 
   const countdownStr = `${time.days > 0 ? `${time.days}d ` : ""}${pad2(time.hours)}:${pad2(time.minutes)}:${pad2(time.seconds)}`;
 
@@ -890,9 +856,11 @@ function DeadlineBadge() {
 // ── Applications Closed page ──────────────────────────────────────────────────
 
 function ApplicationsClosed({
+  jobs,
   isMobile,
   onNavigateHome,
 }: {
+  jobs: JobListing[];
   isMobile: boolean;
   onNavigateHome: () => void;
 }) {
@@ -946,24 +914,28 @@ function ApplicationsClosed({
               <strong style={{ color: COLORS.navy }}>{formatDeadline()}</strong>.
               Please visit the PESO Capiz office or check back for future job fair announcements.
             </p>
-            <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 10, padding: "16px 20px", marginBottom: 28, textAlign: "left" }}>
-              <p style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 12 }}>
-                Positions that were available
-              </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {JOB_LISTINGS.map(job => (
-                  <div key={job.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                    <div>
-                      <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
-                      <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>{job.company}&nbsp;•&nbsp;{job.location}</span>
+            {jobs.length > 0 && (
+              <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 10, padding: "16px 20px", marginBottom: 28, textAlign: "left" }}>
+                <p style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 12 }}>
+                  Positions that were available
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {jobs.map(job => (
+                    <div key={job.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                      <div>
+                        <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
+                        <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>{job.company}&nbsp;•&nbsp;{job.location}</span>
+                      </div>
+                      {job.salaryRange && (
+                        <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: COLORS.mutedText, background: "rgba(26,29,94,0.06)", borderRadius: 99, padding: "3px 10px", whiteSpace: "nowrap" }}>
+                          {job.salaryRange}
+                        </span>
+                      )}
                     </div>
-                    <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: COLORS.mutedText, background: "rgba(26,29,94,0.06)", borderRadius: 99, padding: "3px 10px", whiteSpace: "nowrap" }}>
-                      {job.salaryRange}
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
             <button onClick={onNavigateHome} style={{ background: COLORS.red, color: "white", border: "none", padding: "13px 32px", borderRadius: 8, fontWeight: 700, fontSize: "0.95rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.28)", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
               onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
               onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}>
@@ -982,6 +954,9 @@ export default function JobsDesign({
   step,
   isMobile,
   form,
+  jobs,
+  jobsLoading,
+  jobsError,
   chosenJobIds,
   jobResults,
   submitted,
@@ -998,6 +973,7 @@ export default function JobsDesign({
   onToggleSkill,
   onToggleLanguage,
   onToggleChosenJob,
+  onRetryJobs,
   onEmailVerified,
   onChangeEmail,
   onNext,
@@ -1007,7 +983,7 @@ export default function JobsDesign({
 }: JobsDesignProps) {
 
   if (isApplicationClosed()) {
-    return <ApplicationsClosed isMobile={isMobile} onNavigateHome={onNavigateHome} />;
+    return <ApplicationsClosed jobs={jobs} isMobile={isMobile} onNavigateHome={onNavigateHome} />;
   }
 
   const anyQualified = qualifiedResults.length > 0;
@@ -1071,6 +1047,7 @@ export default function JobsDesign({
                 <div key="step1" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                   <Step1Card
                     form={form}
+                    jobs={jobs}
                     step1Issues={step1Issues}
                     isMobile={isMobile}
                     onUpdateForm={onUpdateForm}
@@ -1082,13 +1059,23 @@ export default function JobsDesign({
                   />
                 </div>
               </div>
-              <AvailableJobsReference isMobile={isMobile} />
+              <AvailableJobsReference
+                jobs={jobs}
+                loading={jobsLoading}
+                error={jobsError}
+                onRetry={onRetryJobs}
+                isMobile={isMobile}
+              />
             </div>
           ) : (
             <div ref={formTopRef}>
               <div key="step2" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                 <Step2Card
                   form={form}
+                  jobs={jobs}
+                  jobsLoading={jobsLoading}
+                  jobsError={jobsError}
+                  onRetryJobs={onRetryJobs}
                   chosenJobIds={chosenJobIds}
                   jobResults={jobResults}
                   submitted={submitted}
@@ -1131,27 +1118,33 @@ function StepPill({ number, label, active, done }: { number: number; label: stri
   );
 }
 
-// ── Step 1 right panel ────────────────────────────────────────────────────────
-//
-// Search + company filter + highlighted matches over JOB_LISTINGS. State is
-// local to this component (search text, selected company) — nothing needs to
-// be lifted to Jobs.tsx since it only ever reads the static JOB_LISTINGS array
-// and doesn't affect form state or submission.
+// ── Step 1 right panel (blue "Available Positions" card) ──────────────────────
 
-function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
+function AvailableJobsReference({
+  jobs,
+  loading,
+  error,
+  onRetry,
+  isMobile,
+}: {
+  jobs: JobListing[];
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  isMobile: boolean;
+}) {
   const [search, setSearch] = useState("");
 
   const filteredJobs = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return JOB_LISTINGS;
-    return JOB_LISTINGS.filter(j =>
+    if (!q) return jobs;
+    return jobs.filter(j =>
       j.position.toLowerCase().includes(q) ||
       j.company.toLowerCase().includes(q) ||
       j.requiredSkills.some(s => s.toLowerCase().includes(q))
     );
-  }, [search]);
+  }, [search, jobs]);
 
-  // Wraps the matched substring of the company name in a highlighted <mark>.
   const highlightCompany = (company: string) => {
     const q = search.trim().toLowerCase();
     if (!q || !company.toLowerCase().includes(q)) return company;
@@ -1180,6 +1173,13 @@ function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
     boxSizing: "border-box",
   };
 
+  const messageStyle: React.CSSProperties = {
+    color: "rgba(255,255,255,0.55)",
+    fontSize: "0.85rem",
+    padding: "16px 24px",
+    margin: 0,
+  };
+
   return (
     <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2 }}>
       <div style={{ position: "sticky", top: 24 }}>
@@ -1192,21 +1192,36 @@ function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
               Available Positions
             </h2>
 
-            {/* Search bar */}
             <input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search position, company, skill…"
               style={filterInputStyle}
+              disabled={loading || !!error}
             />
           </div>
 
           <div style={{ display: "flex", flexDirection: "column" }}>
-            {filteredJobs.length === 0 ? (
-              <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>
-                No positions match your search.
-              </p>
+            {loading ? (
+              <p style={messageStyle}>Loading available positions…</p>
+            ) : error ? (
+              <div style={{ padding: "16px 24px" }}>
+                <p style={{ ...messageStyle, padding: 0, marginBottom: 10 }}>
+                  We couldn't load the available positions. {error}
+                </p>
+                <button
+                  type="button"
+                  onClick={onRetry}
+                  style={{ background: COLORS.gold, color: COLORS.navy, border: "none", padding: "8px 16px", borderRadius: 7, fontWeight: 800, fontSize: "0.8rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : jobs.length === 0 ? (
+              <p style={messageStyle}>There are no open positions right now. Please check back soon.</p>
+            ) : filteredJobs.length === 0 ? (
+              <p style={messageStyle}>No positions match your search.</p>
             ) : (
               filteredJobs.map((j, i) => (
                 <ReferenceJobRow
@@ -1224,10 +1239,6 @@ function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
   );
 }
 
-// Collapsed by default: just position + company, click to expand the
-// requirement details. Keeps the reference panel short when there are more
-// than a couple of listings, instead of always showing every job's full
-// requirement breakdown at once.
 function ReferenceJobRow({
   job,
   isFirst,
@@ -1281,7 +1292,9 @@ function ReferenceJobRow({
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <RefRequirementRow label="Education" value={EDUCATION_LEVELS.find(e => e.rank === job.minEducationRank)?.label || "—"} />
             <RefRequirementRow label="Education Background" value="School & Degree/Course required" />
-            <RefRequirementRow label="Skills" value={job.requiredSkills.join(", ")} />
+            {job.requiredSkills.length > 0 && (
+              <RefRequirementRow label="Skills" value={job.requiredSkills.join(", ")} />
+            )}
           </div>
         </div>
       )}
@@ -1302,6 +1315,7 @@ function RefRequirementRow({ label, value }: { label: string; value: string }) {
 
 interface Step1CardProps {
   form: FormState;
+  jobs: JobListing[];
   step1Issues: string[];
   isMobile: boolean;
   onUpdateForm: (patch: Partial<FormState>) => void;
@@ -1313,13 +1327,10 @@ interface Step1CardProps {
 }
 
 function Step1Card({
-  form, step1Issues, 
+  form, jobs, step1Issues,
   onUpdateForm, onToggleLanguage, onNext, onNavigateHome,
   onEmailVerified, onChangeEmail,
 }: Step1CardProps) {
-  // Bumped whenever "Change email" is clicked, to force a fresh
-  // InlineEmailVerification instance (and thus a fresh useEmailVerification
-  // hook) back at idle — the hook itself has no reset function.
   const [emailWidgetKey, setEmailWidgetKey] = useState(0);
 
   const handleEmailChangeClick = () => {
@@ -1327,11 +1338,17 @@ function Step1Card({
     setEmailWidgetKey(k => k + 1);
   };
 
-  // Checks for EXACT issue messages returned by getStep1Issues, rather than
-  // loose substring keywords. Substring matching previously caused false
-  // positives — e.g. hasIssue("address") also matched the word "addresses"
-  // inside the disposable-email message, which incorrectly put the Address
-  // field into an error state whenever the Email field had an unrelated error.
+  // Dropdown suggestions built from the admin-managed jobs. Uppercased to match
+  // the uppercase text the inputs store. Applicants can still type their own.
+  const occupationSuggestions = useMemo(
+    () => Array.from(new Set(jobs.map(j => j.position.trim().toUpperCase()).filter(Boolean))).sort(),
+    [jobs]
+  );
+  const locationSuggestions = useMemo(
+    () => Array.from(new Set(jobs.map(j => j.location.trim().toUpperCase()).filter(Boolean))).sort(),
+    [jobs]
+  );
+
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => step1Issues.includes(msg));
 
@@ -1359,7 +1376,6 @@ function Step1Card({
           </Field>
         </div>
 
-        {/* Email (inline three-state verification widget) + Contact */}
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
           <Field
             label="Email Address"
@@ -1382,11 +1398,11 @@ function Step1Card({
 
         <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
           <input
-          style={fieldInputStyle(hasIssue("Address is required."))}
-          value={form.address}
-          onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
-          placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
-        />
+            style={fieldInputStyle(hasIssue("Address is required."))}
+            value={form.address}
+            onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
+            placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
+          />
         </Field>
 
         <SectionDivider title="Personal Profile" />
@@ -1446,12 +1462,34 @@ function Step1Card({
 
         <SectionDivider title="Job Preferences" />
 
+        {/* Native dropdown suggestions fed by the admin-added jobs. */}
+        <datalist id="peso-occupation-options">
+          {occupationSuggestions.map(o => <option key={o} value={o} />)}
+        </datalist>
+        <datalist id="peso-location-options">
+          {locationSuggestions.map(l => <option key={l} value={l} />)}
+        </datalist>
+
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <Field label="Preferred Occupation" required style={{ flex: "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+          <Field label="Preferred Occupation" required hint="Pick a suggestion or type your own" style={{ flex: "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+            <input
+              list="peso-occupation-options"
+              autoComplete="off"
+              style={fieldInputStyle(hasIssue("Preferred occupation is required."))}
+              value={form.preferredOccupation}
+              onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })}
+              placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER"
+            />
           </Field>
-          <Field label="Preferred Work Location" required style={{ flex: "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+          <Field label="Preferred Work Location" required hint="Pick a suggestion or type your own" style={{ flex: "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+            <input
+              list="peso-location-options"
+              autoComplete="off"
+              style={fieldInputStyle(hasIssue("Preferred work location is required."))}
+              value={form.preferredWorkLocation}
+              onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })}
+              placeholder="E.G. ROXAS CITY, CAPIZ"
+            />
           </Field>
         </div>
 
@@ -1510,6 +1548,10 @@ function Step1Card({
 
 interface Step2CardProps {
   form: FormState;
+  jobs: JobListing[];
+  jobsLoading: boolean;
+  jobsError: string | null;
+  onRetryJobs: () => void;
   chosenJobIds: string[];
   jobResults: JobResult[];
   submitted: boolean;
@@ -1530,7 +1572,8 @@ interface Step2CardProps {
 }
 
 function Step2Card({
-  form, chosenJobIds, jobResults, submitted, submitting, submitError, submitSuccess,
+  form, jobs, jobsLoading, jobsError, onRetryJobs,
+  chosenJobIds, jobResults, submitted, submitting, submitError, submitSuccess,
   qualifiedResults, notQualifiedResults, anyQualified, allQualified,
   onUpdateForm, onToggleSkill, onToggleChosenJob, onBack, onSubmit, onNavigateHome, appliedJobIds,
 }: Step2CardProps) {
@@ -1598,7 +1641,6 @@ function Step2Card({
             <input style={fieldInputStyle(schoolError)} value={form.school} onChange={e => onUpdateForm({ school: e.target.value })} placeholder="e.g. Filamer Christian University" />
           </Field>
 
-          {/* ── NEW: DegreeCombobox replaces ScrollCombobox ── */}
           <Field
             label="Degree / Course"
             required
@@ -1649,20 +1691,37 @@ function Step2Card({
           <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginBottom: 10, marginTop: -4 }}>
             Select all Vacancies you'd like to apply for. Checking a position reveals its details and lets you confirm the related skills.
           </p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {JOB_LISTINGS.map(j => (
-              <JobOptionCard
-                key={j.id}
-                job={j}
-                isChosen={chosenJobIds.includes(j.id)}
-                isApplied={appliedJobIds.includes(j.id)}
-                result={jobResults.find(r => r.jobId === j.id) ?? null}
-                form={form}
-                onToggleChosenJob={onToggleChosenJob}
-                onToggleSkill={onToggleSkill}
-              />
-            ))}
-          </div>
+
+          {jobsLoading ? (
+            <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>Loading available positions…</p>
+          ) : jobsError ? (
+            <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px" }}>
+              <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: "0 0 8px" }}>
+                We couldn't load the available positions. {jobsError}
+              </p>
+              <button type="button" onClick={onRetryJobs}
+                style={{ background: COLORS.navy, color: "white", border: "none", padding: "8px 16px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}>
+                Try again
+              </button>
+            </div>
+          ) : jobs.length === 0 ? (
+            <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>There are no open positions right now. Please check back soon.</p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {jobs.map(j => (
+                <JobOptionCard
+                  key={j.id}
+                  job={j}
+                  isChosen={chosenJobIds.includes(j.id)}
+                  isApplied={appliedJobIds.includes(j.id)}
+                  result={jobResults.find(r => r.jobId === j.id) ?? null}
+                  form={form}
+                  onToggleChosenJob={onToggleChosenJob}
+                  onToggleSkill={onToggleSkill}
+                />
+              ))}
+            </div>
+          )}
           {submitted && chosenJobIds.length === 0 && (
             <p style={{ color: COLORS.red, fontSize: "0.82rem", marginTop: 8 }}>Please select at least one position.</p>
           )}
@@ -1676,17 +1735,6 @@ function Step2Card({
           highlightError={consentError}
         />
 
-        {/*
-          FIX: submitError used to only be rendered inside the
-          `jobResults.length > 0` block below. But Jobs.tsx can now set
-          submitError (e.g. "you've already applied to the selected
-          position(s)") in a path that returns *before* jobResults is ever
-          populated — so that message would be set in state but never
-          actually shown, making Submit look like it silently did nothing.
-          This banner covers that gap without duplicating the message once
-          jobResults IS populated (the qualified/error banners below already
-          show submitError in that case).
-        */}
         {submitError && jobResults.length === 0 && (
           <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
             <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: 0 }}>{submitError}</p>
@@ -1724,7 +1772,7 @@ function Step2Card({
               <h4 style={resultsHeading(COLORS.greenText)}>
                 You qualify for all {qualifiedResults.length > 1 ? `${qualifiedResults.length} selected positions` : "the selected position"}!
               </h4>
-              <JobResultList results={qualifiedResults} color={COLORS.greenText} prefix="" />
+              <JobResultList jobs={jobs} results={qualifiedResults} color={COLORS.greenText} prefix="" />
               {submitting && <p style={{ color: COLORS.bodyText, fontSize: "0.88rem", lineHeight: 1.6, margin: "12px 0 0" }}>Submitting your application…</p>}
               {submitSuccess && (
                 <>
@@ -1748,7 +1796,7 @@ function Step2Card({
               <h4 style={resultsHeading(COLORS.amberText)}>
                 You qualify for {qualifiedResults.length} of {jobResults.length} selected positions — but you must qualify for all to proceed.
               </h4>
-              <JobResultList results={qualifiedResults} color={COLORS.greenText} prefix="✓ " />
+              <JobResultList jobs={jobs} results={qualifiedResults} color={COLORS.greenText} prefix="✓ " />
               <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginTop: 4, marginBottom: 0 }}>
                 Fix the issues below for the remaining position(s), or deselect them if you only want to apply for the ones you qualify for.
               </p>
@@ -1761,10 +1809,12 @@ function Step2Card({
                 {notQualifiedResults.length === 1 ? "You don't meet the requirements for 1 position yet:" : `You don't meet the requirements for ${notQualifiedResults.length} positions yet:`}
               </h4>
               {notQualifiedResults.map(r => {
-                const j = JOB_LISTINGS.find(jj => jj.id === r.jobId)!;
+                const j = jobs.find(jj => jj.id === r.jobId);
                 return (
                   <div key={r.jobId} style={{ marginBottom: 14 }}>
-                    <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.88rem", marginBottom: 6 }}>{j.position} at {j.company}</p>
+                    <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.88rem", marginBottom: 6 }}>
+                      {j ? `${j.position} at ${j.company}` : "Unavailable position"}
+                    </p>
                     <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
                       {r.issues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.85rem", lineHeight: 1.5 }}>{issue}</li>)}
                     </ul>
@@ -1809,7 +1859,9 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
         )}
         <div style={{ flex: 1 }}>
           <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
-          <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>{job.company}&nbsp;•&nbsp;{job.salaryRange}</span>
+          <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>
+            {job.company}{job.salaryRange ? <>&nbsp;•&nbsp;{job.salaryRange}</> : null}
+          </span>
         </div>
         {isApplied ? (
           <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", padding: "3px 10px", borderRadius: 99, color: COLORS.greenText, background: "rgba(63,174,90,0.12)", flexShrink: 0, alignSelf: "center" }}>✓ Applied</span>
@@ -1823,7 +1875,9 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
 
       {showExpanded && (
         <div style={{ padding: "4px 14px 16px 44px", animation: "expandDown 0.2s ease both" }}>
-          <p style={{ color: COLORS.bodyText, fontSize: "0.86rem", lineHeight: 1.6, margin: "0 0 14px" }}>{job.description}</p>
+          {job.description && (
+            <p style={{ color: COLORS.bodyText, fontSize: "0.86rem", lineHeight: 1.6, margin: "0 0 14px" }}>{job.description}</p>
+          )}
 
           {!isApplied && (
             <div style={{ marginBottom: 14 }}>
@@ -1842,23 +1896,30 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
             <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 7 }}>
               <RequirementRow label="Education" value={EDUCATION_LEVELS.find(e => e.rank === job.minEducationRank)?.label || "—"} />
               <EducationBackgroundStatusRow school={form.school} degree={form.degree} />
-              <RequirementRow label="Other" value={job.requiredSkills.join(", ")} />
+              {job.requiredSkills.length > 0 && (
+                <RequirementRow label="Other" value={job.requiredSkills.join(", ")} />
+              )}
               <ResumeStatusRow resumeLink={form.resumeLink} />
             </ul>
           </div>
 
-          <div>
-            <p style={microLabel}>(please check if you possess the skills required for the position)</p>
-            {isApplied && <p style={{ color: COLORS.greenText, fontSize: "0.8rem", fontWeight: 600, marginBottom: 8 }}>✓ You have already submitted an application for this position.</p>}
-            <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-              {job.requiredSkills.map(skill => (
-                <label key={skill} style={{ display: "flex", alignItems: "center", gap: 10, cursor: isApplied ? "default" : "pointer", fontSize: "0.9rem", color: isApplied ? COLORS.mutedText : COLORS.navy, fontWeight: 600 }}>
-                  <input type="checkbox" checked={isApplied ? true : form.skills.includes(skill)} disabled={isApplied} onChange={() => { if (!isApplied) onToggleSkill(skill); }} style={{ width: 17, height: 17, accentColor: isApplied ? COLORS.green : COLORS.red, cursor: isApplied ? "default" : "pointer" }} />
-                  {skill}
-                </label>
-              ))}
+          {job.requiredSkills.length > 0 && (
+            <div>
+              <p style={microLabel}>(please check if you possess the skills required for the position)</p>
+              {isApplied && <p style={{ color: COLORS.greenText, fontSize: "0.8rem", fontWeight: 600, marginBottom: 8 }}>✓ You have already submitted an application for this position.</p>}
+              <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+                {job.requiredSkills.map(skill => (
+                  <label key={skill} style={{ display: "flex", alignItems: "center", gap: 10, cursor: isApplied ? "default" : "pointer", fontSize: "0.9rem", color: isApplied ? COLORS.mutedText : COLORS.navy, fontWeight: 600 }}>
+                    <input type="checkbox" checked={isApplied ? true : form.skills.includes(skill)} disabled={isApplied} onChange={() => { if (!isApplied) onToggleSkill(skill); }} style={{ width: 17, height: 17, accentColor: isApplied ? COLORS.green : COLORS.red, cursor: isApplied ? "default" : "pointer" }} />
+                    {skill}
+                  </label>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
+          {job.requiredSkills.length === 0 && isApplied && (
+            <p style={{ color: COLORS.greenText, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>✓ You have already submitted an application for this position.</p>
+          )}
         </div>
       )}
     </div>
@@ -1882,11 +1943,12 @@ function resultsHeading(color: string, marginBottom = 6): React.CSSProperties {
   return { color, fontSize: "0.95rem", fontWeight: 800, marginBottom };
 }
 
-function JobResultList({ results, color, prefix }: { results: JobResult[]; color: string; prefix: string }) {
+function JobResultList({ jobs, results, color, prefix }: { jobs: JobListing[]; results: JobResult[]; color: string; prefix: string }) {
   return (
     <ul style={{ margin: "0 0 12px", paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
       {results.map(r => {
-        const j = JOB_LISTINGS.find(jj => jj.id === r.jobId)!;
+        const j = jobs.find(jj => jj.id === r.jobId);
+        if (!j) return null;
         return <li key={r.jobId} style={{ color, fontSize: "0.88rem", fontWeight: 600 }}>{prefix}{j.position} at {j.company}</li>;
       })}
     </ul>
@@ -1929,7 +1991,7 @@ function ConsentBox({ checked, onChange, highlightError }: { checked: boolean; o
       <label style={{ display: "flex", alignItems: "flex-start", gap: 12, cursor: "pointer" }}>
         <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ width: 18, height: 18, accentColor: COLORS.red, cursor: "pointer", marginTop: 2, flexShrink: 0 }} />
         <span style={{ color: COLORS.navy, fontSize: "0.85rem", lineHeight: 1.65 }}>
-          This is to certify that all data/information that I have provided in this form are true to the best of my knowledge. This is also to authorize PESO to include my profile in the PESO Employment Information System and use my personal information for employment facilitation in accordance with R.A. No. 10173 of 2012. I am also aware that PESO is not obliged to seek employment on my behalf.
+          This is to certify that all data/information that I have provided in this form are true to the best of my knowledge. This is also to authorize PESO to include my profile in the PESO Employment Information System and use my personal information for employment facilitation in accordance with R.A. No. 10173 of 2012. I further authorize PESO to share my name, contact details, address, educational attainment, and resume link with the employer(s) of the position(s) I am applying for. I am also aware that PESO is not obliged to seek employment on my behalf.
           <span style={{ color: COLORS.red }}> *</span>
         </span>
       </label>

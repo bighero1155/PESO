@@ -1430,6 +1430,13 @@ export default function JobFairSchedulesDesign({
     [selectedFair]
   );
 
+  // Location suggestions: job fair positions carry no location of their own,
+  // so for now the only suggestion is the fair's venue.
+  const locationSuggestions = useMemo(
+    () => Array.from(new Set([selectedFair?.venue ?? ""].map(v => v.trim().toUpperCase()).filter(Boolean))),
+    [selectedFair]
+  );
+
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
 
@@ -1712,8 +1719,18 @@ export default function JobFairSchedulesDesign({
                           placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER"
                         />
                       </Field>
-                      <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                      <Field label="Preferred Work Location" required hint="Pick a suggestion or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+                        <datalist id="peso-jobfair-location-options">
+                          {locationSuggestions.map(l => <option key={l} value={l} />)}
+                        </datalist>
+                        <input
+                          list="peso-jobfair-location-options"
+                          autoComplete="off"
+                          style={fieldInputStyle(hasIssue("Preferred work location is required."))}
+                          value={form.preferredWorkLocation}
+                          onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })}
+                          placeholder="E.G. ROXAS CITY, CAPIZ"
+                        />
                       </Field>
                     </div>
 

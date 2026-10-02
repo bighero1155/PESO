@@ -1304,11 +1304,12 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
         )}
         {!fair.deadline && <div style={{ height: isMobile ? 4 : 8 }} />}
 
-        {/* Available Positions the admin listed for this fair (collapsed by default) */}
+        {/* The full Available Positions list now appears beside the form after
+            registering, so the card only shows a short count. */}
         {fair.positions.length > 0 && (
-          <div style={{ marginBottom: isMobile ? 16 : 20 }}>
-            <PositionsReferencePanel positions={fair.positions} collapsible defaultOpen={false} />
-          </div>
+          <p style={{ margin: `0 0 ${isMobile ? 16 : 20}px`, fontSize: isMobile ? "0.82rem" : "0.88rem", color: COLORS.bodyText }}>
+            💼 {fair.positions.length} position{fair.positions.length !== 1 ? "s" : ""} available
+          </p>
         )}
 
         <button

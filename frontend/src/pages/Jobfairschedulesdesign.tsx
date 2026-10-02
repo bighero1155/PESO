@@ -1,11 +1,9 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { useEmailVerification } from "../../email/Emailverification";
 import {
-  JOBFAIR_SCHEDULES_JOB_FAIRS,
-  JOBFAIR_SCHEDULES_JOB_LISTINGS,
   JOBFAIR_SCHEDULES_EDUCATION_LEVELS,
   JOBFAIR_SCHEDULES_DEGREE_OPTIONS,
   JOBFAIR_SCHEDULES_GENDER_OPTIONS,
@@ -15,17 +13,19 @@ import {
   JOBFAIR_SCHEDULES_OFW_OPTIONS,
   JOBFAIR_SCHEDULES_FOURPS_OPTIONS,
   JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS,
-  FAIR_PLACEHOLDER_COLORS,
   JOBFAIR_SCHEDULES_SUBMIT_URL,
-  isApplicationClosed,
+  isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
   type JobFairSchedulesFormState,
   type JobFairSchedulesJobFair,
+  type JobFairsStatus,
 } from "./Jobfairschedules";
 
 export interface JobFairSchedulesDesignProps {
   form: JobFairSchedulesFormState;
+  fairs: JobFairSchedulesJobFair[];
+  fairsStatus: JobFairsStatus;
   issues: string[];
   attempted: boolean;
   submitting: boolean;
@@ -36,8 +36,9 @@ export interface JobFairSchedulesDesignProps {
   emailVerified: boolean;
   onUpdateForm: (patch: Partial<JobFairSchedulesFormState>) => void;
   onToggleLanguage: (lang: string) => void;
-  onSelectFair: (fair: { id: string; name: string; date: string; time: string; venue: string }) => void;
+  onSelectFair: (fair: JobFairSchedulesJobFair) => void;
   onBackToFairs: () => void;
+  onReloadFairs: () => void;
   onEmailVerified: (email: string, token: string) => void;
   onChangeEmail: () => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -57,6 +58,13 @@ const COLORS = {
   bodyText:  "#5a5a7a",
   mutedText: "#9a9ab0",
 };
+
+// Banner colors for fairs that have no image (cycled by card position).
+const PLACEHOLDER_PALETTE = [
+  { bg: "#1a1d5e", accent: "#f5c842" },
+  { bg: "#c0151a", accent: "#ffffff" },
+  { bg: "#2f8a48", accent: "#ffffff" },
+];
 
 const inputBorder = "1.5px solid rgba(26,29,94,0.15)";
 
@@ -808,13 +816,16 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function DeadlineBadge() {
-  const [time, setTime] = useState(() => getTimeRemaining());
+// ── Deadline badge (header, shown once a fair is selected) ────────────────────
+
+function DeadlineBadge({ deadline }: { deadline: string }) {
+  const [time, setTime] = useState(() => getTimeRemaining(deadline));
 
   useEffect(() => {
-    const id = setInterval(() => setTime(getTimeRemaining()), 1000);
+    setTime(getTimeRemaining(deadline));
+    const id = setInterval(() => setTime(getTimeRemaining(deadline)), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [deadline]);
 
   if (time.expired) {
     return (
@@ -858,112 +869,33 @@ function DeadlineBadge() {
         width: "fit-content",
       }}
     >
-      ⏰ Registration closes {formatDeadline()} — {countdownStr} remaining
+      ⏰ Registration closes {formatDeadline(deadline)} — {countdownStr} remaining
     </span>
-  );
-}
-
-// ── Registration Closed page ──────────────────────────────────────────────────
-// Ported from JobsDesign.tsx's ApplicationsClosed, adapted to list job fairs
-// instead of job listings.
-
-function RegistrationClosed({
-  isMobile,
-  onNavigateHome,
-}: {
-  isMobile: boolean;
-  onNavigateHome: () => void;
-}) {
-  return (
-    <>
-      <link
-        href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Sans+3:wght@300;400;600;700&display=swap"
-        rel="stylesheet"
-      />
-      <style>{`
-        @keyframes stampIn {
-          from { opacity: 0; transform: rotate(-8deg) scale(1.5); }
-          to   { opacity: 1; transform: rotate(-8deg) scale(1); }
-        }
-        @keyframes fadeUp {
-          from { opacity: 0; transform: translateY(14px); }
-          to   { opacity: 1; transform: translateY(0); }
-        }
-        * { box-sizing: border-box; }
-        body { font-family: 'Source Sans 3', sans-serif; background: #fdf8f0; }
-      `}</style>
-
-      <div style={{ minHeight: "100vh", background: "#fdf8f0", display: "flex", flexDirection: "column" }}>
-        <header style={{ background: COLORS.red, padding: "12px 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
-            <button onClick={onNavigateHome} style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: 0 }}>
-              <img src={pesoLogo} alt="PESO" style={{ width: 36, height: 36, objectFit: "contain" }} />
-              <span style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1 }}>P.E.S.O. Capiz</span>
-            </button>
-            <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
-            <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600 }}>Job Fair Pre-Registration</span>
-          </div>
-        </header>
-
-        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? "40px 20px" : "60px 24px" }}>
-          <div style={{ background: "white", borderRadius: 16, boxShadow: "0 12px 48px rgba(26,29,94,0.10)", padding: isMobile ? "40px 28px 36px" : "56px 64px 52px", maxWidth: 560, width: "100%", textAlign: "center", position: "relative", animation: "fadeUp 0.4s ease both" }}>
-            <img src={pesoLogo} alt="PESO Capiz" style={{ width: 64, height: 64, objectFit: "contain", marginBottom: 20, opacity: 0.85 }} />
-            <div style={{ display: "inline-block", border: `4px solid ${COLORS.red}`, borderRadius: 10, padding: isMobile ? "8px 20px" : "10px 28px", marginBottom: 28, animation: "stampIn 0.45s cubic-bezier(0.34,1.56,0.64,1) both", animationDelay: "0.15s", opacity: 0, animationFillMode: "forwards" }}>
-              <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 900, fontSize: isMobile ? "1.5rem" : "2rem", color: COLORS.red, letterSpacing: 3, textTransform: "uppercase", display: "block", transform: "rotate(-8deg)" }}>
-                Registration Closed
-              </span>
-            </div>
-            <p style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: COLORS.red, marginBottom: 10 }}>
-              P.E.S.O. Capiz — Roxas City
-            </p>
-            <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: isMobile ? "1.5rem" : "1.9rem", color: COLORS.navy, lineHeight: 1.2, marginBottom: 14 }}>
-              Pre-registration for these job fairs has ended.
-            </h1>
-            <p style={{ color: COLORS.bodyText, fontSize: "0.92rem", lineHeight: 1.65, marginBottom: 28 }}>
-              The deadline for online pre-registration was{" "}
-              <strong style={{ color: COLORS.navy }}>{formatDeadline()}</strong>.
-              Please visit the PESO Capiz office or check back for future job fair announcements.
-            </p>
-            <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 10, padding: "16px 20px", marginBottom: 28, textAlign: "left" }}>
-              <p style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 12 }}>
-                Job fairs that were open for registration
-              </p>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {JOBFAIR_SCHEDULES_JOB_FAIRS.map(fair => (
-                  <div key={fair.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                    <div>
-                      <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{fair.name}</span>
-                      <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>{fair.date}&nbsp;•&nbsp;{fair.venue}</span>
-                    </div>
-                    <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: COLORS.mutedText, background: "rgba(26,29,94,0.06)", borderRadius: 99, padding: "3px 10px", whiteSpace: "nowrap" }}>
-                      {fair.time}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <button onClick={onNavigateHome} style={{ background: COLORS.red, color: "white", border: "none", padding: "13px 32px", borderRadius: 8, fontWeight: 700, fontSize: "0.95rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.28)", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
-              onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
-              onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}>
-              ← Back to Home
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
   );
 }
 
 // ── Job Fair Selection Screen ─────────────────────────────────────────────────
 
 function JobFairSelectionScreen({
+  fairs,
+  fairsStatus,
   isMobile,
   onSelectFair,
+  onReloadFairs,
 }: {
+  fairs: JobFairSchedulesJobFair[];
+  fairsStatus: JobFairsStatus;
   isMobile: boolean;
-  onSelectFair: (fair: { id: string; name: string; date: string; time: string; venue: string }) => void;
+  onSelectFair: (fair: JobFairSchedulesJobFair) => void;
+  onReloadFairs: () => void;
 }) {
   const [lightboxFair, setLightboxFair] = useState<JobFairSchedulesJobFair | null>(null);
+
+  const messageBox = (children: React.ReactNode) => (
+    <div style={{ maxWidth: 560, margin: "0 auto", background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "32px 22px" : "44px 40px", textAlign: "center" }}>
+      {children}
+    </div>
+  );
 
   return (
     <div style={{ maxWidth: 1320, margin: "0 auto", padding: isMobile ? "32px 18px" : "52px 24px" }}>
@@ -975,25 +907,59 @@ function JobFairSelectionScreen({
         </h1>
       </div>
 
+      {fairsStatus === "loading" && messageBox(
+        <>
+          <span style={{ display: "inline-block", width: 28, height: 28, border: "3px solid rgba(26,29,94,0.12)", borderTopColor: COLORS.navy, borderRadius: "50%", animation: "spin 0.7s linear infinite", marginBottom: 14 }} />
+          <p style={{ color: COLORS.bodyText, fontSize: "0.95rem", margin: 0 }}>Loading job fairs…</p>
+        </>
+      )}
+
+      {fairsStatus === "error" && messageBox(
+        <>
+          <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "1.05rem", margin: "0 0 8px" }}>We couldn't load the job fairs.</p>
+          <p style={{ color: COLORS.bodyText, fontSize: "0.9rem", lineHeight: 1.6, margin: "0 0 20px" }}>
+            Please check your internet connection and try again.
+          </p>
+          <button
+            onClick={onReloadFairs}
+            style={{ background: COLORS.red, color: "white", border: "none", padding: "12px 28px", borderRadius: 8, fontWeight: 700, fontSize: "0.92rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+          >
+            Try again
+          </button>
+        </>
+      )}
+
+      {fairsStatus === "ready" && fairs.length === 0 && messageBox(
+        <>
+          <img src={pesoLogo} alt="PESO Capiz" style={{ width: 64, height: 64, objectFit: "contain", marginBottom: 16, opacity: 0.85 }} />
+          <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "1.1rem", margin: "0 0 8px" }}>No job fairs are open for pre-registration right now.</p>
+          <p style={{ color: COLORS.bodyText, fontSize: "0.9rem", lineHeight: 1.6, margin: 0 }}>
+            Please check back soon or follow the PESO Capiz Facebook page for announcements.
+          </p>
+        </>
+      )}
+
       {/* Cards grid */}
-      <div style={{
-        display:             "grid",
-        gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(380px, 1fr))",
-        gap:                 32,
-        maxWidth:            1240,
-        margin:              "0 auto",
-      }}>
-        {JOBFAIR_SCHEDULES_JOB_FAIRS.map((fair, i) => (
-          <JobFairCard
-            key={fair.id}
-            fair={fair}
-            index={i}
-            isMobile={isMobile}
-            onSelect={onSelectFair}
-            onViewImage={() => setLightboxFair(fair)}
-          />
-        ))}
-      </div>
+      {fairsStatus === "ready" && fairs.length > 0 && (
+        <div style={{
+          display:             "grid",
+          gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(380px, 1fr))",
+          gap:                 32,
+          maxWidth:            1240,
+          margin:              "0 auto",
+        }}>
+          {fairs.map((fair, i) => (
+            <JobFairCard
+              key={fair.id}
+              fair={fair}
+              index={i}
+              isMobile={isMobile}
+              onSelect={onSelectFair}
+              onViewImage={() => setLightboxFair(fair)}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Full-image lightbox */}
       {lightboxFair?.image && (
@@ -1011,16 +977,17 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
   fair: JobFairSchedulesJobFair;
   index: number;
   isMobile: boolean;
-  onSelect: (fair: { id: string; name: string; date: string; time: string; venue: string }) => void;
+  onSelect: (fair: JobFairSchedulesJobFair) => void;
   onViewImage: () => void;
 }) {
   const [hovered, setHovered]         = useState(false);
   const [imageOk, setImageOk]         = useState(true);
   const [imageLoaded, setImageLoaded] = useState(false);
-  const placeholder = FAIR_PLACEHOLDER_COLORS[fair.id] ?? { bg: COLORS.navy, accent: COLORS.gold };
+  const placeholder = PLACEHOLDER_PALETTE[index % PLACEHOLDER_PALETTE.length];
 
-  const showImage  = !!fair.image && imageOk;
-  const canExpand  = showImage && imageLoaded;
+  const showImage = !!fair.image && imageOk;
+  const canExpand = showImage && imageLoaded;
+  const closed    = isDeadlinePassed(fair.deadline);
 
   return (
     <div
@@ -1067,6 +1034,7 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
               opacity:    imageLoaded ? 1 : 0,
               transition: "opacity 0.25s, transform 0.3s",
               transform:  hovered ? "scale(1.04)" : "scale(1)",
+              filter:     closed ? "grayscale(0.6)" : "none",
             }}
           />
         )}
@@ -1082,6 +1050,13 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
         {/* Gradient overlay, only once the real image is actually showing */}
         {canExpand && (
           <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 80, background: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)", pointerEvents: "none" }} />
+        )}
+
+        {/* Closed ribbon */}
+        {closed && (
+          <div style={{ position: "absolute", top: 14, left: 14, background: COLORS.red, color: "white", fontWeight: 800, fontSize: "0.72rem", letterSpacing: 2, textTransform: "uppercase", padding: "6px 12px", borderRadius: 6, pointerEvents: "none" }}>
+            Registration Closed
+          </div>
         )}
 
         {/* Expand hint */}
@@ -1117,7 +1092,7 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
         </h3>
 
         {/* Date / Time / Venue info */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: isMobile ? 18 : 24 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 14 }}>
           <span style={{ fontSize: isMobile ? "0.86rem" : "0.94rem", color: COLORS.bodyText }}>
             📅 {fair.date} &nbsp;·&nbsp; 🕗 {fair.time}
           </span>
@@ -1126,169 +1101,24 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
           </span>
         </div>
 
+        {/* This fair's own registration deadline */}
+        {fair.deadline && (
+          <p style={{ margin: `0 0 ${isMobile ? 18 : 22}px`, fontSize: isMobile ? "0.8rem" : "0.86rem", fontWeight: 700, color: closed ? COLORS.red : "#8a6a00" }}>
+            ⏰ {closed ? `Registration closed on ${formatDeadline(fair.deadline)}` : `Registration closes ${formatDeadline(fair.deadline)}`}
+          </p>
+        )}
+        {!fair.deadline && <div style={{ height: isMobile ? 4 : 8 }} />}
+
         <button
-          onClick={() => onSelect({ id: fair.id, name: fair.name, date: fair.date, time: fair.time, venue: fair.venue })}
-          style={{ width: "100%", background: COLORS.red, color: "white", border: "none", padding: isMobile ? "13px 0" : "14px 0", borderRadius: 10, fontWeight: 700, fontSize: isMobile ? "0.95rem" : "1.02rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif", boxShadow: "0 3px 14px rgba(192,21,26,0.25)", transition: "background 0.18s", letterSpacing: 0.3 }}
-          onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
-          onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}
+          onClick={() => onSelect(fair)}
+          disabled={closed}
+          style={{ width: "100%", background: closed ? "#ccc" : COLORS.red, color: "white", border: "none", padding: isMobile ? "13px 0" : "14px 0", borderRadius: 10, fontWeight: 700, fontSize: isMobile ? "0.95rem" : "1.02rem", cursor: closed ? "not-allowed" : "pointer", fontFamily: "'Source Sans 3', sans-serif", boxShadow: closed ? "none" : "0 3px 14px rgba(192,21,26,0.25)", transition: "background 0.18s", letterSpacing: 0.3 }}
+          onMouseEnter={e => { if (!closed) e.currentTarget.style.background = COLORS.redHover; }}
+          onMouseLeave={e => { if (!closed) e.currentTarget.style.background = COLORS.red; }}
         >
-          Register →
+          {closed ? "Registration Closed" : "Register →"}
         </button>
       </div>
-    </div>
-  );
-}
-
-function AvailableJobsReference({ isMobile }: { isMobile: boolean }) {
-  const [search, setSearch] = useState("");
-
-  const filteredJobs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return JOBFAIR_SCHEDULES_JOB_LISTINGS;
-    return JOBFAIR_SCHEDULES_JOB_LISTINGS.filter(j =>
-      j.position.toLowerCase().includes(q) ||
-      j.company.toLowerCase().includes(q) ||
-      j.requiredSkills.some(s => s.toLowerCase().includes(q))
-    );
-  }, [search]);
-
-  // Wraps the matched substring of the company name in a highlighted <mark>.
-  const highlightCompany = (company: string) => {
-    const q = search.trim().toLowerCase();
-    if (!q || !company.toLowerCase().includes(q)) return company;
-    const idx = company.toLowerCase().indexOf(q);
-    return (
-      <>
-        {company.slice(0, idx)}
-        <mark style={{ background: COLORS.gold, color: COLORS.navy, padding: "0 2px", borderRadius: 3 }}>
-          {company.slice(idx, idx + q.length)}
-        </mark>
-        {company.slice(idx + q.length)}
-      </>
-    );
-  };
-
-  const filterInputStyle: React.CSSProperties = {
-    width: "100%",
-    padding: "9px 12px",
-    borderRadius: 8,
-    border: "1.5px solid rgba(255,255,255,0.18)",
-    background: "rgba(255,255,255,0.08)",
-    color: "white",
-    fontSize: "0.85rem",
-    fontFamily: "'Source Sans 3', sans-serif",
-    outline: "none",
-    boxSizing: "border-box",
-  };
-
-  return (
-    <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2 }}>
-      <div style={{ position: isMobile ? "static" : "sticky", top: 24 }}>
-        <div style={{ background: COLORS.navy, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 32px rgba(26,29,94,0.18)" }}>
-          <div style={{ padding: isMobile ? "18px 20px 14px" : "22px 24px 18px" }}>
-            <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
-              For Reference
-            </span>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: isMobile ? "1.2rem" : "1.4rem", color: "white", lineHeight: 1.2, margin: "0 0 14px" }}>
-              Available Positions
-            </h2>
-
-            {/* Search bar */}
-            <input
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search position, company, skill…"
-              style={filterInputStyle}
-            />
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {filteredJobs.length === 0 ? (
-              <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>
-                No positions match your search.
-              </p>
-            ) : (
-              filteredJobs.map((j, i) => (
-                <FairReferenceJobRow
-                  key={j.id}
-                  job={j}
-                  isFirst={i === 0}
-                  isMobile={isMobile}
-                  highlightCompany={highlightCompany}
-                />
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-function FairReferenceJobRow({
-  job,
-  isFirst,
-  isMobile,
-  highlightCompany,
-}: {
-  job: (typeof JOBFAIR_SCHEDULES_JOB_LISTINGS)[number];
-  isFirst: boolean;
-  isMobile: boolean;
-  highlightCompany: (company: string) => React.ReactNode;
-}) {
-  const [expanded, setExpanded] = useState(false);
-
-  return (
-    <div style={{ borderTop: isFirst ? "1px solid rgba(255,255,255,0.1)" : "1px solid rgba(255,255,255,0.07)" }}>
-      <button
-        type="button"
-        onClick={() => setExpanded(v => !v)}
-        style={{
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 10,
-          padding: isMobile ? "12px 20px" : "14px 24px",
-          background: "transparent",
-          border: "none",
-          cursor: "pointer",
-          textAlign: "left",
-          fontFamily: "'Source Sans 3', sans-serif",
-        }}
-      >
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ color: "white", fontWeight: 700, fontSize: "0.95rem", display: "block", marginBottom: 2 }}>{job.position}</span>
-          <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.8rem", display: "block" }}>
-            {highlightCompany(job.company)}&nbsp;•&nbsp;{job.location}
-          </span>
-        </span>
-        <span style={{
-          color: "rgba(255,255,255,0.5)",
-          fontSize: "0.7rem",
-          flexShrink: 0,
-          transition: "transform 0.15s",
-          transform: expanded ? "rotate(180deg)" : "none",
-          display: "inline-block",
-        }}>
-          ▼
-        </span>
-      </button>
-
-      {expanded && (
-        <div style={{ padding: isMobile ? "0 20px 14px" : "0 24px 16px", animation: "expandDown 0.18s ease both" }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: "0.8rem" }}>
-              <span style={{ color: "rgba(255,255,255,0.5)", flexShrink: 0 }}>Education</span>
-              <span style={{ color: "white", fontWeight: 700, textAlign: "right" }}>{job.educationLabel}</span>
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: "0.8rem" }}>
-              <span style={{ color: "rgba(255,255,255,0.5)", flexShrink: 0 }}>Skills</span>
-              <span style={{ color: "white", fontWeight: 700, textAlign: "right" }}>{job.requiredSkills.join(", ")}</span>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1367,9 +1197,9 @@ function SuccessPage({ form, isMobile, onNavigateHome }: {
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function JobFairSchedulesDesign({
-  form, issues, attempted, submitting, submitError, submitSuccess,
+  form, fairs, fairsStatus, issues, attempted, submitting, submitError, submitSuccess,
   isMobile, formTopRef, emailVerified, onUpdateForm, onToggleLanguage,
-  onSelectFair, onBackToFairs, onEmailVerified, onChangeEmail, onSubmit, onNavigateHome,
+  onSelectFair, onBackToFairs, onReloadFairs, onEmailVerified, onChangeEmail, onSubmit, onNavigateHome,
 }: JobFairSchedulesDesignProps) {
 
   // Bumped whenever "Change email" is clicked, to force a fresh
@@ -1381,21 +1211,21 @@ export default function JobFairSchedulesDesign({
     onChangeEmail();
     setEmailWidgetKey(k => k + 1);
   };
-  if (isApplicationClosed() && !submitSuccess) {
-    return <RegistrationClosed isMobile={isMobile} onNavigateHome={onNavigateHome} />;
-  }
+
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => issues.includes(msg));
 
-  const submitDisabled = submitting || !form.consentGiven || !emailVerified;
+  const fairSelected  = !!form.jobFairId;
+  const selectedFair  = fairs.find(f => f.id === form.jobFairId);
+  const selectedClosed = !!selectedFair && isDeadlinePassed(selectedFair.deadline);
+
+  const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
 
   const educationOptions = JOBFAIR_SCHEDULES_EDUCATION_LEVELS.map(lvl => ({
     value: lvl.label,
     label: lvl.label,
   }));
-
-  const fairSelected = !!form.jobFairId;
 
   return (
     <>
@@ -1440,275 +1270,288 @@ export default function JobFairSchedulesDesign({
               </span>
             </div>
           )}
-          <div style={{ maxWidth: 1180, margin: "0 auto", marginTop: 8 }}>
-            <DeadlineBadge />
-          </div>
+          {/* Each fair has its own deadline, so the countdown only shows once one is picked */}
+          {fairSelected && !submitSuccess && selectedFair?.deadline && (
+            <div style={{ maxWidth: 1180, margin: "0 auto", marginTop: 8 }}>
+              <DeadlineBadge deadline={selectedFair.deadline} />
+            </div>
+          )}
         </header>
 
         {/* ── Body ── */}
         {submitSuccess ? (
           <SuccessPage form={form} isMobile={isMobile} onNavigateHome={onNavigateHome} />
         ) : !fairSelected ? (
-          <JobFairSelectionScreen isMobile={isMobile} onSelectFair={onSelectFair} />
+          <JobFairSelectionScreen
+            fairs={fairs}
+            fairsStatus={fairsStatus}
+            isMobile={isMobile}
+            onSelectFair={onSelectFair}
+            onReloadFairs={onReloadFairs}
+          />
         ) : (
-          <div style={{ maxWidth: 1180, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
-            <div style={{ display: "flex", gap: 28, flexWrap: "wrap", flexDirection: isMobile ? "column" : "row" }}>
+          <div style={{ maxWidth: 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
-              {/* ── Left: Form ── */}
-              <div ref={formTopRef} style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1 }}>
-                <div style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
+            {/* ── Form ── */}
+            <div ref={formTopRef}>
+              <div style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
-                  {/* Back to fair selection */}
-                  <button
-                    onClick={onBackToFairs}
-                    style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 14px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", marginBottom: 20 }}
-                    onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
-                  >
-                    ← Change Job Fair
-                  </button>
+                {/* Back to fair selection */}
+                <button
+                  onClick={onBackToFairs}
+                  style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, padding: "7px 14px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", marginBottom: 20 }}
+                  onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
+                  onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
+                >
+                  ← Change Job Fair
+                </button>
 
-                  {/* Selected fair badge */}
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "rgba(26,29,94,0.05)", border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 99, padding: "5px 14px", marginBottom: 18, maxWidth: "100%" }}>
-                    <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.red, flexShrink: 0 }}>Registering for</span>
-                    <span style={{ fontSize: "0.88rem", fontWeight: 700, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{form.jobFairName}</span>
+                {/* Selected fair badge */}
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 8, background: "rgba(26,29,94,0.05)", border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 99, padding: "5px 14px", marginBottom: 18, maxWidth: "100%" }}>
+                  <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.red, flexShrink: 0 }}>Registering for</span>
+                  <span style={{ fontSize: "0.88rem", fontWeight: 700, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{form.jobFairName}</span>
+                </div>
+
+                {/* Event details strip */}
+                <div style={{ display: "flex", gap: isMobile ? 10 : 20, flexWrap: "wrap", marginBottom: 24, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
+                  <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.jobFairDate}</strong></span>
+                  <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.jobFairTime}</strong></span>
+                  <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📍 <strong style={{ color: COLORS.navy }}>{form.jobFairVenue}</strong></span>
+                </div>
+
+                {/* Closed while the form was open */}
+                {selectedClosed && selectedFair?.deadline && (
+                  <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", marginBottom: 20 }}>
+                    <p style={{ color: COLORS.red, fontSize: "0.88rem", fontWeight: 700, margin: 0 }}>
+                      Registration for this job fair closed on {formatDeadline(selectedFair.deadline)}.
+                    </p>
+                  </div>
+                )}
+
+                <span style={labelCaps}>Job Fair Pre-Registration</span>
+                <h1 style={pageHeading}>Personal Information</h1>
+                <p style={pageSubtext}>
+                  Please fill out the required details and information. Indicate “N/A” if not applicable.
+                </p>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+
+                  {/* Name */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+                    </Field>
+                    <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+                    </Field>
+                    <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+                    </Field>
                   </div>
 
-                  {/* Event details strip */}
-                  <div style={{ display: "flex", gap: isMobile ? 10 : 20, flexWrap: "wrap", marginBottom: 24, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
-                    <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.jobFairDate}</strong></span>
-                    <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.jobFairTime}</strong></span>
-                    <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📍 <strong style={{ color: COLORS.navy }}>{form.jobFairVenue}</strong></span>
+                  {/* Email (inline three-state verification widget) + Contact */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field
+                      label="Email Address"
+                      required
+                      style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }}
+                      error={hasIssue("Please verify your email before continuing.") ? "Please verify your email before continuing." : undefined}
+                    >
+                      <InlineEmailVerification
+                        key={emailWidgetKey}
+                        formLabel={form.jobFairName || "Job Fair Registration"}
+                        otpUrl={JOBFAIR_SCHEDULES_SUBMIT_URL}
+                        onVerified={onEmailVerified}
+                        onChangeEmail={handleEmailChangeClick}
+                      />
+                    </Field>
+                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+                    </Field>
                   </div>
 
-                  <span style={labelCaps}>Job Fair Pre-Registration</span>
-                  <h1 style={pageHeading}>Personal Information</h1>
-                  <p style={pageSubtext}>
-                    Please fill out the required details and information. Indicate “N/A” if not applicable.
-                  </p>
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-
-                    {/* Name */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
-                      </Field>
-                      <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
-                      </Field>
-                      <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
-                      </Field>
-                    </div>
-
-                    {/* Email (inline three-state verification widget) + Contact */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field
-                        label="Email Address"
-                        required
-                        style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }}
-                        error={hasIssue("Please verify your email before continuing.") ? "Please verify your email before continuing." : undefined}
-                      >
-                        <InlineEmailVerification
-                          key={emailWidgetKey}
-                          formLabel={form.jobFairName || "Job Fair Registration"}
-                          otpUrl={JOBFAIR_SCHEDULES_SUBMIT_URL}
-                          onVerified={onEmailVerified}
-                          onChangeEmail={handleEmailChangeClick}
-                        />
-                      </Field>
-                      <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
-                      </Field>
-                    </div>
-
-                    {/* Address */}
-                    <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
-                      <input
+                  {/* Address */}
+                  <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
+                    <input
                       style={fieldInputStyle(hasIssue("Address is required."))}
                       value={form.address}
                       onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
                       placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
                     />
+                  </Field>
+
+                  {/* Birthday + Gender + Civil Status */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
+                      <input type="date" style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
+                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
+                        <option value="">Select gender</option>
+                        {JOBFAIR_SCHEDULES_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Civil Status" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Civil status is required.") ? "Civil status is required." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Civil status is required."))} value={form.civilStatus} onChange={e => onUpdateForm({ civilStatus: e.target.value })}>
+                        <option value="">Select civil status</option>
+                        {JOBFAIR_SCHEDULES_CIVIL_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </Field>
+                  </div>
 
-                    {/* Birthday + Gender + Civil Status */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
-                        <input type="date" style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+                  {/* Disability */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field label="Disability" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Please indicate if you have a disability.") ? "Please indicate if you have a disability." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Please indicate if you have a disability."))} value={form.hasDisability} onChange={e => onUpdateForm({ hasDisability: e.target.value, ...(e.target.value !== "Yes" ? { disabilityDetails: "" } : {}) })}>
+                        <option value="">Select an option</option>
+                        {JOBFAIR_SCHEDULES_DISABILITY_OPTIONS.map(d => <option key={d} value={d}>{d}</option>)}
+                      </select>
+                    </Field>
+                    {form.hasDisability === "Yes" && (
+                      <Field label="Please specify (optional)" style={{ flex: isMobile ? "1 1 100%" : "2 1 240px" }}>
+                        <input style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
                       </Field>
-                      <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
-                        <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
-                          <option value="">Select gender</option>
-                          {JOBFAIR_SCHEDULES_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Civil Status" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Civil status is required.") ? "Civil status is required." : undefined}>
-                        <select style={fieldInputStyle(hasIssue("Civil status is required."))} value={form.civilStatus} onChange={e => onUpdateForm({ civilStatus: e.target.value })}>
-                          <option value="">Select civil status</option>
-                          {JOBFAIR_SCHEDULES_CIVIL_OPTIONS.map(c => <option key={c} value={c}>{c}</option>)}
-                        </select>
-                      </Field>
-                    </div>
+                    )}
+                  </div>
 
-                    {/* Disability */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="Disability" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Please indicate if you have a disability.") ? "Please indicate if you have a disability." : undefined}>
-                        <select style={fieldInputStyle(hasIssue("Please indicate if you have a disability."))} value={form.hasDisability} onChange={e => onUpdateForm({ hasDisability: e.target.value, ...(e.target.value !== "Yes" ? { disabilityDetails: "" } : {}) })}>
-                          <option value="">Select an option</option>
-                          {JOBFAIR_SCHEDULES_DISABILITY_OPTIONS.map(d => <option key={d} value={d}>{d}</option>)}
-                        </select>
-                      </Field>
-                      {form.hasDisability === "Yes" && (
-                        <Field label="Please specify (optional)" style={{ flex: isMobile ? "1 1 100%" : "2 1 240px" }}>
-                          <input style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
-                        </Field>
-                      )}
-                    </div>
+                  {/* Employment + OFW + 4Ps */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field label="Employment Status" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Employment status is required.") ? "Employment status is required." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => onUpdateForm({ employmentStatus: e.target.value })}>
+                        <option value="">Select status</option>
+                        {JOBFAIR_SCHEDULES_EMPLOYMENT_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Are you an OFW?" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("OFW status is required.") ? "OFW status is required." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("OFW status is required."))} value={form.ofwStatus} onChange={e => onUpdateForm({ ofwStatus: e.target.value })}>
+                        <option value="">Select status</option>
+                        {JOBFAIR_SCHEDULES_OFW_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="4Ps Beneficiary" required hint="Pantawid Pamilyang Pilipino Program" style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Please indicate if you are a 4Ps beneficiary.") ? "Please indicate if you are a 4Ps beneficiary." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Please indicate if you are a 4Ps beneficiary."))} value={form.fourPsBeneficiary} onChange={e => onUpdateForm({ fourPsBeneficiary: e.target.value })}>
+                        <option value="">Select an option</option>
+                        {JOBFAIR_SCHEDULES_FOURPS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </Field>
+                  </div>
 
-                    {/* Employment + OFW + 4Ps */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="Employment Status" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Employment status is required.") ? "Employment status is required." : undefined}>
-                        <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => onUpdateForm({ employmentStatus: e.target.value })}>
-                          <option value="">Select status</option>
-                          {JOBFAIR_SCHEDULES_EMPLOYMENT_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Are you an OFW?" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("OFW status is required.") ? "OFW status is required." : undefined}>
-                        <select style={fieldInputStyle(hasIssue("OFW status is required."))} value={form.ofwStatus} onChange={e => onUpdateForm({ ofwStatus: e.target.value })}>
-                          <option value="">Select status</option>
-                          {JOBFAIR_SCHEDULES_OFW_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="4Ps Beneficiary" required hint="Pantawid Pamilyang Pilipino Program" style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Please indicate if you are a 4Ps beneficiary.") ? "Please indicate if you are a 4Ps beneficiary." : undefined}>
-                        <select style={fieldInputStyle(hasIssue("Please indicate if you are a 4Ps beneficiary."))} value={form.fourPsBeneficiary} onChange={e => onUpdateForm({ fourPsBeneficiary: e.target.value })}>
-                          <option value="">Select an option</option>
-                          {JOBFAIR_SCHEDULES_FOURPS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                      </Field>
-                    </div>
+                  <SectionDivider title="Educational Background" />
 
-                    <SectionDivider title="Educational Background" />
+                  {/* Educational Attainment */}
+                  <Field label="Educational Attainment" required error={hasIssue("Educational attainment is required.") ? "Educational attainment is required." : undefined}>
+                    <ScrollSelect
+                      value={form.educationalAttainment}
+                      placeholder="Select your highest attainment"
+                      options={educationOptions}
+                      onChange={v => onUpdateForm({ educationalAttainment: v })}
+                      hasError={hasIssue("Educational attainment is required.")}
+                      visibleRows={6}
+                    />
+                  </Field>
 
-                    {/* Educational Attainment */}
-                    <Field label="Educational Attainment" required error={hasIssue("Educational attainment is required.") ? "Educational attainment is required." : undefined}>
-                      <ScrollSelect
-                        value={form.educationalAttainment}
-                        placeholder="Select your highest attainment"
-                        options={educationOptions}
-                        onChange={v => onUpdateForm({ educationalAttainment: v })}
-                        hasError={hasIssue("Educational attainment is required.")}
-                        visibleRows={6}
+                  {/* School + Degree */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field label="School" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("School name is required.") ? "School name is required." : undefined}>
+                      <input
+                        style={fieldInputStyle(hasIssue("School name is required."))}
+                        value={form.school}
+                        onChange={e => onUpdateForm({ school: e.target.value.toUpperCase() })}
+                        placeholder="E.G. FILAMER CHRISTIAN UNIVERSITY"
                       />
                     </Field>
-
-                    {/* School + Degree */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="School" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("School name is required.") ? "School name is required." : undefined}>
-                        <input
-                          style={fieldInputStyle(hasIssue("School name is required."))}
-                          value={form.school}
-                          onChange={e => onUpdateForm({ school: e.target.value.toUpperCase() })}
-                          placeholder="E.G. FILAMER CHRISTIAN UNIVERSITY"
-                        />
-                      </Field>
-                      <Field label="Degree / Course" required hint="Pick from list or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Degree/Course is required.") ? "Degree/Course is required." : undefined}>
-                        <DegreeCombobox
-                          value={form.degree}
-                          onChange={v => onUpdateForm({ degree: v })}
-                          hasError={hasIssue("Degree/Course is required.")}
-                        />
-                      </Field>
-                    </div>
-
-                    <SectionDivider title="Job Preferences" />
-
-                    {/* Preferred Occupation + Location */}
-                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
-                      </Field>
-                      <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
-                      </Field>
-                    </div>
-
-                    {/* Language Proficiency */}
-                    <Field label="Language Proficiency" required error={hasIssue("Please select at least one language you're proficient in.") ? "Please select at least one language you're proficient in." : undefined}>
-                      <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginBottom: 10, marginTop: -4 }}>
-                        Select all languages you can speak/write proficiently.
-                      </p>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                        {JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS.map(lang => {
-                          const checked     = form.languages.includes(lang);
-                          const errorBorder = hasIssue("Please select at least one language you're proficient in.") && !checked;
-                          return (
-                            <label key={lang} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: "0.88rem", color: COLORS.navy, fontWeight: 600, border: `1.5px solid ${checked ? "rgba(26,29,94,0.3)" : errorBorder ? "rgba(192,21,26,0.3)" : "rgba(26,29,94,0.12)"}`, background: checked ? "rgba(26,29,94,0.05)" : "transparent", borderRadius: 999, padding: "6px 14px", transition: "all 0.15s" }}>
-                              <input type="checkbox" checked={checked} onChange={() => onToggleLanguage(lang)} style={{ width: 16, height: 16, accentColor: COLORS.navy, cursor: "pointer" }} />
-                              {lang}
-                            </label>
-                          );
-                        })}
-                      </div>
-                      {form.languages.includes("Others") && (
-                        <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
-                      )}
+                    <Field label="Degree / Course" required hint="Pick from list or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Degree/Course is required.") ? "Degree/Course is required." : undefined}>
+                      <DegreeCombobox
+                        value={form.degree}
+                        onChange={v => onUpdateForm({ degree: v })}
+                        hasError={hasIssue("Degree/Course is required.")}
+                      />
                     </Field>
-
-                    <SectionDivider title="Data Privacy Consent" />
-
-                    <ConsentBox checked={form.consentGiven} onChange={checked => onUpdateForm({ consentGiven: checked })} highlightError={consentError} />
-
-                    {/* Validation summary */}
-                    {attempted && issues.length > 0 && (
-                      <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
-                        <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", marginBottom: 6 }}>Please fix the following before submitting:</p>
-                        <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
-                          {issues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.83rem", lineHeight: 1.5 }}>{issue}</li>)}
-                        </ul>
-                      </div>
-                    )}
-
-                    {/* Submit error */}
-                    {submitError && (
-                      <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px" }}>
-                        <p style={{ color: COLORS.red, fontSize: "0.85rem", margin: 0 }}>⚠️ Submission failed: {submitError}. Please try again.</p>
-                      </div>
-                    )}
-
-                    {/* Submit + Back buttons */}
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", flexDirection: isMobile ? "column-reverse" : "row" }}>
-                      <button
-                        type="button"
-                        onClick={onSubmit}
-                        disabled={submitDisabled}
-                        style={{ ...primaryBtn(submitDisabled), width: isMobile ? "100%" : "auto", justifyContent: "center", alignSelf: isMobile ? "stretch" : "flex-start" }}
-                        onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
-                        onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
-                      >
-                        {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
-                        {submitting ? "Registering…" : "Submit"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onNavigateHome}
-                        style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "13px 20px", borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", width: isMobile ? "100%" : "auto" }}
-                        onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
-                        onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
-                      >
-                        🏠 Back to Home
-                      </button>
-                    </div>
-
                   </div>
+
+                  <SectionDivider title="Job Preferences" />
+
+                  {/* Preferred Occupation + Location */}
+                  <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                    </Field>
+                    <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                    </Field>
+                  </div>
+
+                  {/* Language Proficiency */}
+                  <Field label="Language Proficiency" required error={hasIssue("Please select at least one language you're proficient in.") ? "Please select at least one language you're proficient in." : undefined}>
+                    <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginBottom: 10, marginTop: -4 }}>
+                      Select all languages you can speak/write proficiently.
+                    </p>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                      {JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS.map(lang => {
+                        const checked     = form.languages.includes(lang);
+                        const errorBorder = hasIssue("Please select at least one language you're proficient in.") && !checked;
+                        return (
+                          <label key={lang} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: "0.88rem", color: COLORS.navy, fontWeight: 600, border: `1.5px solid ${checked ? "rgba(26,29,94,0.3)" : errorBorder ? "rgba(192,21,26,0.3)" : "rgba(26,29,94,0.12)"}`, background: checked ? "rgba(26,29,94,0.05)" : "transparent", borderRadius: 999, padding: "6px 14px", transition: "all 0.15s" }}>
+                            <input type="checkbox" checked={checked} onChange={() => onToggleLanguage(lang)} style={{ width: 16, height: 16, accentColor: COLORS.navy, cursor: "pointer" }} />
+                            {lang}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {form.languages.includes("Others") && (
+                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
+                    )}
+                  </Field>
+
+                  <SectionDivider title="Data Privacy Consent" />
+
+                  <ConsentBox checked={form.consentGiven} onChange={checked => onUpdateForm({ consentGiven: checked })} highlightError={consentError} />
+
+                  {/* Validation summary */}
+                  {attempted && issues.length > 0 && (
+                    <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
+                      <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", marginBottom: 6 }}>Please fix the following before submitting:</p>
+                      <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
+                        {issues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.83rem", lineHeight: 1.5 }}>{issue}</li>)}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Submit error */}
+                  {submitError && (
+                    <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px" }}>
+                      <p style={{ color: COLORS.red, fontSize: "0.85rem", margin: 0 }}>⚠️ Submission failed: {submitError}</p>
+                    </div>
+                  )}
+
+                  {/* Submit + Back buttons */}
+                  <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", flexDirection: isMobile ? "column-reverse" : "row" }}>
+                    <button
+                      type="button"
+                      onClick={onSubmit}
+                      disabled={submitDisabled}
+                      style={{ ...primaryBtn(submitDisabled), width: isMobile ? "100%" : "auto", justifyContent: "center", alignSelf: isMobile ? "stretch" : "flex-start" }}
+                      onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
+                      onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
+                    >
+                      {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
+                      {submitting ? "Registering…" : "Submit"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onNavigateHome}
+                      style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "13px 20px", borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", width: isMobile ? "100%" : "auto" }}
+                      onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
+                      onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
+                    >
+                      🏠 Back to Home
+                    </button>
+                  </div>
+
                 </div>
               </div>
-
-              {/* ── Right: Reference panel ── */}
-              <AvailableJobsReference isMobile={isMobile} />
-
             </div>
+
           </div>
         )}
       </div>

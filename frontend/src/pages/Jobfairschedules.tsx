@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
@@ -7,23 +7,25 @@ import JobFairSchedulesDesign from "./Jobfairschedulesdesign";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+/**
+ * A job fair as returned by Jobfairschedules.gs ("getJobFairs"). Job fairs are
+ * managed by the admin in the Master Dashboard ("Job Fair Setup" tab) — nothing
+ * is hardcoded here anymore.
+ */
 export interface JobFairSchedulesJobFair {
   id: string;
   name: string;
+  /** Public Google Drive thumbnail URL, or null when the admin added no image. */
   image: string | null;
+  /** Display date, e.g. "June 24, 2026". */
   date: string;
   time: string;
   venue: string;
+  /** "YYYY-MM-DD". Registration closes at the end of this day (Philippine time). null = no deadline. */
+  deadline: string | null;
 }
 
-export interface JobFairSchedulesJobListing {
-  id: string;
-  company: string;
-  position: string;
-  location: string;
-  educationLabel: string;
-  requiredSkills: string[];
-}
+export type JobFairsStatus = "loading" | "ready" | "error";
 
 export interface JobFairSchedulesFormState {
   jobFairId: string;
@@ -55,70 +57,7 @@ export interface JobFairSchedulesFormState {
   consentGiven: boolean;
 }
 
-// ── Job Fairs ─────────────────────────────────────────────────────────────────
-
-export const JOBFAIR_SCHEDULES_JOB_FAIRS: JobFairSchedulesJobFair[] = [
-  {
-    id: "hil-o-hanay",
-    name: "Hil-O-Hanay Job Fair",
-    image: "/assets/hil-o-hanay.jpg",
-    date: "June 24, 2026",
-    time: "8:00 AM – 5:00 PM",
-    venue: "Sigma Cultural Heritage Center",
-  },
-  {
-    id: "capiz-summer-fair",
-    name: "Capiz Summer Job Fair",
-    image: null,
-    date: "July 15, 2026",
-    time: "8:00 AM – 5:00 PM",
-    venue: "Roxas City Convention Center",
-  },
-  {
-    id: "roxas-hiring-expo",
-    name: "Roxas Hiring Expo",
-    image: null,
-    date: "August 20, 2026",
-    time: "9:00 AM – 4:00 PM",
-    venue: "Plaza Baybay, Roxas City",
-  },
-];
-
-// ── Placeholder banner colors per fair (for null-image fairs) ─────────────────
-
-export const FAIR_PLACEHOLDER_COLORS: Record<string, { bg: string; accent: string }> = {
-  "capiz-summer-fair": { bg: "#1a1d5e", accent: "#f5c842" },
-  "roxas-hiring-expo": { bg: "#c0151a", accent: "#ffffff" },
-};
-
 // ── Data ─────────────────────────────────────────────────────────────────────
-
-export const JOBFAIR_SCHEDULES_JOB_LISTINGS: JobFairSchedulesJobListing[] = [
-  {
-    id: "abc-cashier",
-    company: "ABC Company",
-    position: "Cashier",
-    location: "Roxas City, Capiz",
-    educationLabel: "High School Graduate",
-    requiredSkills: ["Basic Math", "1 year of experience of Customer Service", "Experienced in Cash Handling"],
-  },
-  {
-    id: "abc-supervisor",
-    company: "ABC Company",
-    position: "Supervisor",
-    location: "Roxas City, Capiz",
-    educationLabel: "College Graduate",
-    requiredSkills: ["Leadership", "2 years of supervisory experience"],
-  },
-  {
-    id: "xyz-bagger",
-    company: "XYZ Company",
-    position: "Bagger",
-    location: "Roxas City, Capiz",
-    educationLabel: "Elementary Graduate",
-    requiredSkills: ["Good Physical Stamina", "Experienced in Customer Service"],
-  },
-];
 
 export const JOBFAIR_SCHEDULES_EDUCATION_LEVELS = [
   { rank: 1, label: "Elementary Graduate" },
@@ -178,24 +117,30 @@ export const JOBFAIR_SCHEDULES_OFW_OPTIONS        = ["Yes", "No"];
 export const JOBFAIR_SCHEDULES_FOURPS_OPTIONS     = ["Yes", "No"];
 export const JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
 
-// ── Registration Deadline ─────────────────────────────────────────────────────
-// Same pattern as the Jobs pre-application form: a live countdown badge in the
-// header, and a "closed" screen once the deadline passes. Ported from Jobs.tsx.
+// ── Registration deadline (per job fair) ──────────────────────────────────────
+// Each job fair now carries its own deadline, set by the admin in the Master
+// Dashboard. Registration closes at 23:59:59 (Philippine time) on that date.
+// The server (Jobfairschedules.gs) re-checks this on submit, so these helpers
+// only drive what the page SHOWS — they can't be used to bypass the deadline.
 
-export const APPLICATION_DEADLINE = "2026-10-15";
-
-export function isApplicationClosed(): boolean {
-  const now      = new Date();
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59");
-  return now > deadline;
+function deadlineEndMs(deadline: string | null): number | null {
+  if (!deadline) return null;
+  const ms = new Date(deadline + "T23:59:59+08:00").getTime();
+  return Number.isNaN(ms) ? null : ms;
 }
 
-export function formatDeadline(): string {
-  const deadline = new Date(APPLICATION_DEADLINE + "T12:00:00");
-  return deadline.toLocaleDateString("en-PH", {
-    year:  "numeric",
-    month: "long",
-    day:   "numeric",
+/** True once the end of the deadline day has passed. A fair with no deadline is never "passed". */
+export function isDeadlinePassed(deadline: string | null): boolean {
+  const end = deadlineEndMs(deadline);
+  return end !== null && Date.now() > end;
+}
+
+export function formatDeadline(deadline: string): string {
+  return new Date(deadline + "T12:00:00+08:00").toLocaleDateString("en-PH", {
+    year:     "numeric",
+    month:    "long",
+    day:      "numeric",
+    timeZone: "Asia/Manila",
   });
 }
 
@@ -209,13 +154,12 @@ export interface TimeRemaining {
 }
 
 /**
- * Live countdown to APPLICATION_DEADLINE (23:59:59 on the deadline date).
+ * Live countdown to a fair's deadline (23:59:59 on the deadline date).
  * Call this fresh (e.g. inside a setInterval tick) to get updated values.
  */
-export function getTimeRemaining(): TimeRemaining {
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59").getTime();
-  const now      = Date.now();
-  const totalMs  = Math.max(0, deadline - now);
+export function getTimeRemaining(deadline: string): TimeRemaining {
+  const end     = deadlineEndMs(deadline) ?? 0;
+  const totalMs = Math.max(0, end - Date.now());
 
   const days    = Math.floor(totalMs / (1000 * 60 * 60 * 24));
   const hours   = Math.floor((totalMs / (1000 * 60 * 60)) % 24);
@@ -226,18 +170,66 @@ export function getTimeRemaining(): TimeRemaining {
 }
 
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
-// This one URL now handles BOTH the OTP send/verify actions AND the final
-// registration submission — see Jobfairschedules.gs. It's also passed to
-// the inline email verification widget as `otpUrl` so it hits the same
-// self-contained backend, rather than a separate shared OTP-Service.gs.
+// This one URL handles the job fair list ("getJobFairs"), the OTP send/verify
+// actions, AND the final registration submission — see Jobfairschedules.gs.
+// It's also passed to the inline email verification widget as `otpUrl`.
 
 export const JOBFAIR_SCHEDULES_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbzKUt2OyWmN8YIqYi0D7p-HUkIqoQnV7Y-zROGsPVYj-XkZslI2PH3AImWZii5xE3pq/exec";
+
+// ── Fetch job fairs ───────────────────────────────────────────────────────────
+// Public, read-only. The server returns only ACTIVE fairs and nothing private.
+
+interface RawJobFair {
+  id?: unknown;
+  name?: unknown;
+  image?: unknown;
+  date?: unknown;
+  time?: unknown;
+  venue?: unknown;
+  deadline?: unknown;
+}
+
+export async function fetchJobFairs(): Promise<{
+  success: boolean;
+  fairs: JobFairSchedulesJobFair[];
+  error?: string;
+}> {
+  try {
+    const res = await fetch(JOBFAIR_SCHEDULES_SUBMIT_URL, {
+      method:  "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body:    JSON.stringify({ action: "getJobFairs" }),
+    });
+    const data = await res.json();
+
+    if (!data.success || !Array.isArray(data.fairs)) {
+      return { success: false, fairs: [], error: data.error || "Could not load job fairs." };
+    }
+
+    const fairs: JobFairSchedulesJobFair[] = (data.fairs as RawJobFair[]).map(f => ({
+      id:       String(f.id ?? ""),
+      name:     String(f.name ?? ""),
+      image:    f.image ? String(f.image) : null,
+      date:     String(f.date ?? ""),
+      time:     String(f.time ?? ""),
+      venue:    String(f.venue ?? ""),
+      deadline: f.deadline ? String(f.deadline) : null,
+    }));
+
+    return { success: true, fairs };
+  } catch (err) {
+    return { success: false, fairs: [], error: (err as Error).message };
+  }
+}
 
 // ── Payload builder ───────────────────────────────────────────────────────────
 // verificationToken is the signed HMAC token issued by Jobfairschedules.gs
 // after a successful OTP check. doPost rejects the submission outright if
 // this doesn't verify, so it's required here.
+//
+// The server looks the job fair up by jobFairId and uses ITS OWN name/date/
+// time/venue, so the jobFair* text fields below are informational only.
 
 export function buildJobFairSchedulesPayload(
   form: JobFairSchedulesFormState,
@@ -246,6 +238,7 @@ export function buildJobFairSchedulesPayload(
   return {
     formType:              "jobFairSchedules",
     verificationToken:     verificationToken,
+    jobFairId:             form.jobFairId,
     jobFairName:           form.jobFairName,
     jobFairDate:           form.jobFairDate,
     jobFairTime:           form.jobFairTime,
@@ -275,9 +268,9 @@ export function buildJobFairSchedulesPayload(
 }
 
 // ── Submission ────────────────────────────────────────────────────────────────
-// No longer uses mode: "no-cors" — a rejected/invalid verification token needs
-// to come back as a real, readable error message instead of silently failing
-// as if it succeeded.
+// No longer uses mode: "no-cors" — a rejected/invalid verification token (or a
+// closed job fair) needs to come back as a real, readable error message
+// instead of silently failing as if it succeeded.
 
 export async function submitJobFairSchedules(
   form: JobFairSchedulesFormState,
@@ -513,10 +506,57 @@ export default function JobFairSchedules() {
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
 
+  // Job fairs come from the admin-managed JobFairs sheet (via Apps Script).
+  const [fairs, setFairs]               = useState<JobFairSchedulesJobFair[]>([]);
+  const [fairsStatus, setFairsStatus]   = useState<JobFairsStatus>("loading");
+
   // Email verification state — intentionally NOT persisted to localStorage.
   // A page reload always requires re-verification, on purpose.
   const [emailVerified, setEmailVerified]           = useState(false);
   const [verificationToken, setVerificationToken]   = useState<string | null>(null);
+
+  const loadFairs = useCallback(async () => {
+    setFairsStatus("loading");
+    const result = await fetchJobFairs();
+    if (result.success) {
+      setFairs(result.fairs);
+      setFairsStatus("ready");
+    } else {
+      setFairsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFairs();
+  }, [loadFairs]);
+
+  // Keep a saved draft honest: if the fair it points at was removed/deactivated
+  // by the admin (or an old hardcoded ID is still in localStorage), clear the
+  // selection; otherwise refresh its date/time/venue from the latest data.
+  useEffect(() => {
+    if (fairsStatus !== "ready" || !form.jobFairId || submitSuccess) return;
+    const match = fairs.find(f => f.id === form.jobFairId);
+    setForm(prev => {
+      if (!match) {
+        return { ...prev, jobFairId: "", jobFairName: "", jobFairDate: "", jobFairTime: "", jobFairVenue: "" };
+      }
+      if (
+        prev.jobFairName  === match.name &&
+        prev.jobFairDate  === match.date &&
+        prev.jobFairTime  === match.time &&
+        prev.jobFairVenue === match.venue
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        jobFairName:  match.name,
+        jobFairDate:  match.date,
+        jobFairTime:  match.time,
+        jobFairVenue: match.venue,
+      };
+    });
+  }, [fairs, fairsStatus, form.jobFairId, submitSuccess]);
 
   useEffect(() => {
     const mq     = window.matchMedia("(max-width: 900px)");
@@ -555,7 +595,11 @@ export default function JobFairSchedules() {
     setSubmitError(null);
   };
 
-  const handleSelectFair = (fair: { id: string; name: string; date: string; time: string; venue: string }) => {
+  const handleSelectFair = (fair: JobFairSchedulesJobFair) => {
+    // Registration for a fair can close while the page is open — don't let a
+    // stale card start a registration the server would reject anyway.
+    if (isDeadlinePassed(fair.deadline)) return;
+
     setForm(prev => ({
       ...prev,
       jobFairId:    fair.id,
@@ -582,6 +626,7 @@ export default function JobFairSchedules() {
     }));
     setAttempted(false);
     setSubmitError(null);
+    void loadFairs(); // pick up anything the admin changed meanwhile
   };
 
   // Called by the inline email-verification widget once the OTP is
@@ -612,6 +657,11 @@ export default function JobFairSchedules() {
     // can't proceed without a verified token no matter how it's triggered.
     if (!emailVerified || !verificationToken) {
       setSubmitError("Please verify your email before submitting.");
+      return;
+    }
+
+    if (!form.jobFairId) {
+      setSubmitError("Please choose a job fair first.");
       return;
     }
 
@@ -649,6 +699,8 @@ export default function JobFairSchedules() {
   return (
     <JobFairSchedulesDesign
       form={form}
+      fairs={fairs}
+      fairsStatus={fairsStatus}
       issues={issues}
       attempted={attempted}
       submitting={submitting}
@@ -661,6 +713,7 @@ export default function JobFairSchedules() {
       onToggleLanguage={toggleLanguage}
       onSelectFair={handleSelectFair}
       onBackToFairs={handleBackToFairs}
+      onReloadFairs={() => { void loadFairs(); }}
       onEmailVerified={handleEmailVerified}
       onChangeEmail={handleChangeEmail}
       onSubmit={handleSubmit}

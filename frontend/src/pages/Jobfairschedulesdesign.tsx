@@ -17,8 +17,10 @@ import {
   isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
+  groupPositionsByCompany,
   type JobFairSchedulesFormState,
   type JobFairSchedulesJobFair,
+  type JobFairPosition,
   type JobFairsStatus,
 } from "./Jobfairschedules";
 
@@ -816,6 +818,121 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+// ── Positions panel ───────────────────────────────────────────────────────────
+// Collapsible list of the employers and positions the admin entered for a fair,
+// grouped by company. Renders nothing when the fair has no positions.
+
+function PositionRow({ position }: { position: JobFairPosition }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails = position.requiredSkills.length > 0 || !!position.description;
+
+  return (
+    <div style={{ borderTop: "1px solid rgba(26,29,94,0.07)" }}>
+      <button
+        type="button"
+        onClick={() => { if (hasDetails) setExpanded(v => !v); }}
+        style={{
+          width:          "100%",
+          display:        "flex",
+          alignItems:     "center",
+          justifyContent: "space-between",
+          gap:            10,
+          padding:        "9px 2px",
+          background:     "transparent",
+          border:         "none",
+          cursor:         hasDetails ? "pointer" : "default",
+          textAlign:      "left",
+          fontFamily:     "'Source Sans 3', sans-serif",
+        }}
+      >
+        <span style={{ color: COLORS.navy, fontWeight: 600, fontSize: "0.88rem" }}>{position.position}</span>
+        {hasDetails && (
+          <span style={{ color: COLORS.mutedText, fontSize: "0.65rem", flexShrink: 0, display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
+        )}
+      </button>
+
+      {expanded && hasDetails && (
+        <div style={{ padding: "0 2px 12px", animation: "expandDown 0.18s ease both" }}>
+          {position.description && (
+            <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 8px" }}>{position.description}</p>
+          )}
+          {position.requiredSkills.length > 0 && (
+            <>
+              <p style={{ color: COLORS.navy, fontSize: "0.66rem", fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 6px" }}>Requirements</p>
+              <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>
+                {position.requiredSkills.map((s, i) => (
+                  <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.5 }}>{s}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FairPositionsPanel({ positions, isMobile, defaultOpen = false }: {
+  positions: JobFairPosition[];
+  isMobile: boolean;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  if (positions.length === 0) return null;
+
+  const groups = groupPositionsByCompany(positions);
+  const companyLabel = `${groups.length} employer${groups.length !== 1 ? "s" : ""}`;
+  const positionLabel = `${positions.length} position${positions.length !== 1 ? "s" : ""}`;
+
+  return (
+    <div style={{ marginBottom: isMobile ? 16 : 20, border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, background: "rgba(26,29,94,0.02)", overflow: "hidden" }}>
+      <button
+        type="button"
+        onClick={() => setOpen(v => !v)}
+        aria-expanded={open}
+        style={{
+          width:          "100%",
+          display:        "flex",
+          alignItems:     "center",
+          justifyContent: "space-between",
+          gap:            10,
+          padding:        isMobile ? "11px 14px" : "12px 16px",
+          background:     "transparent",
+          border:         "none",
+          cursor:         "pointer",
+          textAlign:      "left",
+          fontFamily:     "'Source Sans 3', sans-serif",
+        }}
+      >
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span style={{ display: "block", color: COLORS.navy, fontWeight: 800, fontSize: isMobile ? "0.84rem" : "0.9rem" }}>
+            💼 Participating employers &amp; positions
+          </span>
+          <span style={{ display: "block", color: COLORS.mutedText, fontSize: "0.76rem", marginTop: 2 }}>
+            {companyLabel} · {positionLabel}
+          </span>
+        </span>
+        <span style={{ color: COLORS.mutedText, fontSize: "0.7rem", flexShrink: 0, display: "inline-block", transition: "transform 0.15s", transform: open ? "rotate(180deg)" : "none" }}>▼</span>
+      </button>
+
+      {open && (
+        <div style={{ padding: isMobile ? "0 14px 12px" : "0 16px 14px", animation: "expandDown 0.18s ease both", maxHeight: 360, overflowY: "auto" }}>
+          {groups.map((g, gi) => (
+            <div key={`${g.company}-${gi}`} style={{ marginTop: gi === 0 ? 2 : 14 }}>
+              <p style={{ color: COLORS.red, fontWeight: 800, fontSize: "0.72rem", letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 2px" }}>
+                {g.company || "Employer"}
+              </p>
+              {g.positions.map((p, pi) => (
+                <PositionRow key={`${p.position}-${pi}`} position={p} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Deadline badge (header, shown once a fair is selected) ────────────────────
 
 function DeadlineBadge({ deadline }: { deadline: string }) {
@@ -947,6 +1064,7 @@ function JobFairSelectionScreen({
           gap:                 32,
           maxWidth:            1240,
           margin:              "0 auto",
+          alignItems:          "start",
         }}>
           {fairs.map((fair, i) => (
             <JobFairCard
@@ -1108,6 +1226,9 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
           </p>
         )}
         {!fair.deadline && <div style={{ height: isMobile ? 4 : 8 }} />}
+
+        {/* Employers & positions the admin listed for this fair */}
+        <FairPositionsPanel positions={fair.positions} isMobile={isMobile} />
 
         <button
           onClick={() => onSelect(fair)}
@@ -1313,11 +1434,18 @@ export default function JobFairSchedulesDesign({
                 </div>
 
                 {/* Event details strip */}
-                <div style={{ display: "flex", gap: isMobile ? 10 : 20, flexWrap: "wrap", marginBottom: 24, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
+                <div style={{ display: "flex", gap: isMobile ? 10 : 20, flexWrap: "wrap", marginBottom: selectedFair && selectedFair.positions.length > 0 ? 14 : 24, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
                   <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.jobFairDate}</strong></span>
                   <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.jobFairTime}</strong></span>
                   <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📍 <strong style={{ color: COLORS.navy }}>{form.jobFairVenue}</strong></span>
                 </div>
+
+                {/* Employers & positions for the selected fair (collapsed by default) */}
+                {selectedFair && selectedFair.positions.length > 0 && (
+                  <div style={{ marginBottom: 10 }}>
+                    <FairPositionsPanel positions={selectedFair.positions} isMobile={isMobile} />
+                  </div>
+                )}
 
                 {/* Closed while the form was open */}
                 {selectedClosed && selectedFair?.deadline && (

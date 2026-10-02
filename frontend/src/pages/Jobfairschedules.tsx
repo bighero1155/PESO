@@ -8,6 +8,20 @@ import JobFairSchedulesDesign from "./Jobfairschedulesdesign";
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /**
+ * One position offered at a job fair. Entered by the admin in the Master
+ * Dashboard ("Job Fair Setup" tab) and shown on the public page so applicants
+ * know which employers and vacancies to expect.
+ */
+export interface JobFairPosition {
+  company: string;
+  position: string;
+  /** Skills/requirements, one entry per item. May be empty. */
+  requiredSkills: string[];
+  /** Optional short description. Empty string when none. */
+  description: string;
+}
+
+/**
  * A job fair as returned by Jobfairschedules.gs ("getJobFairs"). Job fairs are
  * managed by the admin in the Master Dashboard ("Job Fair Setup" tab) — nothing
  * is hardcoded here anymore.
@@ -23,6 +37,8 @@ export interface JobFairSchedulesJobFair {
   venue: string;
   /** "YYYY-MM-DD". Registration closes at the end of this day (Philippine time). null = no deadline. */
   deadline: string | null;
+  /** Positions the admin listed for this fair. Empty array when none were added. */
+  positions: JobFairPosition[];
 }
 
 export type JobFairsStatus = "loading" | "ready" | "error";
@@ -169,6 +185,30 @@ export function getTimeRemaining(deadline: string): TimeRemaining {
   return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
 }
 
+// ── Positions helpers ─────────────────────────────────────────────────────────
+
+export interface PositionGroup {
+  company: string;
+  positions: JobFairPosition[];
+}
+
+/** Groups a fair's positions by company (case-insensitive), keeping the admin's order. */
+export function groupPositionsByCompany(positions: JobFairPosition[]): PositionGroup[] {
+  const groups: PositionGroup[] = [];
+  const indexByKey: Record<string, number> = {};
+
+  for (const p of positions) {
+    const key = p.company.trim().toLowerCase();
+    if (!(key in indexByKey)) {
+      indexByKey[key] = groups.length;
+      groups.push({ company: p.company.trim(), positions: [] });
+    }
+    groups[indexByKey[key]].positions.push(p);
+  }
+
+  return groups;
+}
+
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
 // This one URL handles the job fair list ("getJobFairs"), the OTP send/verify
 // actions, AND the final registration submission — see Jobfairschedules.gs.
@@ -180,6 +220,13 @@ export const JOBFAIR_SCHEDULES_SUBMIT_URL =
 // ── Fetch job fairs ───────────────────────────────────────────────────────────
 // Public, read-only. The server returns only ACTIVE fairs and nothing private.
 
+interface RawJobFairPosition {
+  company?: unknown;
+  position?: unknown;
+  requiredSkills?: unknown;
+  description?: unknown;
+}
+
 interface RawJobFair {
   id?: unknown;
   name?: unknown;
@@ -188,6 +235,30 @@ interface RawJobFair {
   time?: unknown;
   venue?: unknown;
   deadline?: unknown;
+  positions?: unknown;
+}
+
+/** Defensive parse: a malformed or missing positions list becomes an empty array. */
+function parsePositions(raw: unknown): JobFairPosition[] {
+  if (!Array.isArray(raw)) return [];
+
+  const result: JobFairPosition[] = [];
+  for (const item of raw as RawJobFairPosition[]) {
+    if (!item || typeof item !== "object") continue;
+
+    const position = String(item.position ?? "").trim();
+    if (!position) continue;
+
+    result.push({
+      company:        String(item.company ?? "").trim(),
+      position,
+      requiredSkills: Array.isArray(item.requiredSkills)
+        ? item.requiredSkills.map(s => String(s).trim()).filter(Boolean)
+        : [],
+      description:    String(item.description ?? "").trim(),
+    });
+  }
+  return result;
 }
 
 export async function fetchJobFairs(): Promise<{
@@ -208,13 +279,14 @@ export async function fetchJobFairs(): Promise<{
     }
 
     const fairs: JobFairSchedulesJobFair[] = (data.fairs as RawJobFair[]).map(f => ({
-      id:       String(f.id ?? ""),
-      name:     String(f.name ?? ""),
-      image:    f.image ? String(f.image) : null,
-      date:     String(f.date ?? ""),
-      time:     String(f.time ?? ""),
-      venue:    String(f.venue ?? ""),
-      deadline: f.deadline ? String(f.deadline) : null,
+      id:        String(f.id ?? ""),
+      name:      String(f.name ?? ""),
+      image:     f.image ? String(f.image) : null,
+      date:      String(f.date ?? ""),
+      time:      String(f.time ?? ""),
+      venue:     String(f.venue ?? ""),
+      deadline:  f.deadline ? String(f.deadline) : null,
+      positions: parsePositions(f.positions),
     }));
 
     return { success: true, fairs };
@@ -670,13 +742,8 @@ export default function JobFairSchedules() {
 
     setSubmitting(true);
 
-    const payload = buildJobFairSchedulesPayload(form, verificationToken);
-    console.log("Submitting payload:", JSON.stringify(payload, null, 2));
-
     const result = await submitJobFairSchedules(form, verificationToken);
     setSubmitting(false);
-
-    console.log("Submit result:", result);
 
     if (result.success) {
       saveSubmitted();

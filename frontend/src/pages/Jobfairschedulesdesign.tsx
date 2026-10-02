@@ -1423,6 +1423,13 @@ export default function JobFairSchedulesDesign({
   const selectedClosed = !!selectedFair && isDeadlinePassed(selectedFair.deadline);
   const hasPositions   = !!selectedFair && selectedFair.positions.length > 0;
 
+  // Occupation suggestions built from the positions the admin added to this fair.
+  // Uppercased to match the uppercase text the input stores.
+  const occupationSuggestions = useMemo(
+    () => Array.from(new Set((selectedFair?.positions ?? []).map(p => p.position.trim().toUpperCase()).filter(Boolean))).sort(),
+    [selectedFair]
+  );
+
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
 
@@ -1691,8 +1698,19 @@ export default function JobFairSchedulesDesign({
 
                     {/* Preferred Occupation + Location */}
                     <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                      <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-                        <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                      <Field label="Preferred Occupation" required hint="Pick a suggestion or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+                        {/* Native dropdown suggestions fed by this fair's admin-added positions. */}
+                        <datalist id="peso-jobfair-occupation-options">
+                          {occupationSuggestions.map(o => <option key={o} value={o} />)}
+                        </datalist>
+                        <input
+                          list="peso-jobfair-occupation-options"
+                          autoComplete="off"
+                          style={fieldInputStyle(hasIssue("Preferred occupation is required."))}
+                          value={form.preferredOccupation}
+                          onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })}
+                          placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER"
+                        />
                       </Field>
                       <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
                         <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />

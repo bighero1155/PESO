@@ -1664,6 +1664,40 @@ export default function JobFairSchedulesDesign({
         .map(p => (p.company ? `${p.position} — ${p.company}` : p.position))
     : [];
 
+  // When the fair lists positions, "Preferred Occupation" is no longer typed in:
+  // it is built from the positions the applicant ticked in the blue card
+  // (e.g. "CASHIER, DRIVER") and kept in form.preferredOccupation so the
+  // validation + submission code in Jobfairschedules.tsx keeps working unchanged.
+  const derivedOccupation: string | null = fairHasPositions && selectedFair
+    ? Array.from(new Set(
+        selectedFair.positions
+          .filter(p => form.selectedPositions.includes(positionKey(p)))
+          .map(p => p.position.trim().toUpperCase())
+      )).join(", ")
+    : null;
+
+  const autoFilledRef = useRef(false);
+  useEffect(() => {
+    if (derivedOccupation !== null) {
+      autoFilledRef.current = true;
+      if (form.preferredOccupation !== derivedOccupation) {
+        onUpdateForm({ preferredOccupation: derivedOccupation });
+      }
+    } else if (autoFilledRef.current) {
+      // Moved to a fair without positions: drop the auto-filled value so the
+      // manual field starts clean instead of showing stale positions.
+      autoFilledRef.current = false;
+      if (form.preferredOccupation) onUpdateForm({ preferredOccupation: "" });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [derivedOccupation, form.preferredOccupation]);
+
+  // The occupation field is hidden for fairs with positions, so don't list its
+  // "required" message in the summary (the position message already covers it).
+  const shownIssues = fairHasPositions
+    ? issues.filter(i => i !== "Preferred occupation is required.")
+    : issues;
+
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
 
@@ -1922,11 +1956,24 @@ export default function JobFairSchedulesDesign({
 
                   <SectionDivider title="Job Preferences" />
 
+                  {fairHasPositions && (
+                    <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, padding: "12px 16px" }}>
+                      <p style={{ margin: "0 0 4px", color: COLORS.navy, fontSize: "0.7rem", fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
+                        Preferred Occupation
+                      </p>
+                      <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: derivedOccupation ? 700 : 400, color: derivedOccupation ? COLORS.navy : COLORS.mutedText, wordBreak: "break-word", lineHeight: 1.5 }}>
+                        {derivedOccupation || "Filled in automatically from the positions you select in the Available Positions card."}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                    {!fairHasPositions && (
                     <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
+                    )}
                     <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
@@ -1964,11 +2011,11 @@ export default function JobFairSchedulesDesign({
                   />
 
                   {/* Validation summary */}
-                  {attempted && issues.length > 0 && (
+                  {attempted && shownIssues.length > 0 && (
                     <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
                       <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", marginBottom: 6 }}>Please fix the following before submitting:</p>
                       <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
-                        {issues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.83rem", lineHeight: 1.5 }}>{issue}</li>)}
+                        {shownIssues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.83rem", lineHeight: 1.5 }}>{issue}</li>)}
                       </ul>
                     </div>
                   )}

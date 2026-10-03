@@ -141,6 +141,51 @@ const microLabel: React.CSSProperties = {
   marginBottom: 10,
 };
 
+// ── Responsive CSS ─────────────────────────────────────────────────────────────
+// Inline styles can't use media queries, so the layout tweaks for small screens
+// live here and are attached through className hooks (peso-*).
+
+const RESPONSIVE_CSS = `
+  html, body { -webkit-text-size-adjust: 100%; }
+  .peso-root img { max-width: 100%; }
+  .peso-header-inner { flex-wrap: wrap; row-gap: 10px; }
+  .peso-steps { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .peso-deadline { max-width: 100%; white-space: normal !important; line-height: 1.4; }
+
+  /* Tablets / large phones */
+  @media (max-width: 900px) {
+    .peso-root input:not([type="checkbox"]),
+    .peso-root select,
+    .peso-root textarea {
+      font-size: 16px !important; /* stops iOS Safari zooming into fields */
+    }
+  }
+
+  /* Phones */
+  @media (max-width: 600px) {
+    body { overflow-x: hidden; }
+    .peso-header { padding: 12px 16px !important; }
+    .peso-steps { margin-left: 0; width: 100%; }
+    .peso-steps .peso-step-connector { flex: 1 1 auto !important; width: auto !important; }
+    .peso-deadline { font-size: 0.74rem !important; border-radius: 14px !important; padding: 6px 12px !important; }
+
+    .peso-card { padding: 20px 16px !important; }
+    .peso-field { flex: 1 1 100% !important; min-width: 0 !important; }
+
+    .peso-root input:not([type="checkbox"]),
+    .peso-root select { min-height: 44px; }
+    .peso-root input[type="date"] { min-width: 0; max-width: 100%; display: block; }
+
+    .peso-btn-row { flex-direction: column !important; align-items: stretch !important; }
+    .peso-btn-row > button { width: 100%; justify-content: center; align-self: stretch !important; min-height: 46px; }
+    .peso-primary-btn { width: 100%; justify-content: center; min-height: 46px; }
+
+    .peso-job-details { padding-left: 14px !important; }
+    .peso-banner { padding: 16px 14px !important; }
+    .peso-closed-card { padding: 32px 20px 28px !important; }
+  }
+`;
+
 // ── Custom scrollable dropdown: plain select (no typing) ──────────────────────
 
 interface ScrollSelectProps {
@@ -164,11 +209,11 @@ function ScrollSelect({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const selectedLabel = options.find(o => o.value === value)?.label ?? "";
-  const ROW_HEIGHT = 40;
+  const ROW_HEIGHT = 44;
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
+    const onDown = (e: MouseEvent | TouchEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
@@ -186,9 +231,11 @@ function ScrollSelect({
       if (e.key === "Enter") setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
       document.removeEventListener("keydown", onKey);
     };
   }, [open, options, value, onChange]);
@@ -203,6 +250,7 @@ function ScrollSelect({
     userSelect: "none",
     transition: "border-color 0.15s",
     boxSizing: "border-box",
+    minHeight: 44,
   };
 
   const panelStyle: React.CSSProperties = {
@@ -216,13 +264,15 @@ function ScrollSelect({
     boxShadow: "0 8px 24px rgba(26,29,94,0.13)",
     zIndex: 999,
     overflowY: "auto",
-    maxHeight: `${ROW_HEIGHT * visibleRows}px`,
+    WebkitOverflowScrolling: "touch",
+    overscrollBehavior: "contain",
+    maxHeight: `min(${ROW_HEIGHT * visibleRows}px, 50vh)`,
     animation: "expandDown 0.15s ease both",
   };
 
   const optionStyle = (isSelected: boolean, isHovered: boolean): React.CSSProperties => ({
     padding: "0 14px",
-    height: ROW_HEIGHT,
+    minHeight: ROW_HEIGHT,
     display: "flex",
     alignItems: "center",
     fontSize: "0.92rem",
@@ -287,7 +337,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
   const searchRef             = useRef<HTMLInputElement>(null);
   const ownInputRef           = useRef<HTMLInputElement>(null);
 
-  const ROW_HEIGHT = 40;
+  const ROW_HEIGHT = 44;
   const VISIBLE    = 6;
 
   useEffect(() => {
@@ -304,14 +354,18 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
 
   useEffect(() => {
     if (!open) return;
-    const handler = (e: MouseEvent) => {
+    const handler = (e: MouseEvent | TouchEvent) => {
       if (!containerRef.current?.contains(e.target as Node)) {
         if (ownMode && ownText.trim()) onChange(ownText.trim());
         setOpen(false);
       }
     };
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("touchstart", handler);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("touchstart", handler);
+    };
   }, [open, ownMode, ownText, onChange]);
 
   const openPanel = () => {
@@ -355,6 +409,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
     userSelect: "none",
     boxSizing: "border-box",
     transition: "border-color 0.15s",
+    minHeight: 44,
   };
 
   const panelStyle: React.CSSProperties = {
@@ -373,7 +428,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
 
   const optStyle = (sel: boolean, hov: boolean): React.CSSProperties => ({
     padding: "0 14px",
-    height: ROW_HEIGHT,
+    minHeight: ROW_HEIGHT,
     display: "flex",
     alignItems: "center",
     fontSize: "0.92rem",
@@ -416,7 +471,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             <span
               onClick={clearValue}
               title="Clear"
-              style={{ fontSize: "0.72rem", color: COLORS.mutedText, cursor: "pointer", lineHeight: 1, padding: "2px 4px" }}
+              style={{ fontSize: "0.82rem", color: COLORS.mutedText, cursor: "pointer", lineHeight: 1, padding: "8px 8px" }}
             >
               ✕
             </span>
@@ -442,6 +497,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
           display: "flex",
           alignItems: "center",
           gap: 5,
+          wordBreak: "break-word",
         }}>
           <span style={{
             width: 7,
@@ -473,7 +529,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             />
           </div>
 
-          <div style={{ maxHeight: `${ROW_HEIGHT * VISIBLE}px`, overflowY: "auto" }}>
+          <div style={{ maxHeight: `min(${ROW_HEIGHT * VISIBLE}px, 40vh)`, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
             {filtered.length > 0
               ? filtered.map(d => (
                   <HoverOption
@@ -486,7 +542,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                 ))
               : (
                 <p style={{ padding: "12px 14px", color: COLORS.mutedText, fontSize: "0.84rem", margin: 0 }}>
-                  No matches — use "Type my own" below.
+                  No matches — use "Others" below.
                 </p>
               )
             }
@@ -501,7 +557,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
               }}
               style={{
                 width: "100%",
-                padding: "10px 14px",
+                padding: "12px 14px",
                 display: "flex",
                 alignItems: "center",
                 gap: 9,
@@ -555,7 +611,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
                 <p style={{ fontSize: "0.74rem", color: COLORS.mutedText, marginTop: 4, marginBottom: 0 }}>
-                  Press Enter or click outside to confirm.
+                  Press Enter or tap outside to confirm.
                 </p>
               </div>
             )}
@@ -654,15 +710,16 @@ function InlineEmailVerification({
           border: "1.5px solid rgba(63,174,90,0.35)",
           background: "rgba(63,174,90,0.06)",
           boxSizing: "border-box",
+          minHeight: 44,
         }}
       >
-        <span style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
           ✓ {email.trim()}
         </span>
         <button
           type="button"
           onClick={onChangeEmail}
-          style={{ background: "transparent", border: "none", color: COLORS.red, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: 0 }}
+          style={{ background: "transparent", border: "none", color: COLORS.red, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
         >
           Change
         </button>
@@ -675,12 +732,15 @@ function InlineEmailVerification({
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input
           type="email"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
           value={email}
           onChange={e => setEmail(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
           placeholder="juandelacruz@gmail.com"
           disabled={!editingEmail}
-          style={{ ...inputStyle, flex: "1 1 180px", opacity: editingEmail ? 1 : 0.7, boxSizing: "border-box" }}
+          style={{ ...inputStyle, flex: "1 1 180px", minWidth: 0, opacity: editingEmail ? 1 : 0.7, boxSizing: "border-box" }}
         />
         {editingEmail && (
           <button
@@ -688,7 +748,8 @@ function InlineEmailVerification({
             onClick={handleSend}
             disabled={!canSend}
             style={{
-              flex: "0 0 auto",
+              flex: "1 1 auto",
+              minHeight: 44,
               background: !canSend ? "#ccc" : COLORS.red,
               color: "white",
               border: "none",
@@ -706,7 +767,7 @@ function InlineEmailVerification({
         )}
       </div>
 
-      <div style={{ marginTop: 10 }}>
+      <div style={{ marginTop: 10, maxWidth: "100%", overflow: "hidden" }}>
         {TURNSTILE_SITE_KEY ? (
           <Turnstile
             ref={tsRef}
@@ -730,24 +791,27 @@ function InlineEmailVerification({
 
       {showCodeEntry && (
         <div style={{ marginTop: 10, animation: "expandDown 0.15s ease both" }}>
-          <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", margin: "0 0 8px" }}>
+          <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", margin: "0 0 8px", wordBreak: "break-word" }}>
             Code sent to <strong style={{ color: COLORS.navy }}>{email.trim()}</strong>. Check your inbox (and spam folder).
           </p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input
               value={code}
+              inputMode="numeric"
+              autoComplete="one-time-code"
               onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
               onKeyDown={e => { if (e.key === "Enter") handleVerify(); }}
               placeholder="6-digit code"
               autoFocus
-              style={{ ...inputStyle, flex: "1 1 140px", letterSpacing: 4, fontWeight: 700, textAlign: "center", boxSizing: "border-box" }}
+              style={{ ...inputStyle, flex: "1 1 140px", minWidth: 0, letterSpacing: 4, fontWeight: 700, textAlign: "center", boxSizing: "border-box" }}
             />
             <button
               type="button"
               onClick={handleVerify}
               disabled={code.length !== 6 || status === "verifying"}
               style={{
-                flex: "0 0 auto",
+                flex: "1 1 auto",
+                minHeight: 44,
                 background: code.length !== 6 ? "#ccc" : COLORS.navy,
                 color: "white",
                 border: "none",
@@ -771,11 +835,11 @@ function InlineEmailVerification({
               background: "transparent",
               border: "none",
               color: cooldown > 0 || !cfToken ? COLORS.mutedText : COLORS.red,
-              fontSize: "0.78rem",
+              fontSize: "0.82rem",
               fontWeight: 700,
               cursor: cooldown > 0 || !cfToken ? "default" : "pointer",
               fontFamily: "'Source Sans 3', sans-serif",
-              padding: "6px 0 0",
+              padding: "10px 0 4px",
             }}
           >
             {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
@@ -808,20 +872,22 @@ function DeadlineBadge() {
 
   if (time.expired) {
     return (
-      <span style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-        background: "rgba(255,255,255,0.12)",
-        border: "1px solid rgba(255,255,255,0.25)",
-        borderRadius: 999,
-        padding: "5px 14px",
-        fontSize: "0.8rem",
-        fontWeight: 700,
-        color: COLORS.gold,
-        whiteSpace: "nowrap",
-        width: "fit-content",
-      }}>
+      <span
+        className="peso-deadline"
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 6,
+          background: "rgba(255,255,255,0.12)",
+          border: "1px solid rgba(255,255,255,0.25)",
+          borderRadius: 999,
+          padding: "5px 14px",
+          fontSize: "0.8rem",
+          fontWeight: 700,
+          color: COLORS.gold,
+          width: "fit-content",
+        }}
+      >
         ⏰ Applications closed
       </span>
     );
@@ -833,6 +899,7 @@ function DeadlineBadge() {
 
   return (
     <span
+      className="peso-deadline"
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -844,11 +911,10 @@ function DeadlineBadge() {
         fontSize: "0.8rem",
         fontWeight: 700,
         color: COLORS.gold,
-        whiteSpace: "nowrap",
         width: "fit-content",
       }}
     >
-      ⏰ Applications close in {formatDeadline()} — {countdownStr} remaining
+      ⏰ Applications close on {formatDeadline()} — {countdownStr} remaining
     </span>
   );
 }
@@ -881,11 +947,12 @@ function ApplicationsClosed({
         }
         * { box-sizing: border-box; }
         body { font-family: 'Source Sans 3', sans-serif; background: #fdf8f0; }
+        ${RESPONSIVE_CSS}
       `}</style>
 
-      <div style={{ minHeight: "100vh", background: "#fdf8f0", display: "flex", flexDirection: "column" }}>
-        <header style={{ background: COLORS.red, padding: "12px 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
+      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", display: "flex", flexDirection: "column" }}>
+        <header className="peso-header" style={{ background: COLORS.red, padding: "12px 24px" }}>
+          <div className="peso-header-inner" style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
             <button onClick={onNavigateHome} style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: 0 }}>
               <img src={pesoLogo} alt="PESO" style={{ width: 36, height: 36, objectFit: "contain" }} />
               <span style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1 }}>P.E.S.O. Capiz</span>
@@ -895,11 +962,11 @@ function ApplicationsClosed({
           </div>
         </header>
 
-        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? "40px 20px" : "60px 24px" }}>
-          <div style={{ background: "white", borderRadius: 16, boxShadow: "0 12px 48px rgba(26,29,94,0.10)", padding: isMobile ? "40px 28px 36px" : "56px 64px 52px", maxWidth: 560, width: "100%", textAlign: "center", position: "relative", animation: "fadeUp 0.4s ease both" }}>
+        <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? "28px 16px" : "60px 24px" }}>
+          <div className="peso-closed-card" style={{ background: "white", borderRadius: 16, boxShadow: "0 12px 48px rgba(26,29,94,0.10)", padding: isMobile ? "40px 28px 36px" : "56px 64px 52px", maxWidth: 560, width: "100%", textAlign: "center", position: "relative", animation: "fadeUp 0.4s ease both" }}>
             <img src={pesoLogo} alt="PESO Capiz" style={{ width: 64, height: 64, objectFit: "contain", marginBottom: 20, opacity: 0.85 }} />
-            <div style={{ display: "inline-block", border: `4px solid ${COLORS.red}`, borderRadius: 10, padding: isMobile ? "8px 20px" : "10px 28px", marginBottom: 28, animation: "stampIn 0.45s cubic-bezier(0.34,1.56,0.64,1) both", animationDelay: "0.15s", opacity: 0, animationFillMode: "forwards" }}>
-              <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 900, fontSize: isMobile ? "1.5rem" : "2rem", color: COLORS.red, letterSpacing: 3, textTransform: "uppercase", display: "block", transform: "rotate(-8deg)" }}>
+            <div style={{ display: "inline-block", maxWidth: "100%", border: `4px solid ${COLORS.red}`, borderRadius: 10, padding: isMobile ? "8px 16px" : "10px 28px", marginBottom: 28, animation: "stampIn 0.45s cubic-bezier(0.34,1.56,0.64,1) both", animationDelay: "0.15s", opacity: 0, animationFillMode: "forwards" }}>
+              <span style={{ fontFamily: "'Playfair Display', serif", fontWeight: 900, fontSize: isMobile ? "1.3rem" : "2rem", color: COLORS.red, letterSpacing: isMobile ? 2 : 3, textTransform: "uppercase", display: "block", transform: "rotate(-8deg)" }}>
                 Applications Closed
               </span>
             </div>
@@ -922,7 +989,7 @@ function ApplicationsClosed({
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   {jobs.map(job => (
                     <div key={job.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                      <div>
+                      <div style={{ minWidth: 0 }}>
                         <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
                         <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>{job.company}&nbsp;•&nbsp;{job.location}</span>
                       </div>
@@ -936,7 +1003,7 @@ function ApplicationsClosed({
                 </div>
               </div>
             )}
-            <button onClick={onNavigateHome} style={{ background: COLORS.red, color: "white", border: "none", padding: "13px 32px", borderRadius: 8, fontWeight: 700, fontSize: "0.95rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.28)", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
+            <button onClick={onNavigateHome} style={{ background: COLORS.red, color: "white", border: "none", padding: "13px 32px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.95rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.28)", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
               onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
               onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}>
               ← Back to Home
@@ -1017,21 +1084,22 @@ export default function JobsDesign({
         }
         * { box-sizing: border-box; }
         body { font-family: 'Source Sans 3', sans-serif; background: #fdf8f0; }
+        ${RESPONSIVE_CSS}
       `}</style>
 
-      <div style={{ minHeight: "100vh", background: "#fdf8f0", padding: "0 0 80px" }}>
+      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "0 0 80px" }}>
 
-        <header style={{ background: COLORS.red, padding: "12px 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
+        <header className="peso-header" style={{ background: COLORS.red, padding: "12px 24px" }}>
+          <div className="peso-header-inner" style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
             <button onClick={onNavigateHome} style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: 0 }}>
               <img src={pesoLogo} alt="PESO" style={{ width: 36, height: 36, objectFit: "contain" }} />
               <span style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1 }}>P.E.S.O. Capiz</span>
             </button>
             <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
             <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600 }}>Pre-Application</span>
-            <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+            <div className="peso-steps">
               <StepPill number={1} label="Your Info" active={step === 1} done={step === 2} />
-              <div style={{ width: 24, height: 1, background: "rgba(255,255,255,0.3)" }} />
+              <div className="peso-step-connector" style={{ width: 24, height: 1, background: "rgba(255,255,255,0.3)" }} />
               <StepPill number={2} label="Job Match" active={step === 2} done={false} />
             </div>
           </div>
@@ -1040,11 +1108,11 @@ export default function JobsDesign({
           </div>
         </header>
 
-        <div style={{ maxWidth: 1180, margin: "0 auto", padding: isMobile ? "24px 18px 0" : "40px 24px 0" }}>
+        <div style={{ maxWidth: 1180, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
           {step === 1 ? (
-            <div style={{ display: "flex", gap: 28, flexWrap: "wrap", flexDirection: isMobile ? "column" : "row" }}>
-              <div ref={formTopRef} style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1 }}>
-                <div key="step1" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
+            <div style={{ display: "flex", gap: isMobile ? 18 : 28, flexWrap: "wrap", flexDirection: isMobile ? "column" : "row" }}>
+              <div ref={formTopRef} style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
+                <div key="step1" className="peso-card" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                   <Step1Card
                     form={form}
                     jobs={jobs}
@@ -1069,7 +1137,7 @@ export default function JobsDesign({
             </div>
           ) : (
             <div ref={formTopRef}>
-              <div key="step2" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
+              <div key="step2" className="peso-card" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                 <Step2Card
                   form={form}
                   jobs={jobs}
@@ -1111,7 +1179,7 @@ function StepPill({ number, label, active, done }: { number: number; label: stri
       <div style={{ width: 22, height: 22, borderRadius: "50%", background: done ? COLORS.green : active ? "white" : "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.7rem", fontWeight: 800, color: done ? "white" : active ? COLORS.red : "rgba(255,255,255,0.5)", flexShrink: 0, transition: "all 0.25s" }}>
         {done ? "✓" : number}
       </div>
-      <span style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: 0.5, color: active ? "white" : done ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.4)", transition: "color 0.25s" }}>
+      <span style={{ fontSize: "0.75rem", fontWeight: 700, letterSpacing: 0.5, whiteSpace: "nowrap", color: active ? "white" : done ? "rgba(255,255,255,0.8)" : "rgba(255,255,255,0.4)", transition: "color 0.25s" }}>
         {label}
       </span>
     </div>
@@ -1119,6 +1187,8 @@ function StepPill({ number, label, active, done }: { number: number; label: stri
 }
 
 // ── Step 1 right panel (blue "Available Positions" card) ──────────────────────
+// On mobile this card is collapsed by default so it doesn't push the form
+// far down the page; tap the header to expand it.
 
 function AvailableJobsReference({
   jobs,
@@ -1133,7 +1203,10 @@ function AvailableJobsReference({
   onRetry: () => void;
   isMobile: boolean;
 }) {
-  const [search, setSearch] = useState("");
+  const [search, setSearch]         = useState("");
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const showBody = !isMobile || mobileOpen;
 
   const filteredJobs = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1180,59 +1253,111 @@ function AvailableJobsReference({
     margin: 0,
   };
 
+  const countLabel = !loading && !error
+    ? `${jobs.length} open position${jobs.length === 1 ? "" : "s"}`
+    : "";
+
+  const toggle = () => { if (isMobile) setMobileOpen(v => !v); };
+
   return (
-    <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2 }}>
-      <div style={{ position: "sticky", top: 24 }}>
+    <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
+      <div style={{ position: isMobile ? "static" : "sticky", top: 24 }}>
         <div style={{ background: COLORS.navy, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 32px rgba(26,29,94,0.18)" }}>
-          <div style={{ padding: "22px 24px 18px" }}>
-            <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
-              For Reference
-            </span>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.4rem", color: "white", lineHeight: 1.2, margin: "0 0 16px" }}>
-              Available Positions
-            </h2>
-
-            <input
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search position, company, skill…"
-              style={filterInputStyle}
-              disabled={loading || !!error}
-            />
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            {loading ? (
-              <p style={messageStyle}>Loading available positions…</p>
-            ) : error ? (
-              <div style={{ padding: "16px 24px" }}>
-                <p style={{ ...messageStyle, padding: 0, marginBottom: 10 }}>
-                  We couldn't load the available positions. {error}
-                </p>
-                <button
-                  type="button"
-                  onClick={onRetry}
-                  style={{ background: COLORS.gold, color: COLORS.navy, border: "none", padding: "8px 16px", borderRadius: 7, fontWeight: 800, fontSize: "0.8rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
-                >
-                  Try again
-                </button>
+          <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 14px" : "22px 24px 18px" }}>
+            <div
+              onClick={toggle}
+              onKeyDown={e => { if (isMobile && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } }}
+              role={isMobile ? "button" : undefined}
+              tabIndex={isMobile ? 0 : undefined}
+              aria-expanded={isMobile ? mobileOpen : undefined}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                cursor: isMobile ? "pointer" : "default",
+                marginBottom: showBody ? 16 : 0,
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
+                  For Reference
+                </span>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.4rem", color: "white", lineHeight: 1.2, margin: 0 }}>
+                  Available Positions
+                </h2>
+                {isMobile && !showBody && countLabel && (
+                  <p style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", margin: "6px 0 0" }}>
+                    {countLabel} — tap to view
+                  </p>
+                )}
               </div>
-            ) : jobs.length === 0 ? (
-              <p style={messageStyle}>There are no open positions right now. Please check back soon.</p>
-            ) : filteredJobs.length === 0 ? (
-              <p style={messageStyle}>No positions match your search.</p>
-            ) : (
-              filteredJobs.map((j, i) => (
-                <ReferenceJobRow
-                  key={j.id}
-                  job={j}
-                  isFirst={i === 0}
-                  highlightCompany={highlightCompany}
-                />
-              ))
+              {isMobile && (
+                <span style={{
+                  color: COLORS.gold,
+                  fontSize: "0.8rem",
+                  flexShrink: 0,
+                  transition: "transform 0.15s",
+                  transform: mobileOpen ? "rotate(180deg)" : "none",
+                  display: "inline-block",
+                }}>
+                  ▼
+                </span>
+              )}
+            </div>
+
+            {showBody && (
+              <input
+                type="text"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search position, company, skill…"
+                style={filterInputStyle}
+                disabled={loading || !!error}
+              />
             )}
           </div>
+
+          {showBody && (
+            <div style={{
+              display: "flex",
+              flexDirection: "column",
+              maxHeight: isMobile ? "55vh" : undefined,
+              overflowY: isMobile ? "auto" : undefined,
+              overscrollBehavior: "contain",
+              WebkitOverflowScrolling: "touch",
+            }}>
+              {loading ? (
+                <p style={messageStyle}>Loading available positions…</p>
+              ) : error ? (
+                <div style={{ padding: "16px 24px" }}>
+                  <p style={{ ...messageStyle, padding: 0, marginBottom: 10 }}>
+                    We couldn't load the available positions. {error}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    style={{ background: COLORS.gold, color: COLORS.navy, border: "none", padding: "10px 18px", borderRadius: 7, fontWeight: 800, fontSize: "0.8rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : jobs.length === 0 ? (
+                <p style={messageStyle}>There are no open positions right now. Please check back soon.</p>
+              ) : filteredJobs.length === 0 ? (
+                <p style={messageStyle}>No positions match your search.</p>
+              ) : (
+                filteredJobs.map((j, i) => (
+                  <ReferenceJobRow
+                    key={j.id}
+                    job={j}
+                    isFirst={i === 0}
+                    highlightCompany={highlightCompany}
+                  />
+                ))
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1261,7 +1386,8 @@ function ReferenceJobRow({
           alignItems: "center",
           justifyContent: "space-between",
           gap: 10,
-          padding: "14px 24px",
+          padding: "14px 20px",
+          minHeight: 52,
           background: "transparent",
           border: "none",
           cursor: "pointer",
@@ -1288,7 +1414,7 @@ function ReferenceJobRow({
       </button>
 
       {expanded && (
-        <div style={{ padding: "0 24px 16px", animation: "expandDown 0.18s ease both" }}>
+        <div style={{ padding: "0 20px 16px", animation: "expandDown 0.18s ease both" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <RefRequirementRow label="Education" value={EDUCATION_LEVELS.find(e => e.rank === job.minEducationRank)?.label || "—"} />
             <RefRequirementRow label="Education Background" value="School & Degree/Course required" />
@@ -1304,9 +1430,9 @@ function ReferenceJobRow({
 
 function RefRequirementRow({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: "0.8rem" }}>
+    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 12px", fontSize: "0.8rem" }}>
       <span style={{ color: "rgba(255,255,255,0.45)", flexShrink: 0 }}>{label}</span>
-      <span style={{ color: "rgba(255,255,255,0.85)", fontWeight: 600, textAlign: "right" }}>{value}</span>
+      <span style={{ color: "rgba(255,255,255,0.85)", fontWeight: 600, textAlign: "right", minWidth: 0, wordBreak: "break-word" }}>{value}</span>
     </div>
   );
 }
@@ -1366,13 +1492,13 @@ function Step1Card({
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
           <Field label="First Name" required style={{ flex: "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+            <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
           </Field>
           <Field label="Middle Name" required style={{ flex: "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+            <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
           </Field>
           <Field label="Last Name" required style={{ flex: "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+            <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
           </Field>
         </div>
 
@@ -1392,7 +1518,7 @@ function Step1Card({
             />
           </Field>
           <Field label="Contact Number" required style={{ flex: "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+            <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
           </Field>
         </div>
 
@@ -1400,6 +1526,7 @@ function Step1Card({
           <input
             style={fieldInputStyle(hasIssue("Address is required."))}
             value={form.address}
+            autoComplete="street-address"
             onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
             placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
           />
@@ -1502,8 +1629,8 @@ function Step1Card({
               const checked = form.languages.includes(lang);
               const errorBorder = hasIssue("Please select at least one language you're proficient in.") && !checked;
               return (
-                <label key={lang} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: "0.88rem", color: COLORS.navy, fontWeight: 600, border: `1.5px solid ${checked ? "rgba(26,29,94,0.3)" : errorBorder ? "rgba(192,21,26,0.3)" : "rgba(26,29,94,0.12)"}`, background: checked ? "rgba(26,29,94,0.05)" : "transparent", borderRadius: 999, padding: "6px 14px", transition: "all 0.15s" }}>
-                  <input type="checkbox" checked={checked} onChange={() => onToggleLanguage(lang)} style={{ width: 16, height: 16, accentColor: COLORS.navy, cursor: "pointer" }} />
+                <label key={lang} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", fontSize: "0.88rem", color: COLORS.navy, fontWeight: 600, border: `1.5px solid ${checked ? "rgba(26,29,94,0.3)" : errorBorder ? "rgba(192,21,26,0.3)" : "rgba(26,29,94,0.12)"}`, background: checked ? "rgba(26,29,94,0.05)" : "transparent", borderRadius: 999, padding: "9px 16px", minHeight: 42, transition: "all 0.15s" }}>
+                  <input type="checkbox" checked={checked} onChange={() => onToggleLanguage(lang)} style={{ width: 18, height: 18, accentColor: COLORS.navy, cursor: "pointer" }} />
                   {lang}
                 </label>
               );
@@ -1525,7 +1652,7 @@ function Step1Card({
           </div>
         )}
 
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
           <button type="button" onClick={onNext} style={primaryButtonStyle(false)}
             onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
             onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}>
@@ -1599,7 +1726,7 @@ function Step2Card({
   const navBtnBase: React.CSSProperties = {
     background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)",
     color: COLORS.navy, cursor: "pointer", display: "flex", alignItems: "center", gap: 6,
-    padding: "7px 14px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem",
+    padding: "10px 14px", minHeight: 40, borderRadius: 7, fontWeight: 700, fontSize: "0.82rem",
     fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s",
   };
 
@@ -1670,6 +1797,10 @@ function Step2Card({
         >
           <div style={{ position: "relative" }}>
             <input
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
               style={{ ...inputStyle, paddingRight: resumeTrimmed ? "40px" : "14px", border: resumeError ? "1.5px solid #c0151a" : resumeTrimmed ? resumeValid ? "1.5px solid #3fae5a" : "1.5px solid #c0151a" : inputBorder, transition: "border-color 0.2s" }}
               value={form.resumeLink}
               onChange={e => onUpdateForm({ resumeLink: e.target.value })}
@@ -1700,7 +1831,7 @@ function Step2Card({
                 We couldn't load the available positions. {jobsError}
               </p>
               <button type="button" onClick={onRetryJobs}
-                style={{ background: COLORS.navy, color: "white", border: "none", padding: "8px 16px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}>
+                style={{ background: COLORS.navy, color: "white", border: "none", padding: "10px 18px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}>
                 Try again
               </button>
             </div>
@@ -1743,6 +1874,7 @@ function Step2Card({
 
         <button
           type="button"
+          className="peso-primary-btn"
           onClick={onSubmit}
           disabled={submitDisabled}
           style={primaryButtonStyle(submitDisabled)}
@@ -1780,7 +1912,7 @@ function Step2Card({
                     ✅ Your application has been submitted! Please check your email for confirmation.
                   </p>
                   <button type="button" onClick={onNavigateHome}
-                    style={{ background: COLORS.navy, color: "white", border: "none", padding: "10px 22px", borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
+                    style={{ background: COLORS.navy, color: "white", border: "none", padding: "12px 22px", minHeight: 44, borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
                     onMouseEnter={e => { e.currentTarget.style.background = "#12154a"; }}
                     onMouseLeave={e => { e.currentTarget.style.background = COLORS.navy; }}>
                     🏠 Back to Home
@@ -1850,14 +1982,14 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
 
   return (
     <div style={{ border: `1.5px solid ${borderColor}`, borderRadius: 8, background: bgColor, transition: "all 0.18s", overflow: "hidden", opacity: isApplied ? 0.85 : 1 }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "12px 14px", cursor: isApplied ? "default" : "pointer" }}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "12px 14px", cursor: isApplied ? "default" : "pointer", flexWrap: "wrap" }}
         onClick={() => { if (isApplied) setAppliedExpanded(v => !v); }}>
         {isApplied ? (
           <span style={{ width: 18, height: 18, borderRadius: 4, flexShrink: 0, marginTop: 2, background: COLORS.green, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.7rem", color: "white", fontWeight: 900 }}>✓</span>
         ) : (
-          <input type="checkbox" checked={isChosen} onChange={() => onToggleChosenJob(job.id)} onClick={e => e.stopPropagation()} style={{ width: 18, height: 18, accentColor: COLORS.navy, cursor: "pointer", marginTop: 2, flexShrink: 0 }} />
+          <input type="checkbox" checked={isChosen} onChange={() => onToggleChosenJob(job.id)} onClick={e => e.stopPropagation()} style={{ width: 20, height: 20, accentColor: COLORS.navy, cursor: "pointer", marginTop: 1, flexShrink: 0 }} />
         )}
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: "1 1 140px", minWidth: 0 }}>
           <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
           <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>
             {job.company}{job.salaryRange ? <>&nbsp;•&nbsp;{job.salaryRange}</> : null}
@@ -1874,7 +2006,7 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
       </div>
 
       {showExpanded && (
-        <div style={{ padding: "4px 14px 16px 44px", animation: "expandDown 0.2s ease both" }}>
+        <div className="peso-job-details" style={{ padding: "4px 14px 16px 44px", animation: "expandDown 0.2s ease both" }}>
           {job.description && (
             <p style={{ color: COLORS.bodyText, fontSize: "0.86rem", lineHeight: 1.6, margin: "0 0 14px" }}>{job.description}</p>
           )}
@@ -1907,11 +2039,11 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
             <div>
               <p style={microLabel}>(please check if you possess the skills required for the position)</p>
               {isApplied && <p style={{ color: COLORS.greenText, fontSize: "0.8rem", fontWeight: 600, marginBottom: 8 }}>✓ You have already submitted an application for this position.</p>}
-              <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
                 {job.requiredSkills.map(skill => (
-                  <label key={skill} style={{ display: "flex", alignItems: "center", gap: 10, cursor: isApplied ? "default" : "pointer", fontSize: "0.9rem", color: isApplied ? COLORS.mutedText : COLORS.navy, fontWeight: 600 }}>
-                    <input type="checkbox" checked={isApplied ? true : form.skills.includes(skill)} disabled={isApplied} onChange={() => { if (!isApplied) onToggleSkill(skill); }} style={{ width: 17, height: 17, accentColor: isApplied ? COLORS.green : COLORS.red, cursor: isApplied ? "default" : "pointer" }} />
-                    {skill}
+                  <label key={skill} style={{ display: "flex", alignItems: "center", gap: 10, cursor: isApplied ? "default" : "pointer", fontSize: "0.9rem", color: isApplied ? COLORS.mutedText : COLORS.navy, fontWeight: 600, minHeight: 28 }}>
+                    <input type="checkbox" checked={isApplied ? true : form.skills.includes(skill)} disabled={isApplied} onChange={() => { if (!isApplied) onToggleSkill(skill); }} style={{ width: 19, height: 19, flexShrink: 0, accentColor: isApplied ? COLORS.green : COLORS.red, cursor: isApplied ? "default" : "pointer" }} />
+                    <span style={{ minWidth: 0, wordBreak: "break-word" }}>{skill}</span>
                   </label>
                 ))}
               </div>
@@ -1936,7 +2068,7 @@ const RESULT_TONES = {
 
 function ResultsBanner({ tone, children }: { tone: keyof typeof RESULT_TONES; children: React.ReactNode }) {
   const { bg, border } = RESULT_TONES[tone];
-  return <div style={{ background: bg, border: `1.5px solid ${border}`, borderRadius: 10, padding: "18px 22px", animation: "fadeUp 0.3s ease both" }}>{children}</div>;
+  return <div className="peso-banner" style={{ background: bg, border: `1.5px solid ${border}`, borderRadius: 10, padding: "18px 22px", animation: "fadeUp 0.3s ease both" }}>{children}</div>;
 }
 
 function resultsHeading(color: string, marginBottom = 6): React.CSSProperties {
@@ -1959,8 +2091,10 @@ function JobResultList({ jobs, results, color, prefix }: { jobs: JobListing[]; r
 
 function Field({ label, required, hint, style, error, children }: { label: string; required?: boolean; hint?: string; style?: React.CSSProperties; error?: string; children: React.ReactNode }) {
   return (
-    <div style={style}>
-      <label style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 6 }}>
+    // "peso-field" is only attached when the Field sits in a flex row (i.e. has
+    // its own flex style), so on phones those rows collapse to one column.
+    <div className={style ? "peso-field" : undefined} style={{ minWidth: 0, ...style }}>
+      <label style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", columnGap: 10, marginBottom: 6 }}>
         <span style={{ color: COLORS.navy, fontSize: "0.85rem", fontWeight: 700 }}>
           {label}{required && <span style={{ color: COLORS.red }}> *</span>}
         </span>
@@ -1989,13 +2123,13 @@ function ConsentBox({ checked, onChange, highlightError }: { checked: boolean; o
   return (
     <div style={{ background: "rgba(26,29,94,0.03)", border: `1.5px solid ${highlightError ? COLORS.red : "rgba(26,29,94,0.12)"}`, borderRadius: 10, padding: "16px 18px", transition: "border-color 0.2s" }}>
       <label style={{ display: "flex", alignItems: "flex-start", gap: 12, cursor: "pointer" }}>
-        <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ width: 18, height: 18, accentColor: COLORS.red, cursor: "pointer", marginTop: 2, flexShrink: 0 }} />
+        <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ width: 20, height: 20, accentColor: COLORS.red, cursor: "pointer", marginTop: 2, flexShrink: 0 }} />
         <span style={{ color: COLORS.navy, fontSize: "0.85rem", lineHeight: 1.65 }}>
           This is to certify that all data/information that I have provided in this form are true to the best of my knowledge. This is also to authorize PESO to include my profile in the PESO Employment Information System and use my personal information for employment facilitation in accordance with R.A. No. 10173 of 2012. I further authorize PESO to share my name, contact details, address, educational attainment, and resume link with the employer(s) of the position(s) I am applying for. I am also aware that PESO is not obliged to seek employment on my behalf.
           <span style={{ color: COLORS.red }}> *</span>
         </span>
       </label>
-      {highlightError && <p style={{ color: COLORS.red, fontSize: "0.8rem", marginTop: 8, marginBottom: 0, marginLeft: 30 }}>Please check this box to continue.</p>}
+      {highlightError && <p style={{ color: COLORS.red, fontSize: "0.8rem", marginTop: 8, marginBottom: 0, marginLeft: 32 }}>Please check this box to continue.</p>}
     </div>
   );
 }
@@ -2004,7 +2138,7 @@ function ResumeStatusRow({ resumeLink }: { resumeLink: string }) {
   const empty = !resumeLink.trim();
   const valid = !empty && isValidGDriveLink(resumeLink.trim());
   return (
-    <li style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: "0.84rem" }}>
+    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem" }}>
       <span style={{ color: COLORS.bodyText }}>Resume</span>
       <span style={{ color: empty ? COLORS.mutedText : valid ? COLORS.greenText : COLORS.red, fontWeight: 600, textAlign: "right", transition: "color 0.2s" }}>
         {empty ? "Not provided" : valid ? "✅ Valid Google Drive link" : "❌ Not a valid Drive link"}
@@ -2016,7 +2150,7 @@ function ResumeStatusRow({ resumeLink }: { resumeLink: string }) {
 function EducationBackgroundStatusRow({ school, degree }: { school: string; degree: string }) {
   const complete = !!school.trim() && !!degree.trim();
   return (
-    <li style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: "0.84rem" }}>
+    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem" }}>
       <span style={{ color: COLORS.bodyText }}>Education Background</span>
       <span style={{ color: complete ? COLORS.greenText : COLORS.mutedText, fontWeight: 600, textAlign: "right", transition: "color 0.2s" }}>
         {complete ? "✅ School & Degree provided" : "School & Degree required below"}
@@ -2027,9 +2161,9 @@ function EducationBackgroundStatusRow({ school, degree }: { school: string; degr
 
 function RequirementRow({ label, value }: { label: string; value: string }) {
   return (
-    <li style={{ display: "flex", justifyContent: "space-between", gap: 16, fontSize: "0.84rem" }}>
+    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem" }}>
       <span style={{ color: COLORS.bodyText }}>{label}</span>
-      <span style={{ color: COLORS.navy, fontWeight: 600, textAlign: "right" }}>{value}</span>
+      <span style={{ color: COLORS.navy, fontWeight: 600, textAlign: "right", minWidth: 0, wordBreak: "break-word" }}>{value}</span>
     </li>
   );
 }

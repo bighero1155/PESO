@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
@@ -225,7 +225,7 @@ function ConsentBox({ checked, onChange, highlightError, shareWithEmployers }: {
           {shareWithEmployers && (
             <>
               {" "}I further authorize PESO to share my name, contact details, address, educational
-              attainment, school, and course/degree with the employer(s) of the position(s) I selected above.
+              attainment, school, and course/degree with the employer(s) of the position(s) I selected.
             </>
           )}
           {" "}I am also aware that PESO is not obliged to seek employment on my behalf.
@@ -1006,12 +1006,16 @@ function FairPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   );
 }
 
-// ── Position picker (selectable, used inside the registration form) ───────────
-// The applicant ticks the positions they're interested in. Only the employers
-// of the ticked positions receive their details, so this is also what the data
-// privacy consent refers to.
+// ── Available Positions card (blue, selectable) ───────────────────────────────
+// Replaces the old tick-list inside the form. Same look as the blue card on the
+// Jobs page, but each position has a checkbox: the applicant picks positions
+// right here, and only the employers of the ticked positions receive their
+// details (that's also what the data privacy consent refers to).
+// On desktop it sits beside the form (sticky). On phones it sits above the form
+// and can be collapsed; it opens by default because it's required input, and
+// re-opens by itself if the form is submitted with nothing selected.
 
-function SelectablePositionRow({ position, checked, onToggle, isMobile }: {
+function SelectableRow({ position, checked, onToggle, isMobile }: {
   position: JobFairPosition;
   checked: boolean;
   onToggle: () => void;
@@ -1021,30 +1025,16 @@ function SelectablePositionRow({ position, checked, onToggle, isMobile }: {
   const hasDetails = position.requiredSkills.length > 0 || !!position.description;
 
   return (
-    <div style={{ borderTop: "1px solid rgba(26,29,94,0.07)" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
-        <label
-          style={{
-            flex:       1,
-            minWidth:   0,
-            display:    "flex",
-            alignItems: "center",
-            gap:        10,
-            cursor:     "pointer",
-            padding:    isMobile ? "10px 8px" : "7px 8px",
-            minHeight:  44,
-            borderRadius: 8,
-            background: checked ? "rgba(63,174,90,0.08)" : "transparent",
-            transition: "background 0.15s",
-          }}
-        >
+    <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", background: checked ? "rgba(63,174,90,0.16)" : "transparent", transition: "background 0.15s" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px 0 16px" }}>
+        <label style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 12, cursor: "pointer", padding: "11px 0", minHeight: 48 }}>
           <input
             type="checkbox"
             checked={checked}
             onChange={onToggle}
-            style={{ width: 20, height: 20, accentColor: COLORS.red, cursor: "pointer", flexShrink: 0 }}
+            style={{ width: 20, height: 20, accentColor: COLORS.gold, cursor: "pointer", flexShrink: 0 }}
           />
-          <span style={{ color: COLORS.navy, fontWeight: checked ? 700 : 600, fontSize: "0.9rem", wordBreak: "break-word", minWidth: 0 }}>
+          <span style={{ color: "white", fontWeight: checked ? 800 : 600, fontSize: "0.92rem", wordBreak: "break-word", minWidth: 0 }}>
             {position.position}
           </span>
         </label>
@@ -1056,7 +1046,7 @@ function SelectablePositionRow({ position, checked, onToggle, isMobile }: {
             style={{
               background:  "transparent",
               border:      "none",
-              color:       COLORS.mutedText,
+              color:       "rgba(255,255,255,0.6)",
               fontSize:    "0.78rem",
               fontWeight:  700,
               cursor:      "pointer",
@@ -1076,16 +1066,16 @@ function SelectablePositionRow({ position, checked, onToggle, isMobile }: {
       </div>
 
       {expanded && hasDetails && (
-        <div style={{ padding: isMobile ? "0 8px 12px 14px" : "0 8px 12px 36px", animation: "expandDown 0.18s ease both" }}>
+        <div style={{ padding: isMobile ? "0 16px 14px 16px" : "0 16px 14px 48px", animation: "expandDown 0.18s ease both" }}>
           {position.description && (
-            <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 8px" }}>{position.description}</p>
+            <p style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 8px" }}>{position.description}</p>
           )}
           {position.requiredSkills.length > 0 && (
             <>
-              <p style={{ color: COLORS.navy, fontSize: "0.66rem", fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 6px" }}>Requirements</p>
+              <p style={{ color: COLORS.gold, fontSize: "0.66rem", fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 6px" }}>Requirements</p>
               <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>
                 {position.requiredSkills.map((s, i) => (
-                  <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.5 }}>{s}</li>
+                  <li key={i} style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.82rem", lineHeight: 1.5 }}>{s}</li>
                 ))}
               </ul>
             </>
@@ -1096,64 +1086,145 @@ function SelectablePositionRow({ position, checked, onToggle, isMobile }: {
   );
 }
 
-function PositionPicker({ positions, selected, onToggle, isMobile, hasError }: {
+function PositionSelectCard({ positions, selected, onToggle, isMobile, hasError }: {
   positions: JobFairPosition[];
   selected: string[];
   onToggle: (key: string) => void;
   isMobile: boolean;
   hasError: boolean;
 }) {
-  if (positions.length === 0) return null;
+  const [search, setSearch] = useState("");
+  const [open, setOpen]     = useState(true);
 
-  const groups = groupPositionsByCompany(positions);
-  const count  = selected.length;
+  // If the form is submitted with nothing selected, make sure the card is visible.
+  useEffect(() => {
+    if (hasError) setOpen(true);
+  }, [hasError]);
+
+  const showBody = !isMobile || open;
+  const count    = selected.length;
+
+  const groups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = q
+      ? positions.filter(p =>
+          p.position.toLowerCase().includes(q) ||
+          p.company.toLowerCase().includes(q) ||
+          p.requiredSkills.some(s => s.toLowerCase().includes(q))
+        )
+      : positions;
+    return groupPositionsByCompany(list);
+  }, [positions, search]);
+
+  const toggleOpen = () => { if (isMobile) setOpen(v => !v); };
+
+  const filterInputStyle: React.CSSProperties = {
+    width:        "100%",
+    padding:      "9px 12px",
+    borderRadius: 8,
+    border:       "1.5px solid rgba(255,255,255,0.18)",
+    background:   "rgba(255,255,255,0.08)",
+    color:        "white",
+    fontSize:     "0.85rem",
+    fontFamily:   "'Source Sans 3', sans-serif",
+    outline:      "none",
+    boxSizing:    "border-box",
+  };
 
   return (
-    <div
-      style={{
-        border:       `1.5px solid ${hasError ? COLORS.red : "rgba(26,29,94,0.12)"}`,
-        borderRadius: 10,
-        background:   "rgba(26,29,94,0.02)",
-        padding:      isMobile ? "14px 12px 8px" : "16px 18px 10px",
-        marginBottom: 24,
-        transition:   "border-color 0.2s",
-      }}
-    >
-      <p style={{ margin: "0 0 4px", color: COLORS.navy, fontWeight: 800, fontSize: isMobile ? "0.9rem" : "0.96rem" }}>
-        💼 Positions you're interested in <span style={{ color: COLORS.red }}>*</span>
-      </p>
-      <p style={{ margin: "0 0 12px", color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.6 }}>
-        Tick every position you'd like to apply for. Only the employers of the positions you tick will receive your details.
-      </p>
+    <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
+      <div style={{ position: isMobile ? "static" : "sticky", top: 24 }}>
+        <div style={{
+          background:   COLORS.navy,
+          borderRadius: 14,
+          overflow:     "hidden",
+          boxShadow:    "0 8px 32px rgba(26,29,94,0.18)",
+          border:       `2px solid ${hasError ? "#ff6b6b" : "transparent"}`,
+          transition:   "border-color 0.2s",
+        }}>
+          <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 14px" : "22px 24px 18px" }}>
+            <div
+              onClick={toggleOpen}
+              onKeyDown={e => { if (isMobile && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleOpen(); } }}
+              role={isMobile ? "button" : undefined}
+              tabIndex={isMobile ? 0 : undefined}
+              aria-expanded={isMobile ? open : undefined}
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: isMobile ? "pointer" : "default", marginBottom: showBody ? 10 : 0 }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
+                  Select Positions *
+                </span>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.4rem", color: "white", lineHeight: 1.2, margin: 0 }}>
+                  Available Positions
+                </h2>
+                {isMobile && !showBody && (
+                  <p style={{ color: count > 0 ? COLORS.gold : "rgba(255,255,255,0.6)", fontSize: "0.8rem", fontWeight: 700, margin: "6px 0 0" }}>
+                    {count > 0 ? `${count} selected` : "None selected"} — tap to {count > 0 ? "edit" : "choose"}
+                  </p>
+                )}
+              </div>
+              {isMobile && (
+                <span style={{ color: COLORS.gold, fontSize: "0.8rem", flexShrink: 0, transition: "transform 0.15s", transform: open ? "rotate(180deg)" : "none", display: "inline-block" }}>▼</span>
+              )}
+            </div>
 
-      <div style={{ maxHeight: isMobile ? "55vh" : 420, overflowY: "auto", paddingRight: 2, overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
-        {groups.map((g, gi) => (
-          <div key={`${g.company}-${gi}`} style={{ marginTop: gi === 0 ? 0 : 14 }}>
-            <p style={{ color: COLORS.red, fontWeight: 800, fontSize: "0.72rem", letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 2px" }}>
-              {g.company || "Employer"}
-            </p>
-            {g.positions.map((p, pi) => {
-              const key = positionKey(p);
-              return (
-                <SelectablePositionRow
-                  key={`${key}-${pi}`}
-                  position={p}
-                  checked={selected.includes(key)}
-                  onToggle={() => onToggle(key)}
-                  isMobile={isMobile}
+            {showBody && (
+              <>
+                <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 14px" }}>
+                  Tick every position you'd like to apply for. Only the employers of the positions you tick will receive your details.
+                </p>
+                <input
+                  type="text"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search position, company, skill…"
+                  style={filterInputStyle}
                 />
-              );
-            })}
+              </>
+            )}
           </div>
-        ))}
-      </div>
 
-      <p style={{ margin: "10px 0 0", fontSize: "0.78rem", fontWeight: 700, color: count > 0 ? COLORS.greenText : COLORS.mutedText }}>
-        {count > 0 ? `${count} position${count !== 1 ? "s" : ""} selected` : "No position selected yet"}
-      </p>
-      {hasError && (
-        <p style={{ color: COLORS.red, fontSize: "0.78rem", margin: "6px 0 0" }}>{JOBFAIR_SCHEDULES_POSITION_ISSUE}</p>
-      )}
+          {showBody && (
+            <>
+              <div style={{ maxHeight: isMobile ? "55vh" : "60vh", overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
+                {groups.length === 0 ? (
+                  <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>No positions match your search.</p>
+                ) : (
+                  groups.map((g, gi) => (
+                    <div key={`${g.company}-${gi}`}>
+                      <p style={{ color: COLORS.gold, fontWeight: 800, fontSize: "0.72rem", letterSpacing: 1.5, textTransform: "uppercase", margin: 0, padding: gi === 0 ? "6px 16px 8px" : "16px 16px 8px" }}>
+                        {g.company || "Employer"}
+                      </p>
+                      {g.positions.map((p, pi) => {
+                        const key = positionKey(p);
+                        return (
+                          <SelectableRow
+                            key={`${key}-${pi}`}
+                            position={p}
+                            checked={selected.includes(key)}
+                            onToggle={() => onToggle(key)}
+                            isMobile={isMobile}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div style={{ padding: "12px 20px 16px", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
+                <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 800, color: count > 0 ? COLORS.gold : "rgba(255,255,255,0.55)" }}>
+                  {count > 0 ? `${count} position${count !== 1 ? "s" : ""} selected` : "No position selected yet"}
+                </p>
+                {hasError && (
+                  <p style={{ color: "#ff9b9b", fontSize: "0.8rem", fontWeight: 600, margin: "6px 0 0", lineHeight: 1.5 }}>{JOBFAIR_SCHEDULES_POSITION_ISSUE}</p>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1665,10 +1736,14 @@ export default function JobFairSchedulesDesign({
             onReloadFairs={onReloadFairs}
           />
         ) : (
-          <div style={{ maxWidth: 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
+          <div style={{ maxWidth: fairHasPositions ? 1180 : 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
             {/* ── Form ── */}
-            <div ref={formTopRef}>
+            <div
+              ref={formTopRef}
+              style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start" }}
+            >
+              <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
                 {/* Back to fair selection */}
@@ -1701,17 +1776,6 @@ export default function JobFairSchedulesDesign({
                       Registration for this job fair closed on {formatDeadline(selectedFair.deadline)}.
                     </p>
                   </div>
-                )}
-
-                {/* Positions the applicant is interested in (required when the fair lists any) */}
-                {selectedFair && fairHasPositions && (
-                  <PositionPicker
-                    positions={selectedFair.positions}
-                    selected={form.selectedPositions}
-                    onToggle={onTogglePosition}
-                    isMobile={isMobile}
-                    hasError={hasIssue(JOBFAIR_SCHEDULES_POSITION_ISSUE)}
-                  />
                 )}
 
                 <span style={labelCaps}>Job Fair Pre-Registration</span>
@@ -1942,6 +2006,18 @@ export default function JobFairSchedulesDesign({
 
                 </div>
               </div>
+              </div>
+
+              {/* Blue card: applicants pick their positions here */}
+              {selectedFair && fairHasPositions && (
+                <PositionSelectCard
+                  positions={selectedFair.positions}
+                  selected={form.selectedPositions}
+                  onToggle={onTogglePosition}
+                  isMobile={isMobile}
+                  hasError={hasIssue(JOBFAIR_SCHEDULES_POSITION_ISSUE)}
+                />
+              )}
             </div>
 
           </div>

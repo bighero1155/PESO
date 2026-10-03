@@ -1007,35 +1007,52 @@ function FairPositionsPanel({ positions, isMobile, defaultOpen = false }: {
 }
 
 // ── Available Positions card (blue, selectable) ───────────────────────────────
-// Replaces the old tick-list inside the form. Same look as the blue card on the
-// Jobs page, but each position has a checkbox: the applicant picks positions
-// right here, and only the employers of the ticked positions receive their
-// details (that's also what the data privacy consent refers to).
+// Same look as the blue card on the Jobs page, but each position has a
+// checkbox: the applicant picks positions right here, and only the employers
+// of the ticked positions receive their details (that's also what the data
+// privacy consent refers to).
 // On desktop it sits beside the form (sticky). On phones it sits above the form
 // and can be collapsed; it opens by default because it's required input, and
 // re-opens by itself if the form is submitted with nothing selected.
 
-function SelectableRow({ position, checked, onToggle, isMobile }: {
+function SelectableRow({ position, venue, checked, onToggle }: {
   position: JobFairPosition;
+  venue: string;
   checked: boolean;
   onToggle: () => void;
-  isMobile: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetails = position.requiredSkills.length > 0 || !!position.description;
+  const subline = [position.company, venue].filter(Boolean).join(" • ");
+
+  const detailRow = (label: string, children: React.ReactNode) => (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, padding: "5px 0" }}>
+      <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.82rem", flexShrink: 0 }}>{label}</span>
+      <span style={{ color: "rgba(255,255,255,0.95)", fontWeight: 700, fontSize: "0.82rem", textAlign: "right", minWidth: 0, wordBreak: "break-word", lineHeight: 1.5 }}>
+        {children}
+      </span>
+    </div>
+  );
 
   return (
-    <div style={{ borderTop: "1px solid rgba(255,255,255,0.07)", background: checked ? "rgba(63,174,90,0.16)" : "transparent", transition: "background 0.15s" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px 0 16px" }}>
-        <label style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 12, cursor: "pointer", padding: "11px 0", minHeight: 48 }}>
+    <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", background: checked ? "rgba(63,174,90,0.16)" : "transparent", transition: "background 0.15s" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px 0 20px" }}>
+        <label style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 14, cursor: "pointer", padding: "14px 0", minHeight: 56 }}>
           <input
             type="checkbox"
             checked={checked}
             onChange={onToggle}
             style={{ width: 20, height: 20, accentColor: COLORS.gold, cursor: "pointer", flexShrink: 0 }}
           />
-          <span style={{ color: "white", fontWeight: checked ? 800 : 600, fontSize: "0.92rem", wordBreak: "break-word", minWidth: 0 }}>
-            {position.position}
+          <span style={{ minWidth: 0 }}>
+            <span style={{ display: "block", color: "white", fontWeight: 800, fontSize: "1rem", wordBreak: "break-word" }}>
+              {position.position}
+            </span>
+            {subline && (
+              <span style={{ display: "block", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", marginTop: 3, wordBreak: "break-word" }}>
+                {subline}
+              </span>
+            )}
           </span>
         </label>
         {hasDetails && (
@@ -1043,41 +1060,23 @@ function SelectableRow({ position, checked, onToggle, isMobile }: {
             type="button"
             onClick={() => setExpanded(v => !v)}
             aria-expanded={expanded}
-            style={{
-              background:  "transparent",
-              border:      "none",
-              color:       "rgba(255,255,255,0.6)",
-              fontSize:    "0.78rem",
-              fontWeight:  700,
-              cursor:      "pointer",
-              flexShrink:  0,
-              fontFamily:  "'Source Sans 3', sans-serif",
-              padding:     "10px 6px",
-              minHeight:   44,
-              display:     "flex",
-              alignItems:  "center",
-              gap:         4,
-            }}
+            aria-label="Show details"
+            style={{ background: "transparent", border: "none", color: "rgba(255,255,255,0.55)", cursor: "pointer", flexShrink: 0, padding: "10px 8px", minHeight: 44, minWidth: 44, fontSize: "0.7rem" }}
           >
-            Details
-            <span style={{ fontSize: "0.62rem", display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
+            <span style={{ display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
           </button>
         )}
       </div>
 
       {expanded && hasDetails && (
-        <div style={{ padding: isMobile ? "0 16px 14px 16px" : "0 16px 14px 48px", animation: "expandDown 0.18s ease both" }}>
-          {position.description && (
-            <p style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 8px" }}>{position.description}</p>
-          )}
-          {position.requiredSkills.length > 0 && (
+        <div style={{ padding: "0 24px 16px 54px", animation: "expandDown 0.18s ease both" }}>
+          {position.description && detailRow("Description", position.description)}
+          {position.requiredSkills.length > 0 && detailRow(
+            "Skills",
             <>
-              <p style={{ color: COLORS.gold, fontSize: "0.66rem", fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 6px" }}>Requirements</p>
-              <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>
-                {position.requiredSkills.map((s, i) => (
-                  <li key={i} style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.82rem", lineHeight: 1.5 }}>{s}</li>
-                ))}
-              </ul>
+              {position.requiredSkills.map((s, i) => (
+                <span key={i} style={{ display: "block" }}>{s}</span>
+              ))}
             </>
           )}
         </div>
@@ -1086,8 +1085,9 @@ function SelectableRow({ position, checked, onToggle, isMobile }: {
   );
 }
 
-function PositionSelectCard({ positions, selected, onToggle, isMobile, hasError }: {
+function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, hasError }: {
   positions: JobFairPosition[];
+  venue: string;
   selected: string[];
   onToggle: (key: string) => void;
   isMobile: boolean;
@@ -1104,23 +1104,21 @@ function PositionSelectCard({ positions, selected, onToggle, isMobile, hasError 
   const showBody = !isMobile || open;
   const count    = selected.length;
 
-  const groups = useMemo(() => {
+  const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = q
-      ? positions.filter(p =>
-          p.position.toLowerCase().includes(q) ||
-          p.company.toLowerCase().includes(q) ||
-          p.requiredSkills.some(s => s.toLowerCase().includes(q))
-        )
-      : positions;
-    return groupPositionsByCompany(list);
+    if (!q) return positions;
+    return positions.filter(p =>
+      p.position.toLowerCase().includes(q) ||
+      p.company.toLowerCase().includes(q) ||
+      p.requiredSkills.some(s => s.toLowerCase().includes(q))
+    );
   }, [positions, search]);
 
   const toggleOpen = () => { if (isMobile) setOpen(v => !v); };
 
   const filterInputStyle: React.CSSProperties = {
     width:        "100%",
-    padding:      "9px 12px",
+    padding:      "10px 14px",
     borderRadius: 8,
     border:       "1.5px solid rgba(255,255,255,0.18)",
     background:   "rgba(255,255,255,0.08)",
@@ -1142,20 +1140,20 @@ function PositionSelectCard({ positions, selected, onToggle, isMobile, hasError 
           border:       `2px solid ${hasError ? "#ff6b6b" : "transparent"}`,
           transition:   "border-color 0.2s",
         }}>
-          <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 14px" : "22px 24px 18px" }}>
+          <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 16px" : "24px 24px 20px" }}>
             <div
               onClick={toggleOpen}
               onKeyDown={e => { if (isMobile && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleOpen(); } }}
               role={isMobile ? "button" : undefined}
               tabIndex={isMobile ? 0 : undefined}
               aria-expanded={isMobile ? open : undefined}
-              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: isMobile ? "pointer" : "default", marginBottom: showBody ? 10 : 0 }}
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: isMobile ? "pointer" : "default", marginBottom: showBody ? 14 : 0 }}
             >
               <div style={{ minWidth: 0 }}>
-                <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
+                <span style={{ display: "inline-block", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 8 }}>
                   Select Positions *
                 </span>
-                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.4rem", color: "white", lineHeight: 1.2, margin: 0 }}>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.5rem", color: "white", lineHeight: 1.2, margin: 0 }}>
                   Available Positions
                 </h2>
                 {isMobile && !showBody && (
@@ -1187,29 +1185,22 @@ function PositionSelectCard({ positions, selected, onToggle, isMobile, hasError 
 
           {showBody && (
             <>
-              <div style={{ maxHeight: isMobile ? "55vh" : "60vh", overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
-                {groups.length === 0 ? (
+              <div style={{ maxHeight: isMobile ? "55vh" : "60vh", overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                {filtered.length === 0 ? (
                   <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>No positions match your search.</p>
                 ) : (
-                  groups.map((g, gi) => (
-                    <div key={`${g.company}-${gi}`}>
-                      <p style={{ color: COLORS.gold, fontWeight: 800, fontSize: "0.72rem", letterSpacing: 1.5, textTransform: "uppercase", margin: 0, padding: gi === 0 ? "6px 16px 8px" : "16px 16px 8px" }}>
-                        {g.company || "Employer"}
-                      </p>
-                      {g.positions.map((p, pi) => {
-                        const key = positionKey(p);
-                        return (
-                          <SelectableRow
-                            key={`${key}-${pi}`}
-                            position={p}
-                            checked={selected.includes(key)}
-                            onToggle={() => onToggle(key)}
-                            isMobile={isMobile}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))
+                  filtered.map((p, i) => {
+                    const key = positionKey(p);
+                    return (
+                      <SelectableRow
+                        key={`${key}-${i}`}
+                        position={p}
+                        venue={venue}
+                        checked={selected.includes(key)}
+                        onToggle={() => onToggle(key)}
+                      />
+                    );
+                  })
                 )}
               </div>
 
@@ -1664,39 +1655,49 @@ export default function JobFairSchedulesDesign({
         .map(p => (p.company ? `${p.position} — ${p.company}` : p.position))
     : [];
 
-  // When the fair lists positions, "Preferred Occupation" is no longer typed in:
-  // it is built from the positions the applicant ticked in the blue card
-  // (e.g. "CASHIER, DRIVER") and kept in form.preferredOccupation so the
-  // validation + submission code in Jobfairschedules.tsx keeps working unchanged.
-  const derivedOccupation: string | null = fairHasPositions && selectedFair
-    ? Array.from(new Set(
-        selectedFair.positions
-          .filter(p => form.selectedPositions.includes(positionKey(p)))
-          .map(p => p.position.trim().toUpperCase())
-      )).join(", ")
-    : null;
+  // ── Auto-fill Preferred Occupation / Work Location from ticked positions ──
+  // Occupation = unique position names (in tick order). Location = the fair's venue.
+  const buildAutoFill = (keys: string[]) => {
+    if (!selectedFair) return { occupation: "", location: "" };
+    const picked = keys
+      .map(k => selectedFair.positions.find(p => positionKey(p) === k))
+      .filter((p): p is JobFairPosition => !!p);
 
-  const autoFilledRef = useRef(false);
-  useEffect(() => {
-    if (derivedOccupation !== null) {
-      autoFilledRef.current = true;
-      if (form.preferredOccupation !== derivedOccupation) {
-        onUpdateForm({ preferredOccupation: derivedOccupation });
-      }
-    } else if (autoFilledRef.current) {
-      // Moved to a fair without positions: drop the auto-filled value so the
-      // manual field starts clean instead of showing stale positions.
-      autoFilledRef.current = false;
-      if (form.preferredOccupation) onUpdateForm({ preferredOccupation: "" });
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const p of picked) {
+      const name = p.position.trim().toUpperCase();
+      if (name && !seen.has(name)) { seen.add(name); names.push(name); }
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [derivedOccupation, form.preferredOccupation]);
 
-  // The occupation field is hidden for fairs with positions, so don't list its
-  // "required" message in the summary (the position message already covers it).
-  const shownIssues = fairHasPositions
-    ? issues.filter(i => i !== "Preferred occupation is required.")
-    : issues;
+    return {
+      occupation: names.join(", "),
+      location:   picked.length ? selectedFair.venue.trim().toUpperCase() : "",
+    };
+  };
+
+  const handleTogglePosition = (key: string) => {
+    if (!selectedFair) { onTogglePosition(key); return; }
+
+    const prevKeys = form.selectedPositions;
+    const nextKeys = prevKeys.includes(key)
+      ? prevKeys.filter(k => k !== key)
+      : [...prevKeys, key];
+
+    const prevAuto = buildAutoFill(prevKeys);
+    const nextAuto = buildAutoFill(nextKeys);
+
+    // Only overwrite a field if it's empty or still holds our previous auto value,
+    // so anything the applicant typed themselves is left alone.
+    const patch: Partial<JobFairSchedulesFormState> = {};
+    const curOcc = form.preferredOccupation.trim();
+    const curLoc = form.preferredWorkLocation.trim();
+    if (!curOcc || curOcc === prevAuto.occupation) patch.preferredOccupation   = nextAuto.occupation;
+    if (!curLoc || curLoc === prevAuto.location)   patch.preferredWorkLocation = nextAuto.location;
+
+    onTogglePosition(key);
+    if (Object.keys(patch).length > 0) onUpdateForm(patch);
+  };
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
@@ -1956,25 +1957,12 @@ export default function JobFairSchedulesDesign({
 
                   <SectionDivider title="Job Preferences" />
 
-                  {fairHasPositions && (
-                    <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, padding: "12px 16px" }}>
-                      <p style={{ margin: "0 0 4px", color: COLORS.navy, fontSize: "0.7rem", fontWeight: 800, letterSpacing: 1.5, textTransform: "uppercase" }}>
-                        Preferred Occupation
-                      </p>
-                      <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: derivedOccupation ? 700 : 400, color: derivedOccupation ? COLORS.navy : COLORS.mutedText, wordBreak: "break-word", lineHeight: 1.5 }}>
-                        {derivedOccupation || "Filled in automatically from the positions you select in the Available Positions card."}
-                      </p>
-                    </div>
-                  )}
-
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    {!fairHasPositions && (
-                    <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+                    <Field label="Preferred Occupation" required hint={fairHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
-                    )}
-                    <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+                    <Field label="Preferred Work Location" required hint={fairHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
@@ -2011,11 +1999,11 @@ export default function JobFairSchedulesDesign({
                   />
 
                   {/* Validation summary */}
-                  {attempted && shownIssues.length > 0 && (
+                  {attempted && issues.length > 0 && (
                     <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
                       <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", marginBottom: 6 }}>Please fix the following before submitting:</p>
                       <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4 }}>
-                        {shownIssues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.83rem", lineHeight: 1.5 }}>{issue}</li>)}
+                        {issues.map((issue, i) => <li key={i} style={{ color: COLORS.bodyText, fontSize: "0.83rem", lineHeight: 1.5 }}>{issue}</li>)}
                       </ul>
                     </div>
                   )}
@@ -2059,8 +2047,9 @@ export default function JobFairSchedulesDesign({
               {selectedFair && fairHasPositions && (
                 <PositionSelectCard
                   positions={selectedFair.positions}
+                  venue={selectedFair.venue}
                   selected={form.selectedPositions}
-                  onToggle={onTogglePosition}
+                  onToggle={handleTogglePosition}
                   isMobile={isMobile}
                   hasError={hasIssue(JOBFAIR_SCHEDULES_POSITION_ISSUE)}
                 />

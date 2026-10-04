@@ -18,6 +18,8 @@ import JobFairSchedulesDesign from "./Jobfairschedulesdesign";
 export interface JobFairPosition {
   company: string;
   position: string;
+  /** Minimum education label, e.g. "College Graduate". Empty string when not set (older fairs). */
+  minEducation: string;
   /** Skills/requirements, one entry per item. May be empty. */
   requiredSkills: string[];
   /** Optional short description. Empty string when none. */
@@ -243,6 +245,7 @@ export const JOBFAIR_SCHEDULES_SUBMIT_URL =
 interface RawJobFairPosition {
   company?: unknown;
   position?: unknown;
+  minEducation?: unknown;
   requiredSkills?: unknown;
   description?: unknown;
 }
@@ -272,6 +275,7 @@ function parsePositions(raw: unknown): JobFairPosition[] {
     result.push({
       company:        String(item.company ?? "").trim(),
       position,
+      minEducation:   String(item.minEducation ?? "").trim(),
       requiredSkills: Array.isArray(item.requiredSkills)
         ? item.requiredSkills.map(s => String(s).trim()).filter(Boolean)
         : [],

@@ -895,7 +895,8 @@ function pad2(n: number): string {
 
 function PositionRow({ position }: { position: JobFairPosition }) {
   const [expanded, setExpanded] = useState(false);
-  const hasDetails = position.requiredSkills.length > 0 || !!position.description;
+  const hasDetails =
+    position.requiredSkills.length > 0 || !!position.description || !!position.minEducation;
 
   return (
     <div style={{ borderTop: "1px solid rgba(26,29,94,0.07)" }}>
@@ -925,6 +926,11 @@ function PositionRow({ position }: { position: JobFairPosition }) {
 
       {expanded && hasDetails && (
         <div style={{ padding: "0 2px 12px", animation: "expandDown 0.18s ease both" }}>
+          {position.minEducation && (
+            <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 8px" }}>
+              <strong style={{ color: COLORS.navy }}>Education:</strong> {position.minEducation}
+            </p>
+          )}
           {position.description && (
             <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 8px" }}>{position.description}</p>
           )}
@@ -1022,7 +1028,8 @@ function SelectableRow({ position, venue, checked, onToggle }: {
   onToggle: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const hasDetails = position.requiredSkills.length > 0 || !!position.description;
+  const hasDetails =
+    position.requiredSkills.length > 0 || !!position.description || !!position.minEducation;
   const subline = [position.company, venue].filter(Boolean).join(" • ");
 
   const detailRow = (label: string, children: React.ReactNode) => (
@@ -1070,6 +1077,7 @@ function SelectableRow({ position, venue, checked, onToggle }: {
 
       {expanded && hasDetails && (
         <div style={{ padding: "0 24px 16px 54px", animation: "expandDown 0.18s ease both" }}>
+          {position.minEducation && detailRow("Education", position.minEducation)}
           {position.description && detailRow("Description", position.description)}
           {position.requiredSkills.length > 0 && detailRow(
             "Skills",

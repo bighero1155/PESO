@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
@@ -7,23 +7,45 @@ import LraSchedulesDesign from "./LraSchedulesDesign";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+/**
+ * One position offered at an LRA event. Entered by the admin in the Master
+ * Dashboard and shown on the public page so applicants know which employers
+ * and vacancies to expect.
+ *
+ * NOTE: the admin also stores a PRIVATE employer email per position. The server
+ * never sends it to this page, so it is intentionally not part of this type.
+ */
+export interface LraPosition {
+  company: string;
+  position: string;
+  /** Minimum education label, e.g. "College Graduate". Empty string when not set. */
+  minEducation: string;
+  /** Skills/requirements, one entry per item. May be empty. */
+  requiredSkills: string[];
+  /** Optional short description. Empty string when none. */
+  description: string;
+}
+
+/**
+ * An LRA event as returned by LraSchedules.gs ("getLraEvents"). Events are
+ * managed by the admin in the Master Dashboard — nothing is hardcoded here.
+ */
 export interface LraEvent {
   id: string;
   name: string;
+  /** Public Google Drive thumbnail URL, or null when the admin added no image. */
   image: string | null;
+  /** Display date, e.g. "July 12, 2026". */
   date: string;
   time: string;
   venue: string;
+  /** "YYYY-MM-DD". Registration closes at the end of this day (Philippine time). null = no deadline. */
+  deadline: string | null;
+  /** Positions the admin listed for this event. Empty array when none were added. */
+  positions: LraPosition[];
 }
 
-export interface LraJobListing {
-  id: string;
-  company: string;
-  position: string;
-  location: string;
-  educationLabel: string;
-  requiredSkills: string[];
-}
+export type LraEventsStatus = "loading" | "ready" | "error";
 
 export interface LraFormState {
   lraId: string;
@@ -31,6 +53,11 @@ export interface LraFormState {
   lraDate: string;
   lraTime: string;
   lraVenue: string;
+  /**
+   * Positions the applicant is interested in, as keys from positionKey().
+   * Only the employers of these positions receive the applicant's details.
+   */
+  selectedPositions: string[];
   firstName: string;
   middleName: string;
   lastName: string;
@@ -55,70 +82,7 @@ export interface LraFormState {
   consentGiven: boolean;
 }
 
-// ── LRA Events ────────────────────────────────────────────────────────────────
-
-export const LRA_EVENTS: LraEvent[] = [
-  {
-    id: "phates-lra",
-    name: "Phates Local Recruitment Activity",
-    image: "/assets/phates.jpg",
-    date: "July 12, 2026",
-    time: "8:00 AM – 5:00 PM",
-    venue: "PESO Capiz Office",
-  },
-  {
-    id: "capiz-tech-lra",
-    name: "Capiz Tech Recruitment Drive",
-    image: null,
-    date: "August 5, 2026",
-    time: "9:00 AM – 4:00 PM",
-    venue: "Roxas City Convention Center",
-  },
-  {
-    id: "western-visayas-lra",
-    name: "Western Visayas Job Connect",
-    image: null,
-    date: "September 2, 2026",
-    time: "8:00 AM – 3:00 PM",
-    venue: "Capiz State University Gym",
-  },
-];
-
-// ── Placeholder banner colors per event (for null-image events) ───────────────
-
-export const LRA_PLACEHOLDER_COLORS: Record<string, { bg: string; accent: string }> = {
-  "capiz-tech-lra":      { bg: "#1a1d5e", accent: "#f5c842" },
-  "western-visayas-lra": { bg: "#c0151a", accent: "#ffffff" },
-};
-
 // ── Data ──────────────────────────────────────────────────────────────────────
-
-export const LRA_JOB_LISTINGS: LraJobListing[] = [
-  {
-    id: "phates-encoder",
-    company: "Phates",
-    position: "Data Encoder",
-    location: "Roxas City, Capiz",
-    educationLabel: "High School Graduate",
-    requiredSkills: ["Computer Literacy", "Fast Typing", "Attention to Detail"],
-  },
-  {
-    id: "phates-staff",
-    company: "Phates",
-    position: "Office Staff",
-    location: "Roxas City, Capiz",
-    educationLabel: "College Graduate",
-    requiredSkills: ["Communication Skills", "MS Office Proficiency", "Organizational Skills"],
-  },
-  {
-    id: "sample-sales",
-    company: "Sample Company A",
-    position: "Sales Associate",
-    location: "Roxas City, Capiz",
-    educationLabel: "High School Graduate",
-    requiredSkills: ["Customer Service", "Product Knowledge"],
-  },
-];
 
 export const LRA_EDUCATION_LEVELS = [
   { rank: 1, label: "Elementary Graduate" },
@@ -178,25 +142,30 @@ export const LRA_OFW_OPTIONS        = ["Yes", "No"];
 export const LRA_FOURPS_OPTIONS     = ["Yes", "No"];
 export const LRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
 
-// ── Registration Deadline ─────────────────────────────────────────────────────
-// Same pattern as the Attendance / Jobs / JobFair pre-registration forms: a
-// live countdown badge in the header, and a "closed" screen once the deadline
-// passes. Ported from Attendance.tsx.
+// ── Registration deadline (per event) ─────────────────────────────────────────
+// Each LRA event carries its own deadline, set by the admin in the Master
+// Dashboard. Registration closes at 23:59:59 (Philippine time) on that date.
+// The server (LraSchedules.gs) re-checks this on submit, so these helpers only
+// drive what the page SHOWS — they can't be used to bypass the deadline.
 
-export const APPLICATION_DEADLINE = "2026-10-10";
-
-export function isApplicationClosed(): boolean {
-  const now      = new Date();
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59");
-  return now > deadline;
+function deadlineEndMs(deadline: string | null): number | null {
+  if (!deadline) return null;
+  const ms = new Date(deadline + "T23:59:59+08:00").getTime();
+  return Number.isNaN(ms) ? null : ms;
 }
 
-export function formatDeadline(): string {
-  const deadline = new Date(APPLICATION_DEADLINE + "T12:00:00");
-  return deadline.toLocaleDateString("en-PH", {
-    year:  "numeric",
-    month: "long",
-    day:   "numeric",
+/** True once the end of the deadline day has passed. An event with no deadline is never "passed". */
+export function isDeadlinePassed(deadline: string | null): boolean {
+  const end = deadlineEndMs(deadline);
+  return end !== null && Date.now() > end;
+}
+
+export function formatDeadline(deadline: string): string {
+  return new Date(deadline + "T12:00:00+08:00").toLocaleDateString("en-PH", {
+    year:     "numeric",
+    month:    "long",
+    day:      "numeric",
+    timeZone: "Asia/Manila",
   });
 }
 
@@ -210,13 +179,12 @@ export interface TimeRemaining {
 }
 
 /**
- * Live countdown to APPLICATION_DEADLINE (23:59:59 on the deadline date).
+ * Live countdown to an event's deadline (23:59:59 on the deadline date).
  * Call this fresh (e.g. inside a setInterval tick) to get updated values.
  */
-export function getTimeRemaining(): TimeRemaining {
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59").getTime();
-  const now      = Date.now();
-  const totalMs  = Math.max(0, deadline - now);
+export function getTimeRemaining(deadline: string): TimeRemaining {
+  const end     = deadlineEndMs(deadline) ?? 0;
+  const totalMs = Math.max(0, end - Date.now());
 
   const days    = Math.floor(totalMs / (1000 * 60 * 60 * 24));
   const hours   = Math.floor((totalMs / (1000 * 60 * 60)) % 24);
@@ -226,28 +194,151 @@ export function getTimeRemaining(): TimeRemaining {
   return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
 }
 
+// ── Positions helpers ─────────────────────────────────────────────────────────
+
+export interface PositionGroup {
+  company: string;
+  positions: LraPosition[];
+}
+
+/** Groups an event's positions by company (case-insensitive), keeping the admin's order. */
+export function groupPositionsByCompany(positions: LraPosition[]): PositionGroup[] {
+  const groups: PositionGroup[] = [];
+  const indexByKey: Record<string, number> = {};
+
+  for (const p of positions) {
+    const key = p.company.trim().toLowerCase();
+    if (!(key in indexByKey)) {
+      indexByKey[key] = groups.length;
+      groups.push({ company: p.company.trim(), positions: [] });
+    }
+    groups[indexByKey[key]].positions.push(p);
+  }
+
+  return groups;
+}
+
+/**
+ * Stable identifier for a position within one LRA event: "company||position",
+ * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
+ * reject duplicate positions, so it is unique per event. The server
+ * (LraSchedules.gs) matches the submitted keys against the event's positions in
+ * the sheet to decide which employers get emailed.
+ */
+export function positionKey(p: Pick<LraPosition, "company" | "position">): string {
+  return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
+}
+
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
-// This one URL now handles BOTH the OTP send/verify actions AND the final
-// registration submission — see LraSchedules.gs. It's also passed to the
-// inline email verification widget as `otpUrl` so it hits the same
-// self-contained backend, rather than a separate shared OTP-Service.gs.
+// This one URL handles the event list ("getLraEvents"), the OTP send/verify
+// actions, AND the final registration submission — see LraSchedules.gs.
+// It's also passed to the inline email verification widget as `otpUrl`.
 
 export const LRA_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbzs-mNuyC5E5R1DGVfNgAnfs9jVFvjmZnBFrt_3-IxbWW3fjoqVTjdX1QBitbYIIxpFrQ/exec";
+
+// ── Fetch LRA events ──────────────────────────────────────────────────────────
+// Public, read-only. The server returns only ACTIVE events and nothing private
+// (employer emails are never included).
+
+interface RawLraPosition {
+  company?: unknown;
+  position?: unknown;
+  minEducation?: unknown;
+  requiredSkills?: unknown;
+  description?: unknown;
+}
+
+interface RawLraEvent {
+  id?: unknown;
+  name?: unknown;
+  image?: unknown;
+  date?: unknown;
+  time?: unknown;
+  venue?: unknown;
+  deadline?: unknown;
+  positions?: unknown;
+}
+
+/** Defensive parse: a malformed or missing positions list becomes an empty array. */
+function parsePositions(raw: unknown): LraPosition[] {
+  if (!Array.isArray(raw)) return [];
+
+  const result: LraPosition[] = [];
+  for (const item of raw as RawLraPosition[]) {
+    if (!item || typeof item !== "object") continue;
+
+    const position = String(item.position ?? "").trim();
+    if (!position) continue;
+
+    result.push({
+      company:        String(item.company ?? "").trim(),
+      position,
+      minEducation:   String(item.minEducation ?? "").trim(),
+      requiredSkills: Array.isArray(item.requiredSkills)
+        ? item.requiredSkills.map(s => String(s).trim()).filter(Boolean)
+        : [],
+      description:    String(item.description ?? "").trim(),
+    });
+  }
+  return result;
+}
+
+export async function fetchLraEvents(): Promise<{
+  success: boolean;
+  events: LraEvent[];
+  error?: string;
+}> {
+  try {
+    const res = await fetch(LRA_SUBMIT_URL, {
+      method:  "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body:    JSON.stringify({ action: "getLraEvents" }),
+    });
+    const data = await res.json();
+
+    if (!data.success || !Array.isArray(data.events)) {
+      return { success: false, events: [], error: data.error || "Could not load recruitment activities." };
+    }
+
+    const events: LraEvent[] = (data.events as RawLraEvent[]).map(e => ({
+      id:        String(e.id ?? ""),
+      name:      String(e.name ?? ""),
+      image:     e.image ? String(e.image) : null,
+      date:      String(e.date ?? ""),
+      time:      String(e.time ?? ""),
+      venue:     String(e.venue ?? ""),
+      deadline:  e.deadline ? String(e.deadline) : null,
+      positions: parsePositions(e.positions),
+    }));
+
+    return { success: true, events };
+  } catch (err) {
+    return { success: false, events: [], error: (err as Error).message };
+  }
+}
 
 // ── Payload builder ───────────────────────────────────────────────────────────
 // verificationToken is the signed HMAC token issued by LraSchedules.gs after
 // a successful OTP check. doPost rejects the submission outright if this
 // doesn't verify, so it's required here.
+//
+// The server looks the event up by lraId and uses ITS OWN name/date/time/venue,
+// so the lra* text fields below are informational only.
+//
+// selectedPositions holds positionKey() values. The server matches them against
+// the event's positions and emails ONLY those employers.
 
 export function buildLraPayload(form: LraFormState, verificationToken: string) {
   return {
     formType:              "lra",
     verificationToken:     verificationToken,
+    lraId:                 form.lraId,
     lraName:               form.lraName,
     lraDate:               form.lraDate,
     lraTime:               form.lraTime,
     lraVenue:              form.lraVenue,
+    selectedPositions:     form.selectedPositions,
     firstName:             form.firstName.trim(),
     middleName:            form.middleName.trim(),
     lastName:              form.lastName.trim(),
@@ -273,9 +364,9 @@ export function buildLraPayload(form: LraFormState, verificationToken: string) {
 }
 
 // ── Submission ────────────────────────────────────────────────────────────────
-// No longer uses mode: "no-cors" — a rejected/invalid verification token needs
-// to come back as a real, readable error message instead of silently failing
-// as if it succeeded.
+// No longer uses mode: "no-cors" — a rejected/invalid verification token (or a
+// closed event) needs to come back as a real, readable error message instead of
+// silently failing as if it succeeded.
 
 export async function submitLra(
   form: LraFormState,
@@ -308,8 +399,7 @@ export function isDisposableEmail(value: string): boolean {
 
 // ── Email typo detection ─────────────────────────────────────────────────────
 // Catches typo'd real domains (gmail.co, gmial.com, gmail.comm) that pass
-// isEmail()'s format check but are almost certainly mistakes. Same approach
-// as SraSchedules.tsx / JobFairSchedules.tsx.
+// isEmail()'s format check but are almost certainly mistakes.
 
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",
@@ -367,17 +457,33 @@ function findLikelyDomainTypo(email: string): string | null {
   return null;
 }
 
+/** Exact message used when no position is ticked (the design matches on this text). */
+export const LRA_POSITION_ISSUE =
+  "Please select at least one position you're interested in.";
+
 /**
  * `emailVerified` is required (not optional) so every call site is forced to
  * think about whether verification has happened yet — see
  * LraSchedulesDesign.tsx's inline widget, which is the thing that actually
- * sets it to true. Mirrors the same change made in JobFairSchedules.tsx.
+ * sets it to true.
+ *
+ * `eventHasPositions` is true when the selected event lists positions. In that
+ * case at least one must be ticked (that's how we know which employers may
+ * receive the applicant's details). An event with no positions needs no selection.
  */
-export function getLraIssues(form: LraFormState, emailVerified: boolean): string[] {
+export function getLraIssues(
+  form: LraFormState,
+  emailVerified: boolean,
+  eventHasPositions: boolean = false
+): string[] {
   const issues: string[] = [];
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
+  }
+
+  if (eventHasPositions && form.selectedPositions.length === 0) {
+    issues.push(LRA_POSITION_ISSUE);
   }
 
   if (!form.firstName.trim())  issues.push("First name is required.");
@@ -439,6 +545,7 @@ const EMPTY_FORM: LraFormState = {
   lraDate:               "",
   lraTime:               "",
   lraVenue:              "",
+  selectedPositions:     [],
   firstName:             "",
   middleName:            "",
   lastName:              "",
@@ -464,15 +571,22 @@ const EMPTY_FORM: LraFormState = {
 };
 
 // PII fields stripped before writing the draft to localStorage — same
-// pattern as Jobs.tsx / Attendance.tsx / JobFairSchedules.tsx. They reset on
-// refresh; everything else autosaves.
+// pattern as Jobs.tsx / JobFairSchedules.tsx. They reset on refresh;
+// everything else autosaves.
 const SENSITIVE_FIELDS: (keyof LraFormState)[] = ["email", "contact", "address"];
 
 function loadForm(): LraFormState {
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
-    return { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<LraFormState>) };
+    const parsed = JSON.parse(raw) as Partial<LraFormState>;
+    const merged = { ...EMPTY_FORM, ...parsed };
+    // Drafts saved before position selection existed (or a corrupted value)
+    // must still give us a real string array.
+    merged.selectedPositions = Array.isArray(merged.selectedPositions)
+      ? merged.selectedPositions.filter((k): k is string => typeof k === "string")
+      : [];
+    return merged;
   } catch { return EMPTY_FORM; }
 }
 
@@ -513,10 +627,69 @@ export default function LraSchedules() {
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
 
+  // LRA events come from the admin-managed LRAEvents sheet (via Apps Script).
+  const [events, setEvents]             = useState<LraEvent[]>([]);
+  const [eventsStatus, setEventsStatus] = useState<LraEventsStatus>("loading");
+
   // Email verification state — intentionally NOT persisted to localStorage.
   // A page reload always requires re-verification, on purpose.
   const [emailVerified, setEmailVerified]         = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+
+  const loadEvents = useCallback(async () => {
+    setEventsStatus("loading");
+    const result = await fetchLraEvents();
+    if (result.success) {
+      setEvents(result.events);
+      setEventsStatus("ready");
+    } else {
+      setEventsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  // Keep a saved draft honest: if the event it points at was removed/deactivated
+  // by the admin (or an old hardcoded ID is still in localStorage), clear the
+  // selection; otherwise refresh its date/time/venue from the latest data and
+  // drop any ticked positions the admin has since removed.
+  useEffect(() => {
+    if (eventsStatus !== "ready" || !form.lraId || submitSuccess) return;
+    const match = events.find(e => e.id === form.lraId);
+    setForm(prev => {
+      if (!match) {
+        return {
+          ...prev,
+          lraId: "", lraName: "", lraDate: "", lraTime: "", lraVenue: "",
+          selectedPositions: [],
+        };
+      }
+
+      const validKeys = new Set(match.positions.map(positionKey));
+      const keptPositions = prev.selectedPositions.filter(k => validKeys.has(k));
+      const positionsUnchanged = keptPositions.length === prev.selectedPositions.length;
+
+      if (
+        prev.lraName  === match.name &&
+        prev.lraDate  === match.date &&
+        prev.lraTime  === match.time &&
+        prev.lraVenue === match.venue &&
+        positionsUnchanged
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        lraName:           match.name,
+        lraDate:           match.date,
+        lraTime:           match.time,
+        lraVenue:          match.venue,
+        selectedPositions: keptPositions,
+      };
+    });
+  }, [events, eventsStatus, form.lraId, submitSuccess]);
 
   useEffect(() => {
     const mq     = window.matchMedia("(max-width: 900px)");
@@ -538,7 +711,13 @@ export default function LraSchedules() {
     }
   }, [submitSuccess]);
 
-  const issues = attempted ? getLraIssues(form, emailVerified) : [];
+  // Whether the chosen event lists positions (then at least one must be ticked).
+  const selectedEvent     = events.find(e => e.id === form.lraId);
+  const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
+
+  const issues = attempted
+    ? getLraIssues(form, emailVerified, eventHasPositions)
+    : [];
 
   const updateForm = (patch: Partial<LraFormState>) => {
     setForm(prev => ({ ...prev, ...patch }));
@@ -555,7 +734,22 @@ export default function LraSchedules() {
     setSubmitError(null);
   };
 
-  const handleSelectLra = (event: { id: string; name: string; date: string; time: string; venue: string }) => {
+  // Ticks / unticks one position. `key` comes from positionKey().
+  const togglePosition = (key: string) => {
+    setForm(prev => ({
+      ...prev,
+      selectedPositions: prev.selectedPositions.includes(key)
+        ? prev.selectedPositions.filter(k => k !== key)
+        : [...prev.selectedPositions, key],
+    }));
+    setSubmitError(null);
+  };
+
+  const handleSelectLra = (event: LraEvent) => {
+    // Registration for an event can close while the page is open — don't let a
+    // stale card start a registration the server would reject anyway.
+    if (isDeadlinePassed(event.deadline)) return;
+
     setForm(prev => ({
       ...prev,
       lraId:    event.id,
@@ -563,6 +757,8 @@ export default function LraSchedules() {
       lraDate:  event.date,
       lraTime:  event.time,
       lraVenue: event.venue,
+      // Ticked positions belong to ONE event; keep them only if it's the same event.
+      selectedPositions: prev.lraId === event.id ? prev.selectedPositions : [],
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -574,14 +770,16 @@ export default function LraSchedules() {
   const handleBackToEvents = () => {
     setForm(prev => ({
       ...prev,
-      lraId:    "",
-      lraName:  "",
-      lraDate:  "",
-      lraVenue: "",
-      lraTime:  "",
+      lraId:             "",
+      lraName:           "",
+      lraDate:           "",
+      lraTime:           "",
+      lraVenue:          "",
+      selectedPositions: [],
     }));
     setAttempted(false);
     setSubmitError(null);
+    void loadEvents(); // pick up anything the admin changed meanwhile
   };
 
   // Called by the inline email-verification widget once the OTP is
@@ -615,18 +813,18 @@ export default function LraSchedules() {
       return;
     }
 
-    const validationIssues = getLraIssues(form, emailVerified);
+    if (!form.lraId) {
+      setSubmitError("Please choose a recruitment activity first.");
+      return;
+    }
+
+    const validationIssues = getLraIssues(form, emailVerified, eventHasPositions);
     if (validationIssues.length > 0) return;
 
     setSubmitting(true);
 
-    const payload = buildLraPayload(form, verificationToken);
-    console.log("Submitting LRA payload:", JSON.stringify(payload, null, 2));
-
     const result = await submitLra(form, verificationToken);
     setSubmitting(false);
-
-    console.log("LRA submit result:", result);
 
     if (result.success) {
       saveSubmitted();
@@ -649,6 +847,8 @@ export default function LraSchedules() {
   return (
     <LraSchedulesDesign
       form={form}
+      events={events}
+      eventsStatus={eventsStatus}
       issues={issues}
       attempted={attempted}
       submitting={submitting}
@@ -659,8 +859,10 @@ export default function LraSchedules() {
       emailVerified={emailVerified}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
+      onTogglePosition={togglePosition}
       onSelectLra={handleSelectLra}
       onBackToEvents={handleBackToEvents}
+      onReloadEvents={() => { void loadEvents(); }}
       onEmailVerified={handleEmailVerified}
       onChangeEmail={handleChangeEmail}
       onSubmit={handleSubmit}

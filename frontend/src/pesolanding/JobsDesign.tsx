@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
+import PesoNavbar from "./PesoNavbar";
 import {
   EDUCATION_LEVELS,
   GENDER_OPTIONS,
@@ -950,18 +951,10 @@ function ApplicationsClosed({
         ${RESPONSIVE_CSS}
       `}</style>
 
-      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", display: "flex", flexDirection: "column" }}>
-        <header className="peso-header" style={{ background: COLORS.red, padding: "12px 24px" }}>
-          <div className="peso-header-inner" style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
-            <button onClick={onNavigateHome} style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: 0 }}>
-              <img src={pesoLogo} alt="PESO" style={{ width: 36, height: 36, objectFit: "contain" }} />
-              <span style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1 }}>P.E.S.O. Capiz</span>
-            </button>
-            <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
-            <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600 }}>Pre-Application</span>
-          </div>
-        </header>
+      {/* Shared site navbar (fixed, 58px tall) replaces the old red header. */}
+      <PesoNavbar />
 
+      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", display: "flex", flexDirection: "column", paddingTop: 58 }}>
         <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: isMobile ? "28px 16px" : "60px 24px" }}>
           <div className="peso-closed-card" style={{ background: "white", borderRadius: 16, boxShadow: "0 12px 48px rgba(26,29,94,0.10)", padding: isMobile ? "40px 28px 36px" : "56px 64px 52px", maxWidth: 560, width: "100%", textAlign: "center", position: "relative", animation: "fadeUp 0.4s ease both" }}>
             <img src={pesoLogo} alt="PESO Capiz" style={{ width: 64, height: 64, objectFit: "contain", marginBottom: 20, opacity: 0.85 }} />
@@ -1087,16 +1080,17 @@ export default function JobsDesign({
         ${RESPONSIVE_CSS}
       `}</style>
 
-      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "0 0 80px" }}>
+      {/* Shared site navbar (fixed, 58px tall). The root div below adds 58px
+          of top padding so nothing hides behind it. */}
+      <PesoNavbar />
 
-        <header className="peso-header" style={{ background: COLORS.red, padding: "12px 24px" }}>
+      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "58px 0 80px" }}>
+
+        {/* Sub-bar: page title, step pills and deadline. The logo/home button
+            moved into PesoNavbar, so this is now a navy strip under it. */}
+        <header className="peso-header" style={{ background: COLORS.navy, padding: "10px 24px" }}>
           <div className="peso-header-inner" style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
-            <button onClick={onNavigateHome} style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: 0 }}>
-              <img src={pesoLogo} alt="PESO" style={{ width: 36, height: 36, objectFit: "contain" }} />
-              <span style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1 }}>P.E.S.O. Capiz</span>
-            </button>
-            <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
-            <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600 }}>Pre-Application</span>
+            <span style={{ color: "white", fontSize: "0.9rem", fontWeight: 700, letterSpacing: 0.5 }}>Pre-Application</span>
             <div className="peso-steps">
               <StepPill number={1} label="Your Info" active={step === 1} done={step === 2} />
               <div className="peso-step-connector" style={{ width: 24, height: 1, background: "rgba(255,255,255,0.3)" }} />
@@ -1111,7 +1105,7 @@ export default function JobsDesign({
         <div style={{ maxWidth: 1180, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
           {step === 1 ? (
             <div style={{ display: "flex", gap: isMobile ? 18 : 28, flexWrap: "wrap", flexDirection: isMobile ? "column" : "row" }}>
-              <div ref={formTopRef} style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
+              <div ref={formTopRef} style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0, scrollMarginTop: 80 }}>
                 <div key="step1" className="peso-card" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                   <Step1Card
                     form={form}
@@ -1136,7 +1130,7 @@ export default function JobsDesign({
               />
             </div>
           ) : (
-            <div ref={formTopRef}>
+            <div ref={formTopRef} style={{ scrollMarginTop: 80 }}>
               <div key="step2" className="peso-card" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                 <Step2Card
                   form={form}
@@ -1261,7 +1255,8 @@ function AvailableJobsReference({
 
   return (
     <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
-      <div style={{ position: isMobile ? "static" : "sticky", top: 24 }}>
+      {/* top: 82 keeps the sticky card clear of the fixed 58px navbar. */}
+      <div style={{ position: isMobile ? "static" : "sticky", top: 82 }}>
         <div style={{ background: COLORS.navy, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 32px rgba(26,29,94,0.18)" }}>
           <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 14px" : "22px 24px 18px" }}>
             <div

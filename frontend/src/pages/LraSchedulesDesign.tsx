@@ -3,6 +3,7 @@ import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { useEmailVerification } from "../../email/Emailverification";
+import PesoNavbar from "../pesolanding/PesoNavbar";
 import {
   LRA_EDUCATION_LEVELS,
   LRA_DEGREE_OPTIONS,
@@ -1139,7 +1140,8 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
 
   return (
     <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
-      <div style={{ position: isMobile ? "static" : "sticky", top: 24 }}>
+      {/* top: 82 keeps the sticky card clear of the fixed 58px navbar. */}
+      <div style={{ position: isMobile ? "static" : "sticky", top: 82 }}>
         <div style={{
           background:   COLORS.navy,
           borderRadius: 14,
@@ -1732,35 +1734,34 @@ export default function LraSchedulesDesign({
         ${RESPONSIVE_CSS}
       `}</style>
 
-      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "0 0 80px" }}>
+      {/* Shared site navbar (fixed, 58px tall). The root div below adds 58px
+          of top padding so nothing hides behind it. */}
+      <PesoNavbar />
 
-        {/* ── Header ── */}
-        <header className="peso-header" style={{ background: COLORS.red, padding: isMobile ? "10px 14px" : "12px 24px" }}>
+      <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "58px 0 80px" }}>
+
+        {/* ── Sub-bar ──
+            The logo/home button moved into PesoNavbar, so this is now a navy
+            strip under it with the page title, the selected activity, and the
+            deadline countdown. */}
+        <header className="peso-header" style={{ background: COLORS.navy, padding: isMobile ? "10px 14px" : "10px 24px" }}>
           <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: isMobile ? 8 : 12, minHeight: 34, flexWrap: "wrap" }}>
-            <button onClick={onNavigateHome} style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: isMobile ? 7 : 10, padding: 0, flexShrink: 0 }}>
-              <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 28 : 36, height: isMobile ? 28 : 36, objectFit: "contain" }} />
-              <span style={{ color: "white", fontWeight: 800, fontSize: isMobile ? "0.82rem" : "0.95rem", letterSpacing: 1, whiteSpace: "nowrap" }}>P.E.S.O. Capiz</span>
-            </button>
-            {!isMobile && (
+            {!isMobile ? (
               <>
-                <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
-                <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600 }}>LRA Pre-Registration</span>
+                <span style={{ color: "white", fontSize: "0.9rem", fontWeight: 700, letterSpacing: 0.5 }}>LRA Pre-Registration</span>
+                {lraSelected && (
+                  <>
+                    <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
+                    <span style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.82rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 320 }}>{form.lraName}</span>
+                  </>
+                )}
               </>
-            )}
-            {lraSelected && !isMobile && (
-              <>
-                <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
-                <span style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.82rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 200 }}>{form.lraName}</span>
-              </>
-            )}
-          </div>
-          {isMobile && (
-            <div style={{ maxWidth: 1180, margin: "4px auto 0" }}>
-              <span style={{ color: "rgba(255,255,255,0.8)", fontSize: "0.74rem", fontWeight: 600, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            ) : (
+              <span style={{ color: "white", fontSize: "0.8rem", fontWeight: 600, display: "block", minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 LRA Pre-Registration{lraSelected ? ` · ${form.lraName}` : ""}
               </span>
-            </div>
-          )}
+            )}
+          </div>
           {/* Each event has its own deadline, so the countdown only shows once one is picked */}
           {lraSelected && !submitSuccess && selectedEvent?.deadline && (
             <div style={{ maxWidth: 1180, margin: "0 auto", marginTop: 8 }}>
@@ -1786,7 +1787,7 @@ export default function LraSchedulesDesign({
             {/* ── Form ── */}
             <div
               ref={formTopRef}
-              style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start" }}
+              style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start", scrollMarginTop: 80 }}
             >
               <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>

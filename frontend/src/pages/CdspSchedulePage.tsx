@@ -743,12 +743,22 @@ export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
 
 // ── API: OTP send/verify (Apps Script) ────────────────────────────────────────
 
-export async function sendCdspOtp(email: string): Promise<{ success: boolean; error?: string }> {
+// turnstileToken is the single-use Cloudflare Turnstile token from the widget;
+// the Apps Script verifies it with Cloudflare before sending any email.
+export async function sendCdspOtp(
+  email: string,
+  turnstileToken: string
+): Promise<{ success: boolean; error?: string }> {
   try {
     const res = await fetch(CDSP_OTP_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "sendOtp", email, formLabel: "CDSP Schedule Submission" }),
+      body: JSON.stringify({
+        action: "sendOtp",
+        email,
+        formLabel: "CDSP Schedule Submission",
+        turnstileToken,
+      }),
     });
     const data = await res.json();
     return data.success ? { success: true } : { success: false, error: data.error };

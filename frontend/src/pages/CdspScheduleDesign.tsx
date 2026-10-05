@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import isEmail from "validator/lib/isEmail";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import type {
   CdspEvent, CdspPhoto, SummaryModalType, SubmitFormState, UnavailableDate, DayBlockInfo,
 } from "./CdspSchedulePage";
@@ -18,6 +19,13 @@ const PESO_RED  = "#c0151a";
 const PESO_GOLD = "#e8a800";
 const PESO_GREEN = "#3fae5a";
 const PESO_GREY = "#9a9ab0";
+
+// ── Cloudflare Turnstile (same widget/site key as the Jobs form) ───────────────
+
+const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
+// Client-side resend cooldown; the server enforces its own limits too.
+const OTP_RESEND_COOLDOWN_SECONDS = 60;
 
 const getThStyle = (isMobile: boolean): React.CSSProperties => ({
   textAlign: "left", padding: isMobile ? "7px 10px" : "8px 12px",
@@ -327,6 +335,14 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   const [verified, setVerified] = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Cloudflare Turnstile: the token is single-use, so it is cleared and the
+  // widget reset after every send attempt (a fresh token is issued automatically).
+  const [cfToken, setCfToken] = useState("");
+  const tsRef = useRef<TurnstileInstance>(null);
+  // Seconds left before "Resend code" is allowed again.
+  const [cooldown, setCooldown] = useState(0);
+
   // Backend/network failure only — validation errors live in fieldErrors below.
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Field-level validation errors, keyed by the field they belong to, so each
@@ -339,6 +355,13 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   }>({});
 
   const update = (patch: Partial<SubmitFormState>) => setForm((prev) => ({ ...prev, ...patch }));
+
+  // Counts the resend cooldown down once per second.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(id);
+  }, [cooldown]);
 
   // Recomputed on every render — it depends on both the picked date and the
   // typed time (an AM block only matters if the time is actually in the AM).
@@ -361,13 +384,28 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   const removeTopic = (i: number) => update({ topics: form.topics.filter((_, idx) => idx !== i) });
   const updateTopic = (i: number, value: string) => update({ topics: form.topics.map((t, idx) => (idx === i ? value : t)) });
 
+  const emailValid = isEmail(form.teacher_email.trim());
+  const canSendCode = emailValid && !!cfToken && !otpSending;
+
   const handleSendOtp = async () => {
-    if (!isEmail(form.teacher_email.trim())) { setOtpError("Please enter a valid email first."); return; }
+    if (!emailValid) { setOtpError("Please enter a valid email first."); return; }
+    if (!cfToken) { setOtpError("Please wait for the security check to finish."); return; }
+    if (cooldown > 0) return;
+
+    const tokenToUse = cfToken;
     setOtpSending(true); setOtpError(null);
-    const result = await sendCdspOtp(form.teacher_email.trim());
+    // Tokens are single-use: clear it and reset the widget right away.
+    setCfToken("");
+    tsRef.current?.reset();
+
+    const result = await sendCdspOtp(form.teacher_email.trim(), tokenToUse);
     setOtpSending(false);
-    if (result.success) setOtpSent(true);
-    else setOtpError(result.error || "Failed to send verification code.");
+    if (result.success) {
+      setOtpSent(true);
+      setCooldown(OTP_RESEND_COOLDOWN_SECONDS);
+    } else {
+      setOtpError(result.error || "Failed to send verification code.");
+    }
   };
 
   const handleVerifyOtp = async () => {
@@ -381,6 +419,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
 
   const handleChangeEmail = () => {
     setOtpSent(false); setOtpCode(""); setVerified(false); setVerificationToken(null); setOtpError(null);
+    setCooldown(0); setCfToken("");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -505,7 +544,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               {fieldErrors.contact && <p style={fieldErrorStyle}>⚠️ {fieldErrors.contact}</p>}
             </div>
 
-            {/* Email + OTP */}
+            {/* Email + Turnstile + OTP */}
             <div>
               <label style={labelStyle}>Email Address *</label>
               {verified ? (
@@ -525,12 +564,36 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                       style={{ ...input, flex: "1 1 180px", opacity: otpSent ? 0.7 : 1, ...errStyle(!!fieldErrors.email && !otpSent) }}
                     />
                     {!otpSent && (
-                      <button type="button" onClick={handleSendOtp} disabled={otpSending || !isEmail(form.teacher_email.trim())}
-                        style={{ flex: "0 0 auto", background: !isEmail(form.teacher_email.trim()) ? "#ccc" : PESO_RED, color: "white", border: "none", padding: "0 18px", borderRadius: 8, fontWeight: 700, fontSize: "0.85rem", cursor: !isEmail(form.teacher_email.trim()) ? "not-allowed" : "pointer" }}>
+                      <button type="button" onClick={handleSendOtp} disabled={!canSendCode}
+                        style={{ flex: "0 0 auto", background: !canSendCode ? "#ccc" : PESO_RED, color: "white", border: "none", padding: "0 18px", borderRadius: 8, fontWeight: 700, fontSize: "0.85rem", cursor: !canSendCode ? "not-allowed" : "pointer" }}>
                         {otpSending ? "Sending…" : "Send Code"}
                       </button>
                     )}
                   </div>
+
+                  {/* Cloudflare Turnstile security check (needed for Send Code and Resend). */}
+                  <div style={{ marginTop: 10, maxWidth: "100%", overflow: "hidden" }}>
+                    {TURNSTILE_SITE_KEY ? (
+                      <Turnstile
+                        ref={tsRef}
+                        siteKey={TURNSTILE_SITE_KEY}
+                        options={TURNSTILE_OPTIONS}
+                        onSuccess={setCfToken}
+                        onExpire={() => setCfToken("")}
+                        onError={() => setCfToken("")}
+                      />
+                    ) : (
+                      <p style={{ color: PESO_RED, fontSize: "0.78rem", margin: 0 }}>
+                        ⚠️ Security check is not configured. Please contact PESO Capiz.
+                      </p>
+                    )}
+                    {TURNSTILE_SITE_KEY && emailValid && !cfToken && !otpSending && (
+                      <p style={{ color: PESO_GREY, fontSize: "0.76rem", margin: "6px 0 0" }}>
+                        Running security check…
+                      </p>
+                    )}
+                  </div>
+
                   {otpSent && (
                     <div style={{ marginTop: 10 }}>
                       <p style={{ color: "#9a9ab0", fontSize: "0.8rem", margin: "0 0 8px" }}>Code sent to <strong style={{ color: PESO_NAVY }}>{form.teacher_email.trim()}</strong>. Check your inbox and spam folder.</p>
@@ -541,7 +604,10 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                           {otpVerifying ? "Verifying…" : "Verify"}
                         </button>
                       </div>
-                      <button type="button" onClick={handleSendOtp} style={{ background: "transparent", border: "none", color: PESO_RED, fontSize: "0.78rem", fontWeight: 700, cursor: "pointer", padding: "6px 0 0" }}>Resend code</button>
+                      <button type="button" onClick={handleSendOtp} disabled={cooldown > 0 || !cfToken || otpSending || otpVerifying}
+                        style={{ background: "transparent", border: "none", color: cooldown > 0 || !cfToken ? PESO_GREY : PESO_RED, fontSize: "0.78rem", fontWeight: 700, cursor: cooldown > 0 || !cfToken ? "default" : "pointer", padding: "6px 0 0" }}>
+                        {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+                      </button>
                     </div>
                   )}
                   {/* OTP-specific errors (send/verify failures) stay right here, next to the OTP controls. */}

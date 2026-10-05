@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
@@ -7,23 +7,45 @@ import SraSchedulesDesign from "./SraSchedulesDesign";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
+/**
+ * One position offered at an SRA event. Entered by the admin in the Master
+ * Dashboard and shown on the public page so applicants know which employers
+ * and vacancies to expect.
+ *
+ * NOTE: the admin also stores a PRIVATE employer email per position. The server
+ * never sends it to this page, so it is intentionally not part of this type.
+ */
+export interface SraPosition {
+  company: string;
+  position: string;
+  /** Minimum education label, e.g. "College Graduate". Empty string when not set. */
+  minEducation: string;
+  /** Skills/requirements, one entry per item. May be empty. */
+  requiredSkills: string[];
+  /** Optional short description. Empty string when none. */
+  description: string;
+}
+
+/**
+ * An SRA event as returned by SraSchedules.gs ("getSraEvents"). Events are
+ * managed by the admin in the Master Dashboard — nothing is hardcoded here.
+ */
 export interface SraEvent {
   id: string;
   name: string;
+  /** Public Google Drive thumbnail URL, or null when the admin added no image. */
   image: string | null;
+  /** Display date, e.g. "July 12, 2026". */
   date: string;
   time: string;
   venue: string;
+  /** "YYYY-MM-DD". Registration closes at the end of this day (Philippine time). null = no deadline. */
+  deadline: string | null;
+  /** Positions the admin listed for this event. Empty array when none were added. */
+  positions: SraPosition[];
 }
 
-export interface SraJobListing {
-  id: string;
-  company: string;
-  position: string;
-  location: string;
-  educationLabel: string;
-  requiredSkills: string[];
-}
+export type SraEventsStatus = "loading" | "ready" | "error";
 
 export interface SraFormState {
   sraId: string;
@@ -31,6 +53,11 @@ export interface SraFormState {
   sraDate: string;
   sraTime: string;
   sraVenue: string;
+  /**
+   * Positions the applicant is interested in, as keys from positionKey().
+   * Only the employers of these positions receive the applicant's details.
+   */
+  selectedPositions: string[];
   firstName: string;
   middleName: string;
   lastName: string;
@@ -55,70 +82,7 @@ export interface SraFormState {
   consentGiven: boolean;
 }
 
-// ── SRA Events ────────────────────────────────────────────────────────────────
-
-export const SRA_EVENTS: SraEvent[] = [
-  {
-    id: "buildnet-sra",
-    name: "Buildnet Special Recruitment Activity",
-    image: "/assets/buildnet.jpg",
-    date: "May 27–28, 2026",
-    time: "8:00 AM – 5:00 PM",
-    venue: "Halls of Governors",
-  },
-  {
-    id: "capiz-sra-2",
-    name: "Capiz Skills Hiring Fair",
-    image: null,
-    date: "July 18, 2026",
-    time: "9:00 AM – 4:00 PM",
-    venue: "Roxas City Convention Center",
-  },
-  {
-    id: "capiz-sra-3",
-    name: "Western Visayas Talent Connect",
-    image: null,
-    date: "August 22, 2026",
-    time: "8:00 AM – 3:00 PM",
-    venue: "Capiz State University Gym",
-  },
-];
-
-// ── Placeholder banner colors per event (for null-image events) ───────────────
-
-export const SRA_PLACEHOLDER_COLORS: Record<string, { bg: string; accent: string }> = {
-  "capiz-sra-2": { bg: "#1a1d5e", accent: "#f5c842" },
-  "capiz-sra-3": { bg: "#c0151a", accent: "#ffffff" },
-};
-
 // ── Data ──────────────────────────────────────────────────────────────────────
-
-export const SRA_JOB_LISTINGS: SraJobListing[] = [
-  {
-    id: "buildnet-engineer",
-    company: "Buildnet",
-    position: "Civil Engineer",
-    location: "Roxas City, Capiz",
-    educationLabel: "College Graduate",
-    requiredSkills: ["AutoCAD", "Project Management", "Structural Analysis"],
-  },
-  {
-    id: "buildnet-foreman",
-    company: "Buildnet",
-    position: "Construction Foreman",
-    location: "Roxas City, Capiz",
-    educationLabel: "High School Graduate",
-    requiredSkills: ["Site Supervision", "Safety Compliance", "Team Leadership"],
-  },
-  {
-    id: "sample-admin",
-    company: "Sample Company B",
-    position: "Administrative Assistant",
-    location: "Roxas City, Capiz",
-    educationLabel: "College Graduate",
-    requiredSkills: ["MS Office", "Communication Skills", "Filing & Records"],
-  },
-];
 
 export const SRA_EDUCATION_LEVELS = [
   { rank: 1, label: "Elementary Graduate" },
@@ -178,25 +142,30 @@ export const SRA_OFW_OPTIONS        = ["Yes", "No"];
 export const SRA_FOURPS_OPTIONS     = ["Yes", "No"];
 export const SRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
 
-// ── Registration Deadline ─────────────────────────────────────────────────────
-// Same pattern as the Attendance / LRA / JobFair pre-registration forms: a
-// live countdown badge in the header, and a "closed" screen once the deadline
-// passes. Ported from Attendance.tsx.
+// ── Registration deadline (per event) ─────────────────────────────────────────
+// Each SRA event carries its own deadline, set by the admin in the Master
+// Dashboard. Registration closes at 23:59:59 (Philippine time) on that date.
+// The server (SraSchedules.gs) re-checks this on submit, so these helpers only
+// drive what the page SHOWS — they can't be used to bypass the deadline.
 
-export const APPLICATION_DEADLINE = "2026-10-10";
-
-export function isApplicationClosed(): boolean {
-  const now      = new Date();
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59");
-  return now > deadline;
+function deadlineEndMs(deadline: string | null): number | null {
+  if (!deadline) return null;
+  const ms = new Date(deadline + "T23:59:59+08:00").getTime();
+  return Number.isNaN(ms) ? null : ms;
 }
 
-export function formatDeadline(): string {
-  const deadline = new Date(APPLICATION_DEADLINE + "T12:00:00");
-  return deadline.toLocaleDateString("en-PH", {
-    year:  "numeric",
-    month: "long",
-    day:   "numeric",
+/** True once the end of the deadline day has passed. An event with no deadline is never "passed". */
+export function isDeadlinePassed(deadline: string | null): boolean {
+  const end = deadlineEndMs(deadline);
+  return end !== null && Date.now() > end;
+}
+
+export function formatDeadline(deadline: string): string {
+  return new Date(deadline + "T12:00:00+08:00").toLocaleDateString("en-PH", {
+    year:     "numeric",
+    month:    "long",
+    day:      "numeric",
+    timeZone: "Asia/Manila",
   });
 }
 
@@ -210,13 +179,12 @@ export interface TimeRemaining {
 }
 
 /**
- * Live countdown to APPLICATION_DEADLINE (23:59:59 on the deadline date).
+ * Live countdown to an event's deadline (23:59:59 on the deadline date).
  * Call this fresh (e.g. inside a setInterval tick) to get updated values.
  */
-export function getTimeRemaining(): TimeRemaining {
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59").getTime();
-  const now      = Date.now();
-  const totalMs  = Math.max(0, deadline - now);
+export function getTimeRemaining(deadline: string): TimeRemaining {
+  const end     = deadlineEndMs(deadline) ?? 0;
+  const totalMs = Math.max(0, end - Date.now());
 
   const days    = Math.floor(totalMs / (1000 * 60 * 60 * 24));
   const hours   = Math.floor((totalMs / (1000 * 60 * 60)) % 24);
@@ -226,28 +194,151 @@ export function getTimeRemaining(): TimeRemaining {
   return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
 }
 
+// ── Positions helpers ─────────────────────────────────────────────────────────
+
+export interface PositionGroup {
+  company: string;
+  positions: SraPosition[];
+}
+
+/** Groups an event's positions by company (case-insensitive), keeping the admin's order. */
+export function groupPositionsByCompany(positions: SraPosition[]): PositionGroup[] {
+  const groups: PositionGroup[] = [];
+  const indexByKey: Record<string, number> = {};
+
+  for (const p of positions) {
+    const key = p.company.trim().toLowerCase();
+    if (!(key in indexByKey)) {
+      indexByKey[key] = groups.length;
+      groups.push({ company: p.company.trim(), positions: [] });
+    }
+    groups[indexByKey[key]].positions.push(p);
+  }
+
+  return groups;
+}
+
+/**
+ * Stable identifier for a position within one SRA event: "company||position",
+ * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
+ * reject duplicate positions, so it is unique per event. The server
+ * (SraSchedules.gs) matches the submitted keys against the event's positions in
+ * the sheet to decide which employers get emailed.
+ */
+export function positionKey(p: Pick<SraPosition, "company" | "position">): string {
+  return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
+}
+
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
-// This one URL now handles BOTH the OTP send/verify actions AND the final
-// registration submission — see SraSchedules.gs. It's also passed to the
-// inline email verification widget as `otpUrl` so it hits the same
-// self-contained backend, rather than a separate shared OTP-Service.gs.
+// This one URL handles the event list ("getSraEvents"), the OTP send/verify
+// actions, AND the final registration submission — see SraSchedules.gs.
+// It's also passed to the inline email verification widget as `otpUrl`.
 
 export const SRA_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbzlCH-FoeIh7OBzFtYiwfOKPTk61-1yT6kepAFIblUKHiF4EFbLWdZihv4towLX76K_uA/exec";
+
+// ── Fetch SRA events ──────────────────────────────────────────────────────────
+// Public, read-only. The server returns only ACTIVE events and nothing private
+// (employer emails are never included).
+
+interface RawSraPosition {
+  company?: unknown;
+  position?: unknown;
+  minEducation?: unknown;
+  requiredSkills?: unknown;
+  description?: unknown;
+}
+
+interface RawSraEvent {
+  id?: unknown;
+  name?: unknown;
+  image?: unknown;
+  date?: unknown;
+  time?: unknown;
+  venue?: unknown;
+  deadline?: unknown;
+  positions?: unknown;
+}
+
+/** Defensive parse: a malformed or missing positions list becomes an empty array. */
+function parsePositions(raw: unknown): SraPosition[] {
+  if (!Array.isArray(raw)) return [];
+
+  const result: SraPosition[] = [];
+  for (const item of raw as RawSraPosition[]) {
+    if (!item || typeof item !== "object") continue;
+
+    const position = String(item.position ?? "").trim();
+    if (!position) continue;
+
+    result.push({
+      company:        String(item.company ?? "").trim(),
+      position,
+      minEducation:   String(item.minEducation ?? "").trim(),
+      requiredSkills: Array.isArray(item.requiredSkills)
+        ? item.requiredSkills.map(s => String(s).trim()).filter(Boolean)
+        : [],
+      description:    String(item.description ?? "").trim(),
+    });
+  }
+  return result;
+}
+
+export async function fetchSraEvents(): Promise<{
+  success: boolean;
+  events: SraEvent[];
+  error?: string;
+}> {
+  try {
+    const res = await fetch(SRA_SUBMIT_URL, {
+      method:  "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body:    JSON.stringify({ action: "getSraEvents" }),
+    });
+    const data = await res.json();
+
+    if (!data.success || !Array.isArray(data.events)) {
+      return { success: false, events: [], error: data.error || "Could not load recruitment activities." };
+    }
+
+    const events: SraEvent[] = (data.events as RawSraEvent[]).map(e => ({
+      id:        String(e.id ?? ""),
+      name:      String(e.name ?? ""),
+      image:     e.image ? String(e.image) : null,
+      date:      String(e.date ?? ""),
+      time:      String(e.time ?? ""),
+      venue:     String(e.venue ?? ""),
+      deadline:  e.deadline ? String(e.deadline) : null,
+      positions: parsePositions(e.positions),
+    }));
+
+    return { success: true, events };
+  } catch (err) {
+    return { success: false, events: [], error: (err as Error).message };
+  }
+}
 
 // ── Payload builder ───────────────────────────────────────────────────────────
 // verificationToken is the signed HMAC token issued by SraSchedules.gs after
 // a successful OTP check. doPost rejects the submission outright if this
 // doesn't verify, so it's required here.
+//
+// The server looks the event up by sraId and uses ITS OWN name/date/time/venue,
+// so the sra* text fields below are informational only.
+//
+// selectedPositions holds positionKey() values. The server matches them against
+// the event's positions and emails ONLY those employers.
 
 export function buildSraPayload(form: SraFormState, verificationToken: string) {
   return {
     formType:              "sra",
     verificationToken:     verificationToken,
+    sraId:                 form.sraId,
     sraName:               form.sraName,
     sraDate:               form.sraDate,
     sraTime:               form.sraTime,
     sraVenue:              form.sraVenue,
+    selectedPositions:     form.selectedPositions,
     firstName:             form.firstName.trim(),
     middleName:            form.middleName.trim(),
     lastName:              form.lastName.trim(),
@@ -273,9 +364,9 @@ export function buildSraPayload(form: SraFormState, verificationToken: string) {
 }
 
 // ── Submission ────────────────────────────────────────────────────────────────
-// No longer uses mode: "no-cors" — a rejected/invalid verification token needs
-// to come back as a real, readable error message instead of silently failing
-// as if it succeeded.
+// No longer uses mode: "no-cors" — a rejected/invalid verification token (or a
+// closed event) needs to come back as a real, readable error message instead of
+// silently failing as if it succeeded.
 
 export async function submitSra(
   form: SraFormState,
@@ -306,62 +397,93 @@ export function isDisposableEmail(value: string): boolean {
   return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
 }
 
+// ── Email typo detection ─────────────────────────────────────────────────────
+// Catches typo'd real domains (gmail.co, gmial.com, gmail.comm) that pass
+// isEmail()'s format check but are almost certainly mistakes.
+
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",
   "yahoo.com",
-  "yahoo.com.ph",
   "outlook.com",
   "hotmail.com",
   "icloud.com",
   "aol.com",
+  "yahoo.com.ph",
+  "protonmail.com",
   "live.com",
   "msn.com",
-  "protonmail.com",
 ];
 
 function levenshteinDistance(a: string, b: string): number {
-  const rows = a.length + 1;
-  const cols = b.length + 1;
-  const dp: number[][] = [];
-  for (let i = 0; i < rows; i++) dp.push(new Array(cols).fill(0));
-  for (let i = 0; i < rows; i++) dp[i][0] = i;
-  for (let j = 0; j < cols; j++) dp[0][j] = j;
-  for (let i = 1; i < rows; i++) {
-    for (let j = 1; j < cols; j++) {
-      dp[i][j] = a[i - 1] === b[j - 1]
-        ? dp[i - 1][j - 1]
-        : 1 + Math.min(dp[i - 1][j - 1], dp[i - 1][j], dp[i][j - 1]);
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (a[i - 1] === b[j - 1]) {
+        dp[i][j] = dp[i - 1][j - 1];
+      } else {
+        dp[i][j] = 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+      }
     }
   }
-  return dp[rows - 1][cols - 1];
+  return dp[m][n];
 }
 
-export function findLikelyDomainTypo(value: string): string | null {
-  const domain = value.trim().split("@")[1]?.toLowerCase();
-  if (!domain) return null;
-  if (POPULAR_EMAIL_DOMAINS.includes(domain)) return null;
+/**
+ * Flags a likely typo of a popular email domain (e.g. gmail.co, gmial.com,
+ * gmail.con) — 1-2 edits away from a known provider, but not an exact match.
+ * Returns the corrected email (with the popular domain swapped in), or null
+ * if no likely typo is found.
+ */
+function findLikelyDomainTypo(email: string): string | null {
+  const parts = email.trim().split("@");
+  if (parts.length !== 2) return null;
+  const [local, domain] = parts;
+  const domainLower = domain.toLowerCase();
+
+  if (POPULAR_EMAIL_DOMAINS.includes(domainLower)) return null;
 
   for (const popular of POPULAR_EMAIL_DOMAINS) {
-    const distance = levenshteinDistance(domain, popular);
-    if (distance > 0 && distance <= 2 && Math.abs(domain.length - popular.length) <= 2) {
-      return popular;
+    const distance = levenshteinDistance(domainLower, popular);
+    if (distance > 0 && distance <= 2) {
+      return `${local}@${popular}`;
     }
   }
   return null;
 }
 
+/** Exact message used when no position is ticked (the design matches on this text). */
+export const SRA_POSITION_ISSUE =
+  "Please select at least one position you're interested in.";
+
 /**
  * `emailVerified` is required (not optional) so every call site is forced to
  * think about whether verification has happened yet — see
  * SraSchedulesDesign.tsx's inline widget, which is the thing that actually
- * sets it to true. Mirrors the same change made in JobFairSchedules.tsx /
- * LraSchedules.tsx.
+ * sets it to true.
+ *
+ * `eventHasPositions` is true when the selected event lists positions. In that
+ * case at least one must be ticked (that's how we know which employers may
+ * receive the applicant's details). An event with no positions needs no selection.
  */
-export function getSraIssues(form: SraFormState, emailVerified: boolean): string[] {
+export function getSraIssues(
+  form: SraFormState,
+  emailVerified: boolean,
+  eventHasPositions: boolean = false
+): string[] {
   const issues: string[] = [];
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
+  }
+
+  if (eventHasPositions && form.selectedPositions.length === 0) {
+    issues.push(SRA_POSITION_ISSUE);
   }
 
   if (!form.firstName.trim())  issues.push("First name is required.");
@@ -375,10 +497,9 @@ export function getSraIssues(form: SraFormState, emailVerified: boolean): string
   } else if (isDisposableEmail(form.email.trim())) {
     issues.push("Temporary/disposable email addresses are not allowed. Please use a permanent email.");
   } else {
-    const suggestedDomain = findLikelyDomainTypo(form.email.trim());
-    if (suggestedDomain) {
-      const localPart = form.email.trim().split("@")[0];
-      issues.push("Did you mean " + localPart + "@" + suggestedDomain + "? Please double-check your email for typos.");
+    const suggestion = findLikelyDomainTypo(form.email.trim());
+    if (suggestion) {
+      issues.push(`Did you mean ${suggestion}? Please double-check your email for typos.`);
     }
   }
 
@@ -424,6 +545,7 @@ const EMPTY_FORM: SraFormState = {
   sraDate:               "",
   sraTime:               "",
   sraVenue:              "",
+  selectedPositions:     [],
   firstName:             "",
   middleName:            "",
   lastName:              "",
@@ -449,15 +571,22 @@ const EMPTY_FORM: SraFormState = {
 };
 
 // PII fields stripped before writing the draft to localStorage — same
-// pattern as Jobs.tsx / Attendance.tsx / LraSchedules.tsx / JobFairSchedules.tsx.
-// They reset on refresh; everything else autosaves.
+// pattern as Jobs.tsx / JobFairSchedules.tsx / LraSchedules.tsx. They reset on
+// refresh; everything else autosaves.
 const SENSITIVE_FIELDS: (keyof SraFormState)[] = ["email", "contact", "address"];
 
 function loadForm(): SraFormState {
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
-    return { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<SraFormState>) };
+    const parsed = JSON.parse(raw) as Partial<SraFormState>;
+    const merged = { ...EMPTY_FORM, ...parsed };
+    // Drafts saved before position selection existed (or a corrupted value)
+    // must still give us a real string array.
+    merged.selectedPositions = Array.isArray(merged.selectedPositions)
+      ? merged.selectedPositions.filter((k): k is string => typeof k === "string")
+      : [];
+    return merged;
   } catch { return EMPTY_FORM; }
 }
 
@@ -498,10 +627,69 @@ export default function SraSchedules() {
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
 
+  // SRA events come from the admin-managed SRAEvents sheet (via Apps Script).
+  const [events, setEvents]             = useState<SraEvent[]>([]);
+  const [eventsStatus, setEventsStatus] = useState<SraEventsStatus>("loading");
+
   // Email verification state — intentionally NOT persisted to localStorage.
   // A page reload always requires re-verification, on purpose.
   const [emailVerified, setEmailVerified]         = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+
+  const loadEvents = useCallback(async () => {
+    setEventsStatus("loading");
+    const result = await fetchSraEvents();
+    if (result.success) {
+      setEvents(result.events);
+      setEventsStatus("ready");
+    } else {
+      setEventsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  // Keep a saved draft honest: if the event it points at was removed/deactivated
+  // by the admin (or an old hardcoded ID is still in localStorage), clear the
+  // selection; otherwise refresh its date/time/venue from the latest data and
+  // drop any ticked positions the admin has since removed.
+  useEffect(() => {
+    if (eventsStatus !== "ready" || !form.sraId || submitSuccess) return;
+    const match = events.find(e => e.id === form.sraId);
+    setForm(prev => {
+      if (!match) {
+        return {
+          ...prev,
+          sraId: "", sraName: "", sraDate: "", sraTime: "", sraVenue: "",
+          selectedPositions: [],
+        };
+      }
+
+      const validKeys = new Set(match.positions.map(positionKey));
+      const keptPositions = prev.selectedPositions.filter(k => validKeys.has(k));
+      const positionsUnchanged = keptPositions.length === prev.selectedPositions.length;
+
+      if (
+        prev.sraName  === match.name &&
+        prev.sraDate  === match.date &&
+        prev.sraTime  === match.time &&
+        prev.sraVenue === match.venue &&
+        positionsUnchanged
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        sraName:           match.name,
+        sraDate:           match.date,
+        sraTime:           match.time,
+        sraVenue:          match.venue,
+        selectedPositions: keptPositions,
+      };
+    });
+  }, [events, eventsStatus, form.sraId, submitSuccess]);
 
   useEffect(() => {
     const mq     = window.matchMedia("(max-width: 900px)");
@@ -523,7 +711,13 @@ export default function SraSchedules() {
     }
   }, [submitSuccess]);
 
-  const issues = attempted ? getSraIssues(form, emailVerified) : [];
+  // Whether the chosen event lists positions (then at least one must be ticked).
+  const selectedEvent     = events.find(e => e.id === form.sraId);
+  const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
+
+  const issues = attempted
+    ? getSraIssues(form, emailVerified, eventHasPositions)
+    : [];
 
   const updateForm = (patch: Partial<SraFormState>) => {
     setForm(prev => ({ ...prev, ...patch }));
@@ -540,7 +734,22 @@ export default function SraSchedules() {
     setSubmitError(null);
   };
 
-  const handleSelectSra = (event: { id: string; name: string; date: string; time: string; venue: string }) => {
+  // Ticks / unticks one position. `key` comes from positionKey().
+  const togglePosition = (key: string) => {
+    setForm(prev => ({
+      ...prev,
+      selectedPositions: prev.selectedPositions.includes(key)
+        ? prev.selectedPositions.filter(k => k !== key)
+        : [...prev.selectedPositions, key],
+    }));
+    setSubmitError(null);
+  };
+
+  const handleSelectSra = (event: SraEvent) => {
+    // Registration for an event can close while the page is open — don't let a
+    // stale card start a registration the server would reject anyway.
+    if (isDeadlinePassed(event.deadline)) return;
+
     setForm(prev => ({
       ...prev,
       sraId:    event.id,
@@ -548,6 +757,8 @@ export default function SraSchedules() {
       sraDate:  event.date,
       sraTime:  event.time,
       sraVenue: event.venue,
+      // Ticked positions belong to ONE event; keep them only if it's the same event.
+      selectedPositions: prev.sraId === event.id ? prev.selectedPositions : [],
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -559,14 +770,16 @@ export default function SraSchedules() {
   const handleBackToEvents = () => {
     setForm(prev => ({
       ...prev,
-      sraId:    "",
-      sraName:  "",
-      sraDate:  "",
-      sraTime:  "",
-      sraVenue: "",
+      sraId:             "",
+      sraName:           "",
+      sraDate:           "",
+      sraTime:           "",
+      sraVenue:          "",
+      selectedPositions: [],
     }));
     setAttempted(false);
     setSubmitError(null);
+    void loadEvents(); // pick up anything the admin changed meanwhile
   };
 
   // Called by the inline email-verification widget once the OTP is
@@ -600,18 +813,18 @@ export default function SraSchedules() {
       return;
     }
 
-    const validationIssues = getSraIssues(form, emailVerified);
+    if (!form.sraId) {
+      setSubmitError("Please choose a recruitment activity first.");
+      return;
+    }
+
+    const validationIssues = getSraIssues(form, emailVerified, eventHasPositions);
     if (validationIssues.length > 0) return;
 
     setSubmitting(true);
 
-    const payload = buildSraPayload(form, verificationToken);
-    console.log("Submitting SRA payload:", JSON.stringify(payload, null, 2));
-
     const result = await submitSra(form, verificationToken);
     setSubmitting(false);
-
-    console.log("SRA submit result:", result);
 
     if (result.success) {
       saveSubmitted();
@@ -634,6 +847,8 @@ export default function SraSchedules() {
   return (
     <SraSchedulesDesign
       form={form}
+      events={events}
+      eventsStatus={eventsStatus}
       issues={issues}
       attempted={attempted}
       submitting={submitting}
@@ -644,8 +859,10 @@ export default function SraSchedules() {
       emailVerified={emailVerified}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
+      onTogglePosition={togglePosition}
       onSelectSra={handleSelectSra}
       onBackToEvents={handleBackToEvents}
+      onReloadEvents={() => { void loadEvents(); }}
       onEmailVerified={handleEmailVerified}
       onChangeEmail={handleChangeEmail}
       onSubmit={handleSubmit}

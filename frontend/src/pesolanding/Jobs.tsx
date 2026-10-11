@@ -126,7 +126,7 @@ export const DEGREE_OPTIONS = [
 
 // ── Application Deadline ──────────────────────────────────────────────────────
 
-export const APPLICATION_DEADLINE = "2026-10-10";
+export const APPLICATION_DEADLINE = "2026-10-30";
 
 export function isApplicationClosed(): boolean {
   const now      = new Date();

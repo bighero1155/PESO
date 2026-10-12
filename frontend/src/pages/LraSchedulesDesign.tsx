@@ -559,6 +559,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   style={{ ...inputStyle, border: "1.5px solid rgba(192,21,26,0.4)", background: "rgba(192,21,26,0.03)", fontSize: "0.9rem" }}
                   placeholder="e.g. BS Geodetic Engineering"
                   value={ownText}
+                  maxLength={150}
                   onChange={e => { const val = e.target.value.toUpperCase(); setOwnText(val); onChange(val); }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
@@ -686,6 +687,7 @@ function InlineEmailVerification({
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input
           type="email"
+          maxLength={200}
           inputMode="email"
           autoCapitalize="none"
           autoCorrect="off"
@@ -1655,6 +1657,17 @@ export default function LraSchedulesDesign({
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => issues.includes(msg));
 
+  // Birthday picker limits (Philippine time): applicants must be 15 to 100 years old.
+  // getLraIssues() and the server enforce the same range.
+  const todayManila = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+  const birthdayMax = `${Number(todayManila.slice(0, 4)) - 15}${todayManila.slice(4)}`;
+  const birthdayMin = `${Number(todayManila.slice(0, 4)) - 100}${todayManila.slice(4)}`;
+
+  const birthdayIssue = issues.find(i =>
+    i === "Birthday is required." || i === "Birthday is not a valid date." ||
+    i === "Birthday can't be in the future." || i.startsWith("Applicants must be at least")
+  );
+
   const lraSelected   = !!form.lraId;
   const selectedEvent = events.find(e => e.id === form.lraId);
   const selectedClosed = !!selectedEvent && isDeadlinePassed(selectedEvent.deadline);
@@ -1834,14 +1847,14 @@ export default function LraSchedulesDesign({
 
                   {/* Name */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+                    <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.", "First name is not valid.") ? (hasIssue("First name is not valid.") ? "First name is not valid." : "First name is required.") : undefined}>
+                      <input style={fieldInputStyle(hasIssue("First name is required.", "First name is not valid."))} maxLength={60} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
                     </Field>
-                    <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+                    <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.", "Middle name is not valid.") ? (hasIssue("Middle name is not valid.") ? "Middle name is not valid." : "Middle name is required.") : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Middle name is required.", "Middle name is not valid."))} maxLength={60} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
                     </Field>
-                    <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+                    <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.", "Last name is not valid.") ? (hasIssue("Last name is not valid.") ? "Last name is not valid." : "Last name is required.") : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Last name is required.", "Last name is not valid."))} maxLength={60} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
                     </Field>
                   </div>
 
@@ -1861,15 +1874,16 @@ export default function LraSchedulesDesign({
                         onChangeEmail={handleEmailChangeClick}
                       />
                     </Field>
-                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
-                      <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.", "Please enter a valid contact number.") ? (hasIssue("Please enter a valid contact number.") ? "Please enter a valid contact number." : "Contact number is required.") : undefined}>
+                      <input type="tel" inputMode="tel" autoComplete="tel" maxLength={30} style={fieldInputStyle(hasIssue("Contact number is required.", "Please enter a valid contact number."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
                     </Field>
                   </div>
 
                   {/* Address */}
-                  <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
+                  <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.", "Address is too long (maximum 300 characters).") ? (hasIssue("Address is too long (maximum 300 characters).") ? "Address is too long (maximum 300 characters)." : "Address is required.") : undefined}>
                     <input
-                      style={fieldInputStyle(hasIssue("Address is required."))}
+                      style={fieldInputStyle(hasIssue("Address is required.", "Address is too long (maximum 300 characters)."))}
+                      maxLength={300}
                       value={form.address}
                       autoComplete="street-address"
                       onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
@@ -1881,8 +1895,8 @@ export default function LraSchedulesDesign({
 
                   {/* Birthday + Gender + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
-                      <input type="date" style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={birthdayIssue}>
+                      <input type="date" min={birthdayMin} max={birthdayMax} style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
                     <Field label="Gender" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
@@ -1908,7 +1922,7 @@ export default function LraSchedulesDesign({
                     </Field>
                     {form.hasDisability === "Yes" && (
                       <Field label="Please specify (optional)" style={{ flex: isMobile ? "1 1 100%" : "2 1 240px" }}>
-                        <input style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
+                        <input maxLength={300} style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
                       </Field>
                     )}
                   </div>
@@ -1951,19 +1965,20 @@ export default function LraSchedulesDesign({
 
                   {/* School + Degree */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="School" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("School name is required.") ? "School name is required." : undefined}>
+                    <Field label="School" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("School name is required.", "School name is too long (maximum 150 characters).") ? (hasIssue("School name is too long (maximum 150 characters).") ? "School name is too long (maximum 150 characters)." : "School name is required.") : undefined}>
                       <input
-                        style={fieldInputStyle(hasIssue("School name is required."))}
+                        style={fieldInputStyle(hasIssue("School name is required.", "School name is too long (maximum 150 characters)."))}
+                        maxLength={150}
                         value={form.school}
                         onChange={e => onUpdateForm({ school: e.target.value.toUpperCase() })}
                         placeholder="E.G. FILAMER CHRISTIAN UNIVERSITY"
                       />
                     </Field>
-                    <Field label="Degree / Course" required hint="Pick from list or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Degree/Course is required.") ? "Degree/Course is required." : undefined}>
+                    <Field label="Degree / Course" required hint="Pick from list or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Degree/Course is required.", "Degree/Course is too long (maximum 150 characters).") ? (hasIssue("Degree/Course is too long (maximum 150 characters).") ? "Degree/Course is too long (maximum 150 characters)." : "Degree/Course is required.") : undefined}>
                       <DegreeCombobox
                         value={form.degree}
                         onChange={v => onUpdateForm({ degree: v })}
-                        hasError={hasIssue("Degree/Course is required.")}
+                        hasError={hasIssue("Degree/Course is required.", "Degree/Course is too long (maximum 150 characters).")}
                       />
                     </Field>
                   </div>
@@ -1972,11 +1987,11 @@ export default function LraSchedulesDesign({
 
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Preferred Occupation" required hint={eventHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                    <Field label="Preferred Occupation" required hint={eventHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters).") ? (hasIssue("Preferred occupation is too long (maximum 300 characters).") ? "Preferred occupation is too long (maximum 300 characters)." : "Preferred occupation is required.") : undefined}>
+                      <input maxLength={300} style={fieldInputStyle(hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters)."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
-                    <Field label="Preferred Work Location" required hint={eventHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                    <Field label="Preferred Work Location" required hint={eventHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters).") ? (hasIssue("Preferred work location is too long (maximum 200 characters).") ? "Preferred work location is too long (maximum 200 characters)." : "Preferred work location is required.") : undefined}>
+                      <input maxLength={200} style={fieldInputStyle(hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters)."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
 
@@ -1998,7 +2013,7 @@ export default function LraSchedulesDesign({
                       })}
                     </div>
                     {form.languages.includes("Others") && (
-                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
+                      <input maxLength={40} style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
                     )}
                   </Field>
 

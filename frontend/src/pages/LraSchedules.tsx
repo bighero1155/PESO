@@ -461,6 +461,45 @@ function findLikelyDomainTypo(email: string): string | null {
 export const LRA_POSITION_ISSUE =
   "Please select at least one position you're interested in.";
 
+// ── Field checks (mirror the rules in LraSchedules.gs) ────────────────────────
+// The server re-checks everything; these only give friendlier messages first.
+
+const LRA_MAX_EMAIL_LEN  = 200;
+const LRA_MIN_AGE        = 15;
+const LRA_MAX_AGE        = 100;
+const LRA_NAME_BAD_CHARS = /[<>{}[\]\\|^~`$%*=;"@]/;
+
+/** A name needs at least one letter, no markup/formula characters, and at most 60 characters. */
+function isValidPersonName(v: string): boolean {
+  const t = v.trim();
+  return t.length <= 60 && /\p{L}/u.test(t) && !LRA_NAME_BAD_CHARS.test(t);
+}
+
+/** Digits, spaces, + ( ) - only, with 7 to 15 digits. */
+function isValidContactNumber(v: string): boolean {
+  if (!/^[0-9 ()+-]+$/.test(v) || v.length > 30) return false;
+  const digits = v.replace(/\D/g, "").length;
+  return digits >= 7 && digits <= 15;
+}
+
+/** Returns a message if the birthday is not a real date, is in the future, or gives an age outside 15–100. */
+function getBirthdayIssue(birthday: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday);
+  if (!m) return "Birthday is not a valid date.";
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+    return "Birthday is not a valid date.";
+  }
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }); // YYYY-MM-DD
+  if (birthday > today) return "Birthday can't be in the future.";
+  const ty = Number(today.slice(0, 4));
+  const tail = today.slice(4);
+  if (birthday > `${ty - LRA_MIN_AGE}${tail}`) return `Applicants must be at least ${LRA_MIN_AGE} years old.`;
+  if (birthday < `${ty - LRA_MAX_AGE}${tail}`) return "Birthday is not a valid date.";
+  return null;
+}
+
 /**
  * `emailVerified` is required (not optional) so every call site is forced to
  * think about whether verification has happened yet — see
@@ -487,11 +526,16 @@ export function getLraIssues(
   }
 
   if (!form.firstName.trim())  issues.push("First name is required.");
+  else if (!isValidPersonName(form.firstName)) issues.push("First name is not valid.");
   if (!form.middleName.trim()) issues.push("Middle name is required.");
+  else if (!isValidPersonName(form.middleName)) issues.push("Middle name is not valid.");
   if (!form.lastName.trim())   issues.push("Last name is required.");
+  else if (!isValidPersonName(form.lastName)) issues.push("Last name is not valid.");
 
   if (!form.email.trim()) {
     issues.push("Email address is required.");
+  } else if (form.email.trim().length > LRA_MAX_EMAIL_LEN) {
+    issues.push("Email address is too long.");
   } else if (!isEmail(form.email.trim())) {
     issues.push("Please enter a valid email address.");
   } else if (isDisposableEmail(form.email.trim())) {
@@ -504,8 +548,14 @@ export function getLraIssues(
   }
 
   if (!form.contact.trim())           issues.push("Contact number is required.");
+  else if (!isValidContactNumber(form.contact.trim())) issues.push("Please enter a valid contact number.");
   if (!form.address.trim())           issues.push("Address is required.");
+  else if (form.address.trim().length > 300) issues.push("Address is too long (maximum 300 characters).");
   if (!form.birthday.trim())          issues.push("Birthday is required.");
+  else {
+    const birthdayIssue = getBirthdayIssue(form.birthday);
+    if (birthdayIssue) issues.push(birthdayIssue);
+  }
   if (!form.gender.trim())            issues.push("Gender is required.");
   if (!form.civilStatus.trim())       issues.push("Civil status is required.");
   if (!form.hasDisability.trim())     issues.push("Please indicate if you have a disability.");
@@ -515,10 +565,14 @@ export function getLraIssues(
 
   if (!form.educationalAttainment.trim()) issues.push("Educational attainment is required.");
   if (!form.school.trim())                issues.push("School name is required.");
+  else if (form.school.trim().length > 150) issues.push("School name is too long (maximum 150 characters).");
   if (!form.degree.trim())                issues.push("Degree/Course is required.");
+  else if (form.degree.trim().length > 150) issues.push("Degree/Course is too long (maximum 150 characters).");
 
   if (!form.preferredOccupation.trim())   issues.push("Preferred occupation is required.");
+  else if (form.preferredOccupation.trim().length > 300) issues.push("Preferred occupation is too long (maximum 300 characters).");
   if (!form.preferredWorkLocation.trim()) issues.push("Preferred work location is required.");
+  else if (form.preferredWorkLocation.trim().length > 200) issues.push("Preferred work location is too long (maximum 200 characters).");
 
   if (form.languages.length === 0) {
     issues.push("Please select at least one language you're proficient in.");

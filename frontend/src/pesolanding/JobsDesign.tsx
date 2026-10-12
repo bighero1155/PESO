@@ -15,6 +15,7 @@ import {
   LANGUAGE_OPTIONS,
   DEGREE_OPTIONS,
   JOBS_SUBMIT_URL,
+  LIMITS,
   isValidGDriveLink,
   getStep1Issues,
   getMatchPercent,
@@ -597,6 +598,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
               <div style={{ padding: "0 10px 10px", animation: "expandDown 0.14s ease both" }}>
                 <input
                   ref={ownInputRef}
+                  maxLength={LIMITS.degree}
                   style={{
                     ...inputStyle,
                     border: "1.5px solid rgba(192,21,26,0.4)",
@@ -736,6 +738,7 @@ function InlineEmailVerification({
           inputMode="email"
           autoCapitalize="none"
           autoCorrect="off"
+          maxLength={LIMITS.email}
           value={email}
           onChange={e => setEmail(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
@@ -1473,6 +1476,20 @@ function Step1Card({
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => step1Issues.includes(msg));
 
+  // First issue whose text starts with any of the given prefixes (or undefined).
+  // Used for fields that can fail in more than one way (required / invalid / too long).
+  const firstIssue = (...prefixes: string[]) =>
+    step1Issues.find(i => prefixes.some(p => i.startsWith(p)));
+
+  const firstNameIssue  = firstIssue("First name");
+  const middleNameIssue = firstIssue("Middle name");
+  const lastNameIssue   = firstIssue("Last name");
+  const contactIssue    = firstIssue("Contact number", "Please enter a valid contact number");
+  const addressIssue    = firstIssue("Address");
+  const birthdayIssue   = firstIssue("Birthday", "Please enter a valid birthday", "You must be at least");
+  const occupationIssue = firstIssue("Preferred occupation");
+  const locationIssue   = firstIssue("Preferred work location");
+
   return (
     <>
       <span style={labelCaps}>Step 1 of 2</span>
@@ -1486,14 +1503,14 @@ function Step1Card({
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <Field label="First Name" required style={{ flex: "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+          <Field label="First Name" required style={{ flex: "1 1 200px" }} error={firstNameIssue}>
+            <input style={fieldInputStyle(!!firstNameIssue)} value={form.firstName} maxLength={LIMITS.name} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
           </Field>
-          <Field label="Middle Name" required style={{ flex: "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+          <Field label="Middle Name" required style={{ flex: "1 1 160px" }} error={middleNameIssue}>
+            <input style={fieldInputStyle(!!middleNameIssue)} value={form.middleName} maxLength={LIMITS.name} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
           </Field>
-          <Field label="Last Name" required style={{ flex: "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-            <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+          <Field label="Last Name" required style={{ flex: "1 1 200px" }} error={lastNameIssue}>
+            <input style={fieldInputStyle(!!lastNameIssue)} value={form.lastName} maxLength={LIMITS.name} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
           </Field>
         </div>
 
@@ -1512,15 +1529,16 @@ function Step1Card({
               onChangeEmail={handleEmailChangeClick}
             />
           </Field>
-          <Field label="Contact Number" required style={{ flex: "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
-            <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+          <Field label="Contact Number" required style={{ flex: "1 1 180px" }} error={contactIssue}>
+            <input type="tel" inputMode="tel" autoComplete="tel" maxLength={LIMITS.contact} style={fieldInputStyle(!!contactIssue)} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
           </Field>
         </div>
 
-        <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
+        <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={addressIssue}>
           <input
-            style={fieldInputStyle(hasIssue("Address is required."))}
+            style={fieldInputStyle(!!addressIssue)}
             value={form.address}
+            maxLength={LIMITS.address}
             autoComplete="street-address"
             onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
             placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
@@ -1530,8 +1548,8 @@ function Step1Card({
         <SectionDivider title="Personal Profile" />
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <Field label="Birthday" required style={{ flex: "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
-            <input type="date" style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+          <Field label="Birthday" required style={{ flex: "1 1 180px" }} error={birthdayIssue}>
+            <input type="date" style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
           </Field>
           <Field label="Sex" required style={{ flex: "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
             <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
@@ -1556,7 +1574,7 @@ function Step1Card({
           </Field>
           {form.hasDisability === "Yes" && (
             <Field label="Please specify (optional)" style={{ flex: "2 1 240px" }}>
-              <input style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
+              <input style={inputStyle} value={form.disabilityDetails} maxLength={LIMITS.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
             </Field>
           )}
         </div>
@@ -1593,21 +1611,23 @@ function Step1Card({
         </datalist>
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <Field label="Preferred Occupation" required hint="Pick a suggestion or type your own" style={{ flex: "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+          <Field label="Preferred Occupation" required hint="Pick a suggestion or type your own" style={{ flex: "1 1 240px" }} error={occupationIssue}>
             <input
               list="peso-occupation-options"
               autoComplete="off"
-              style={fieldInputStyle(hasIssue("Preferred occupation is required."))}
+              maxLength={LIMITS.occupation}
+              style={fieldInputStyle(!!occupationIssue)}
               value={form.preferredOccupation}
               onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })}
               placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER"
             />
           </Field>
-          <Field label="Preferred Work Location" required hint="Pick a suggestion or type your own" style={{ flex: "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+          <Field label="Preferred Work Location" required hint="Pick a suggestion or type your own" style={{ flex: "1 1 240px" }} error={locationIssue}>
             <input
               list="peso-location-options"
               autoComplete="off"
-              style={fieldInputStyle(hasIssue("Preferred work location is required."))}
+              maxLength={LIMITS.location}
+              style={fieldInputStyle(!!locationIssue)}
               value={form.preferredWorkLocation}
               onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })}
               placeholder="E.G. ROXAS CITY, CAPIZ"
@@ -1632,7 +1652,7 @@ function Step1Card({
             })}
           </div>
           {form.languages.includes("Others") && (
-            <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputStyle.border as string }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
+            <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputStyle.border as string }} value={form.otherLanguage} maxLength={LIMITS.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
           )}
         </Field>
 
@@ -1759,8 +1779,14 @@ function Step2Card({
         </Field>
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <Field label="School" required style={{ flex: "1 1 240px" }} error={schoolError ? "School name is required." : undefined}>
-            <input style={fieldInputStyle(schoolError)} value={form.school} onChange={e => onUpdateForm({ school: e.target.value })} placeholder="e.g. Filamer Christian University" />
+                    <Field label="School" required style={{ flex: "1 1 240px" }} error={schoolError ? "School name is required." : undefined}>
+            <input
+              style={fieldInputStyle(schoolError)}
+              value={form.school}
+              maxLength={LIMITS.school}
+              onChange={e => onUpdateForm({ school: e.target.value })}
+              placeholder="e.g. Filamer Christian University"
+            />
           </Field>
 
           <Field
@@ -1791,11 +1817,12 @@ function Step2Card({
           }
         >
           <div style={{ position: "relative" }}>
-            <input
+                        <input
               type="url"
               inputMode="url"
               autoCapitalize="none"
               autoCorrect="off"
+              maxLength={LIMITS.resume}          
               style={{ ...inputStyle, paddingRight: resumeTrimmed ? "40px" : "14px", border: resumeError ? "1.5px solid #c0151a" : resumeTrimmed ? resumeValid ? "1.5px solid #3fae5a" : "1.5px solid #c0151a" : inputBorder, transition: "border-color 0.2s" }}
               value={form.resumeLink}
               onChange={e => onUpdateForm({ resumeLink: e.target.value })}

@@ -124,6 +124,36 @@ export const DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
+// ── Field limits & format rules ───────────────────────────────────────────────
+// These mirror the checks in Jobs.gs, so mistakes are caught in the browser
+// before a round trip. The server still enforces all of them. If you change a
+// number here, change it in Jobs.gs too (and the maxLength on the inputs in
+// JobsDesign.tsx comes from LIMITS).
+
+export const LIMITS = {
+  name: 60,
+  email: 254,
+  contact: 20,
+  address: 300,
+  disabilityDetails: 300,
+  occupation: 100,
+  location: 100,
+  school: 150,
+  degree: 150,
+  otherLanguage: 40,
+  resume: 500,
+} as const;
+
+// Names: no digits and none of the symbols that never belong in a name
+// (keeps Ñ, hyphens, apostrophes, periods and "N/A").
+const NAME_RE = /^[^0-9<>=@#$%^&*()[\]{}|\\~"`;:?!+_]+$/;
+
+// Phone: digits, spaces, +, -, () — 7 to 20 characters, starting with a digit or +.
+const PHONE_RE = /^[+0-9][0-9 ()+-]{6,19}$/;
+
+export const MIN_APPLICANT_AGE = 18;
+export const MAX_APPLICANT_AGE = 100;
+
 // ── Application Deadline ──────────────────────────────────────────────────────
 
 export const APPLICATION_DEADLINE = "2026-10-30";
@@ -336,16 +366,27 @@ export function findLikelyDomainTypo(value: string): string | null {
   return null;
 }
 
+/**
+ * Google Drive / Docs link that points at a real file or folder. Same rule as
+ * isDriveLink_ in Jobs.gs: https only, a Drive/Docs host, a file or folder id of
+ * at least 10 characters, no spaces, and no longer than LIMITS.resume.
+ */
 export function isValidGDriveLink(value: string): boolean {
+  const v = value.trim();
+  if (!v || v.length > LIMITS.resume || /\s/.test(v)) return false;
+
   try {
-    const url  = new URL(value.trim());
+    const url  = new URL(v);
+    if (url.protocol !== "https:") return false;
+
     const host = url.hostname.toLowerCase();
     if (host !== "drive.google.com" && host !== "docs.google.com") return false;
+
     if (host === "drive.google.com") {
       return (
         /^\/file\/d\/[A-Za-z0-9_-]{10,}/.test(url.pathname) ||
         /^\/drive\/folders\/[A-Za-z0-9_-]{10,}/.test(url.pathname) ||
-        !!url.searchParams.get("id")
+        /^[A-Za-z0-9_-]{10,}$/.test(url.searchParams.get("id") ?? "")
       );
     }
     if (host === "docs.google.com") {
@@ -361,11 +402,20 @@ export function isValidGDriveLink(value: string): boolean {
 
 // ── Age helpers ───────────────────────────────────────────────────────────────
 
-export const MIN_APPLICANT_AGE = 18;
+/** True only for a real calendar date written as YYYY-MM-DD (rejects 2000-02-31). */
+export function isRealIsoDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
 
 export function calculateAge(birthday: string): number | null {
   const trimmed = birthday.trim();
-  if (!trimmed) return null;
+  if (!trimmed || !isRealIsoDate(trimmed)) return null;
 
   const dob = new Date(trimmed + "T00:00:00");
   if (isNaN(dob.getTime())) return null;
@@ -391,9 +441,25 @@ export function getStep1Issues(form: FormState, emailVerified: boolean): string[
   if (!form.middleName.trim()) issues.push("Middle name is required.");
   if (!form.lastName.trim())  issues.push("Last name is required.");
 
+  // Names: no digits or symbols, and within the length limit.
+  const nameParts: [string, string][] = [
+    ["First name", form.firstName],
+    ["Middle name", form.middleName],
+    ["Last name", form.lastName],
+  ];
+  for (const [label, value] of nameParts) {
+    const v = value.trim();
+    if (!v) continue;
+    if (v.length > LIMITS.name) {
+      issues.push(`${label} is too long (maximum ${LIMITS.name} characters).`);
+    } else if (!NAME_RE.test(v)) {
+      issues.push(`${label} contains invalid characters.`);
+    }
+  }
+
   if (!form.email.trim()) {
     issues.push("Email address is required.");
-  } else if (!isEmail(form.email.trim())) {
+  } else if (form.email.trim().length > LIMITS.email || !isEmail(form.email.trim())) {
     issues.push("Please enter a valid email address.");
   } else if (isDisposableEmail(form.email.trim())) {
     issues.push("Temporary/disposable email addresses are not allowed. Please use a permanent email.");
@@ -405,14 +471,23 @@ export function getStep1Issues(form: FormState, emailVerified: boolean): string[
     }
   }
 
-  if (!form.contact.trim()) issues.push("Contact number is required.");
-  if (!form.address.trim()) issues.push("Address is required.");
+  if (!form.contact.trim()) {
+    issues.push("Contact number is required.");
+  } else if (!PHONE_RE.test(form.contact.trim())) {
+    issues.push("Please enter a valid contact number (digits, +, spaces or dashes).");
+  }
+
+  if (!form.address.trim()) {
+    issues.push("Address is required.");
+  } else if (form.address.trim().length > LIMITS.address) {
+    issues.push(`Address is too long (maximum ${LIMITS.address} characters).`);
+  }
 
   if (!form.birthday.trim()) {
     issues.push("Birthday is required.");
   } else {
     const age = calculateAge(form.birthday);
-    if (age === null) {
+    if (age === null || age > MAX_APPLICANT_AGE) {
       issues.push("Please enter a valid birthday.");
     } else if (age < MIN_APPLICANT_AGE) {
       issues.push(`You must be at least ${MIN_APPLICANT_AGE} years old to apply.`);
@@ -425,8 +500,19 @@ export function getStep1Issues(form: FormState, emailVerified: boolean): string[
   if (!form.employmentStatus.trim()) issues.push("Employment status is required.");
   if (!form.ofwStatus.trim()) issues.push("OFW status is required.");
   if (!form.fourPsBeneficiary.trim()) issues.push("Please indicate if you are a 4Ps beneficiary.");
-  if (!form.preferredOccupation.trim()) issues.push("Preferred occupation is required.");
-  if (!form.preferredWorkLocation.trim()) issues.push("Preferred work location is required.");
+
+  if (!form.preferredOccupation.trim()) {
+    issues.push("Preferred occupation is required.");
+  } else if (form.preferredOccupation.trim().length > LIMITS.occupation) {
+    issues.push(`Preferred occupation is too long (maximum ${LIMITS.occupation} characters).`);
+  }
+
+  if (!form.preferredWorkLocation.trim()) {
+    issues.push("Preferred work location is required.");
+  } else if (form.preferredWorkLocation.trim().length > LIMITS.location) {
+    issues.push(`Preferred work location is too long (maximum ${LIMITS.location} characters).`);
+  }
+
   if (form.languages.length === 0) issues.push("Please select at least one language you're proficient in.");
   if (form.languages.includes("Others") && !form.otherLanguage.trim()) {
     issues.push("Please specify your other language(s).");
@@ -438,8 +524,17 @@ export function getStep1Issues(form: FormState, emailVerified: boolean): string[
 export function getPersonalIssues(form: FormState, emailVerified: boolean): string[] {
   const issues = getStep1Issues(form, emailVerified);
 
-  if (!form.school.trim()) issues.push("School name is required.");
-  if (!form.degree.trim()) issues.push("Degree/Course is required.");
+  if (!form.school.trim()) {
+    issues.push("School name is required.");
+  } else if (form.school.trim().length > LIMITS.school) {
+    issues.push(`School name is too long (maximum ${LIMITS.school} characters).`);
+  }
+
+  if (!form.degree.trim()) {
+    issues.push("Degree/Course is required.");
+  } else if (form.degree.trim().length > LIMITS.degree) {
+    issues.push(`Degree/Course is too long (maximum ${LIMITS.degree} characters).`);
+  }
 
   if (!form.resumeLink.trim()) {
     issues.push("Resume link is required.");

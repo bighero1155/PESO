@@ -16,6 +16,10 @@ import {
   SRA_LANGUAGE_OPTIONS,
   SRA_SUBMIT_URL,
   SRA_POSITION_ISSUE,
+  SRA_LIMITS,        // [VALIDATION]
+  SRA_MIN_AGE,       // [VALIDATION]
+  SRA_MAX_AGE,       // [VALIDATION]
+  getBirthdayIssue,  // [VALIDATION]
   isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
@@ -171,6 +175,21 @@ const RESPONSIVE_CSS = `
 
 function fieldInputStyle(hasError: boolean): React.CSSProperties {
   return { ...inputStyle, border: hasError ? "1.5px solid #c0151a" : inputBorder };
+}
+
+/**
+ * [VALIDATION] Earliest and latest birthday the date picker offers: the oldest
+ * and youngest ages the server accepts (SRA_MAX_AGE / SRA_MIN_AGE). The picker
+ * only guides the applicant; the real check is getBirthdayIssue and the server.
+ */
+function birthdayPickerBounds(): { min: string; max: string } {
+  const iso = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+  const now = new Date();
+  const youngest = new Date(now);
+  youngest.setFullYear(now.getFullYear() - SRA_MIN_AGE);
+  const oldest = new Date(now);
+  oldest.setFullYear(now.getFullYear() - SRA_MAX_AGE);
+  return { min: iso(oldest), max: iso(youngest) };
 }
 
 function Field({
@@ -524,6 +543,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
               style={{ ...inputStyle, background: "#f8f7fc", fontSize: "0.88rem", padding: "7px 10px" }}
               placeholder="Search courses…"
               value={query}
+              maxLength={100}
               onChange={e => setQuery(e.target.value)}
               autoComplete="off"
             />
@@ -559,6 +579,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   style={{ ...inputStyle, border: "1.5px solid rgba(192,21,26,0.4)", background: "rgba(192,21,26,0.03)", fontSize: "0.9rem" }}
                   placeholder="e.g. BS Geodetic Engineering"
                   value={ownText}
+                  maxLength={SRA_LIMITS.degree}
                   onChange={e => { const val = e.target.value.toUpperCase(); setOwnText(val); onChange(val); }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
@@ -690,6 +711,7 @@ function InlineEmailVerification({
           autoCapitalize="none"
           autoCorrect="off"
           value={email}
+          maxLength={SRA_LIMITS.email}
           onChange={e => setEmail(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
           placeholder="juandelacruz@gmail.com"
@@ -1184,6 +1206,7 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
                 <input
                   type="text"
                   value={search}
+                  maxLength={100}
                   onChange={e => setSearch(e.target.value)}
                   placeholder="Search position, company, skill…"
                   style={filterInputStyle}
@@ -1654,6 +1677,14 @@ export default function SraSchedulesDesign({
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => issues.includes(msg));
 
+  // [VALIDATION] Birthday and contact can now fail in more than one way
+  // (missing, invalid, too young...), so show whichever message applies.
+  const birthdayIssue = attempted ? getBirthdayIssue(form.birthday) : null;
+  const contactIssue  = issues.find(i =>
+    i === "Contact number is required." || i === "Please enter a valid contact number."
+  );
+  const bounds = birthdayPickerBounds();
+
   const sraSelected   = !!form.sraId;
   const selectedEvent = events.find(e => e.id === form.sraId);
   const selectedClosed = !!selectedEvent && isDeadlinePassed(selectedEvent.deadline);
@@ -1668,6 +1699,10 @@ export default function SraSchedulesDesign({
 
   // ── Auto-fill Preferred Occupation / Work Location from ticked positions ──
   // Occupation = unique position names (in tick order). Location = the event's venue.
+  // [VALIDATION] Both are capped to the server's limits (SRA_LIMITS), so ticking
+  // many positions can't push the auto-filled text past what the server accepts.
+  // Names that no longer fit are left out of the text (the positions themselves
+  // are still selected and sent separately).
   const buildAutoFill = (keys: string[]) => {
     if (!selectedEvent) return { occupation: "", location: "" };
     const picked = keys
@@ -1676,14 +1711,22 @@ export default function SraSchedulesDesign({
 
     const seen = new Set<string>();
     const names: string[] = [];
+    let used = 0;
     for (const p of picked) {
       const name = p.position.trim().toUpperCase();
-      if (name && !seen.has(name)) { seen.add(name); names.push(name); }
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      const needed = name.length + (names.length ? 2 : 0); // ", " separator
+      if (used + needed > SRA_LIMITS.occupation) continue;
+      names.push(name);
+      used += needed;
     }
 
     return {
       occupation: names.join(", "),
-      location:   picked.length ? selectedEvent.venue.trim().toUpperCase() : "",
+      location:   picked.length
+        ? selectedEvent.venue.trim().toUpperCase().slice(0, SRA_LIMITS.location)
+        : "",
     };
   };
 
@@ -1834,13 +1877,13 @@ export default function SraSchedulesDesign({
                   {/* Name */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} maxLength={SRA_LIMITS.name} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
                     </Field>
                     <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} maxLength={SRA_LIMITS.name} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
                     </Field>
                     <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} maxLength={SRA_LIMITS.name} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
                     </Field>
                   </div>
 
@@ -1860,8 +1903,8 @@ export default function SraSchedulesDesign({
                         onChangeEmail={handleEmailChangeClick}
                       />
                     </Field>
-                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
-                      <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={contactIssue}>
+                      <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(!!contactIssue)} value={form.contact} maxLength={SRA_LIMITS.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
                     </Field>
                   </div>
 
@@ -1870,6 +1913,7 @@ export default function SraSchedulesDesign({
                     <input
                       style={fieldInputStyle(hasIssue("Address is required."))}
                       value={form.address}
+                      maxLength={SRA_LIMITS.address}
                       autoComplete="street-address"
                       onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
                       placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
@@ -1880,8 +1924,8 @@ export default function SraSchedulesDesign({
 
                   {/* Birthday + Gender + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
-                      <input type="date" style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={birthdayIssue ?? undefined}>
+                      <input type="date" min={bounds.min} max={bounds.max} style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
                     <Field label="Gender" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
@@ -1907,7 +1951,7 @@ export default function SraSchedulesDesign({
                     </Field>
                     {form.hasDisability === "Yes" && (
                       <Field label="Please specify (optional)" style={{ flex: isMobile ? "1 1 100%" : "2 1 240px" }}>
-                        <input style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
+                        <input style={inputStyle} value={form.disabilityDetails} maxLength={SRA_LIMITS.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
                       </Field>
                     )}
                   </div>
@@ -1954,6 +1998,7 @@ export default function SraSchedulesDesign({
                       <input
                         style={fieldInputStyle(hasIssue("School name is required."))}
                         value={form.school}
+                        maxLength={SRA_LIMITS.school}
                         onChange={e => onUpdateForm({ school: e.target.value.toUpperCase() })}
                         placeholder="E.G. FILAMER CHRISTIAN UNIVERSITY"
                       />
@@ -1972,10 +2017,10 @@ export default function SraSchedulesDesign({
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Preferred Occupation" required hint={eventHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={SRA_LIMITS.occupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
                     <Field label="Preferred Work Location" required hint={eventHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={SRA_LIMITS.location} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
 
@@ -1997,7 +2042,7 @@ export default function SraSchedulesDesign({
                       })}
                     </div>
                     {form.languages.includes("Others") && (
-                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
+                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} maxLength={SRA_LIMITS.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
                     )}
                   </Field>
 

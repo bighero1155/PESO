@@ -134,6 +134,8 @@ export const SRA_DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
+// These option lists are mirrored by the ALLOWED_* lists in SraSchedules.gs.
+// If you change one here, change it there too, or the server will reject it.
 export const SRA_GENDER_OPTIONS     = ["Male", "Female"];
 export const SRA_CIVIL_OPTIONS      = ["Single", "Married", "Widowed", "Separated", "Divorced"];
 export const SRA_DISABILITY_OPTIONS = ["None", "Yes"];
@@ -141,6 +143,70 @@ export const SRA_EMPLOYMENT_OPTIONS = ["Employed", "Unemployed"];
 export const SRA_OFW_OPTIONS        = ["Yes", "No"];
 export const SRA_FOURPS_OPTIONS     = ["Yes", "No"];
 export const SRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
+
+// ── Field limits (same numbers as cleanSraSubmission_ in SraSchedules.gs) ─────
+// The server enforces these for real; checking them here just lets the
+// applicant see the problem before submitting. The design file can also use
+// SRA_LIMITS for maxLength on the inputs.
+
+export const SRA_LIMITS = {
+  name:              100,
+  email:             254,
+  contact:           40,
+  address:           300,
+  disabilityDetails: 300,
+  school:            200,
+  degree:            200,
+  occupation:        200,
+  location:          200,
+  otherLanguage:     100,
+} as const;
+
+export const SRA_MIN_AGE = 15;
+export const SRA_MAX_AGE = 100;
+
+/** True only for a real calendar date written as YYYY-MM-DD. */
+function isValidIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Today's date as YYYY-MM-DD in Philippine time. */
+function todayPH(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+}
+
+/**
+ * Returns a message when the birthday is not acceptable, or null when it is.
+ * Same rules as validateBirthday_ on the server: real date, not in the future,
+ * and an age between SRA_MIN_AGE and SRA_MAX_AGE.
+ */
+export function getBirthdayIssue(birthday: string): string | null {
+  const s = birthday.trim();
+  if (!s) return "Birthday is required.";
+  if (!isValidIsoDate(s)) return "Birthday is not a valid date.";
+
+  const today = todayPH();
+  if (s > today) return "Birthday can't be in the future.";
+
+  const [by, bm, bd] = s.split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) age--;
+
+  if (age < SRA_MIN_AGE) return `Applicants must be at least ${SRA_MIN_AGE} years old.`;
+  if (age > SRA_MAX_AGE) return "Birthday is not valid.";
+  return null;
+}
+
+/** Digits with optional + ( ) - and spaces, 7 to 15 digits in total. */
+export function isValidContact(value: string): boolean {
+  const s = value.trim();
+  const digits = s.replace(/\D/g, "");
+  return /^[+0-9][0-9 ()+-]*$/.test(s) && digits.length >= 7 && digits.length <= 15;
+}
 
 // ── Registration deadline (per event) ─────────────────────────────────────────
 // Each SRA event carries its own deadline, set by the admin in the Master
@@ -345,7 +411,7 @@ export function buildSraPayload(form: SraFormState, verificationToken: string) {
     email:                 form.email.trim(),
     contact:               form.contact.trim(),
     address:               form.address.trim(),
-    birthday:              form.birthday,
+    birthday:              form.birthday.trim(),
     gender:                form.gender,
     civilStatus:           form.civilStatus,
     hasDisability:         form.hasDisability,
@@ -478,6 +544,17 @@ export function getSraIssues(
 ): string[] {
   const issues: string[] = [];
 
+  // Adds a "too long" message when a trimmed value is over its limit.
+  const checkLength = (value: string, max: number, label: string) => {
+    if (value.trim().length > max) issues.push(`${label} is too long (${max} characters max).`);
+  };
+
+  // Adds a message when a value is not one of the allowed options (empty is
+  // handled by the "required" checks, so it is skipped here).
+  const checkOption = (value: string, allowed: string[], label: string) => {
+    if (value.trim() && !allowed.includes(value)) issues.push(`Please choose a valid ${label}.`);
+  };
+
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
   }
@@ -489,9 +566,14 @@ export function getSraIssues(
   if (!form.firstName.trim())  issues.push("First name is required.");
   if (!form.middleName.trim()) issues.push("Middle name is required.");
   if (!form.lastName.trim())   issues.push("Last name is required.");
+  checkLength(form.firstName,  SRA_LIMITS.name, "First name");
+  checkLength(form.middleName, SRA_LIMITS.name, "Middle name");
+  checkLength(form.lastName,   SRA_LIMITS.name, "Last name");
 
   if (!form.email.trim()) {
     issues.push("Email address is required.");
+  } else if (form.email.trim().length > SRA_LIMITS.email) {
+    issues.push(`Email is too long (${SRA_LIMITS.email} characters max).`);
   } else if (!isEmail(form.email.trim())) {
     issues.push("Please enter a valid email address.");
   } else if (isDisposableEmail(form.email.trim())) {
@@ -503,9 +585,18 @@ export function getSraIssues(
     }
   }
 
-  if (!form.contact.trim())           issues.push("Contact number is required.");
-  if (!form.address.trim())           issues.push("Address is required.");
-  if (!form.birthday.trim())          issues.push("Birthday is required.");
+  if (!form.contact.trim()) {
+    issues.push("Contact number is required.");
+  } else if (form.contact.trim().length > SRA_LIMITS.contact || !isValidContact(form.contact)) {
+    issues.push("Please enter a valid contact number.");
+  }
+
+  if (!form.address.trim()) issues.push("Address is required.");
+  checkLength(form.address, SRA_LIMITS.address, "Address");
+
+  const birthdayIssue = getBirthdayIssue(form.birthday);
+  if (birthdayIssue) issues.push(birthdayIssue);
+
   if (!form.gender.trim())            issues.push("Gender is required.");
   if (!form.civilStatus.trim())       issues.push("Civil status is required.");
   if (!form.hasDisability.trim())     issues.push("Please indicate if you have a disability.");
@@ -513,19 +604,40 @@ export function getSraIssues(
   if (!form.ofwStatus.trim())         issues.push("OFW status is required.");
   if (!form.fourPsBeneficiary.trim()) issues.push("Please indicate if you are a 4Ps beneficiary.");
 
+  checkOption(form.gender,            SRA_GENDER_OPTIONS,     "gender");
+  checkOption(form.civilStatus,       SRA_CIVIL_OPTIONS,      "civil status");
+  checkOption(form.hasDisability,     SRA_DISABILITY_OPTIONS, "disability answer");
+  checkOption(form.employmentStatus,  SRA_EMPLOYMENT_OPTIONS, "employment status");
+  checkOption(form.ofwStatus,         SRA_OFW_OPTIONS,        "OFW answer");
+  checkOption(form.fourPsBeneficiary, SRA_FOURPS_OPTIONS,     "4Ps answer");
+
+  checkLength(form.disabilityDetails, SRA_LIMITS.disabilityDetails, "Disability details");
+
   if (!form.educationalAttainment.trim()) issues.push("Educational attainment is required.");
   if (!form.school.trim())                issues.push("School name is required.");
   if (!form.degree.trim())                issues.push("Degree/Course is required.");
+  checkOption(
+    form.educationalAttainment,
+    SRA_EDUCATION_LEVELS.map(l => l.label),
+    "educational attainment"
+  );
+  checkLength(form.school, SRA_LIMITS.school, "School name");
+  checkLength(form.degree, SRA_LIMITS.degree, "Degree/Course");
 
   if (!form.preferredOccupation.trim())   issues.push("Preferred occupation is required.");
   if (!form.preferredWorkLocation.trim()) issues.push("Preferred work location is required.");
+  checkLength(form.preferredOccupation,   SRA_LIMITS.occupation, "Preferred occupation");
+  checkLength(form.preferredWorkLocation, SRA_LIMITS.location,   "Preferred work location");
 
   if (form.languages.length === 0) {
     issues.push("Please select at least one language you're proficient in.");
+  } else if (form.languages.some(l => !SRA_LANGUAGE_OPTIONS.includes(l))) {
+    issues.push("Please choose languages from the list.");
   }
   if (form.languages.includes("Others") && !form.otherLanguage.trim()) {
     issues.push("Please specify your other language(s).");
   }
+  checkLength(form.otherLanguage, SRA_LIMITS.otherLanguage, "Other language");
 
   if (!form.consentGiven) {
     issues.push("You must agree to the data privacy consent before submitting.");
@@ -575,18 +687,36 @@ const EMPTY_FORM: SraFormState = {
 // refresh; everything else autosaves.
 const SENSITIVE_FIELDS: (keyof SraFormState)[] = ["email", "contact", "address"];
 
+/**
+ * Reads the saved draft. Every field is type-checked, so a draft that was
+ * edited by hand or corrupted (a number where text belongs, a text where a
+ * list belongs) falls back to the empty value instead of breaking the page.
+ */
 function loadForm(): SraFormState {
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
-    const parsed = JSON.parse(raw) as Partial<SraFormState>;
-    const merged = { ...EMPTY_FORM, ...parsed };
-    // Drafts saved before position selection existed (or a corrupted value)
-    // must still give us a real string array.
-    merged.selectedPositions = Array.isArray(merged.selectedPositions)
-      ? merged.selectedPositions.filter((k): k is string => typeof k === "string")
-      : [];
-    return merged;
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return EMPTY_FORM;
+    const saved = parsed as Record<string, unknown>;
+
+    const merged: Record<string, unknown> = { ...EMPTY_FORM };
+    for (const key of Object.keys(EMPTY_FORM) as (keyof SraFormState)[]) {
+      const value = saved[key];
+      if (key === "selectedPositions" || key === "languages") {
+        if (Array.isArray(value)) {
+          merged[key] = value.filter((v): v is string => typeof v === "string");
+        }
+      } else if (typeof value === typeof EMPTY_FORM[key]) {
+        merged[key] = value;
+      }
+    }
+
+    // Drafts must not carry ticked languages that are no longer offered.
+    merged.languages = (merged.languages as string[]).filter(l => SRA_LANGUAGE_OPTIONS.includes(l));
+
+    return merged as unknown as SraFormState;
   } catch { return EMPTY_FORM; }
 }
 

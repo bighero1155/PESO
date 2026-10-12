@@ -135,6 +135,8 @@ export const JOBFAIR_SCHEDULES_DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
+// NOTE: these option lists must match the ALLOWED_... lists in Jobfairschedules.gs.
+// The server refuses any value that is not in its copy of the list.
 export const JOBFAIR_SCHEDULES_GENDER_OPTIONS     = ["Male", "Female"];
 export const JOBFAIR_SCHEDULES_CIVIL_OPTIONS      = ["Single", "Married", "Widowed", "Separated", "Divorced"];
 export const JOBFAIR_SCHEDULES_DISABILITY_OPTIONS = ["None", "Yes"];
@@ -142,6 +144,28 @@ export const JOBFAIR_SCHEDULES_EMPLOYMENT_OPTIONS = ["Employed", "Unemployed"];
 export const JOBFAIR_SCHEDULES_OFW_OPTIONS        = ["Yes", "No"];
 export const JOBFAIR_SCHEDULES_FOURPS_OPTIONS     = ["Yes", "No"];
 export const JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
+
+// ── Field limits ──────────────────────────────────────────────────────────────
+// Same numbers as the server (Jobfairschedules.gs). The server is the real gate;
+// these just let the applicant see the problem before submitting. The design
+// file can also use them for maxLength on the inputs.
+
+export const JOBFAIR_SCHEDULES_LIMITS = {
+  name:                60,
+  email:               254,
+  contact:             30,
+  address:             300,
+  disabilityDetails:   300,
+  school:              150,
+  degree:              150,
+  preferredOccupation: 300,
+  preferredWorkLocation: 100,
+  otherLanguage:       40,
+} as const;
+
+/** Applicant age range, counted in Philippine time. Same as BIRTHDAY_MIN_AGE / BIRTHDAY_MAX_AGE in the server. */
+export const JOBFAIR_SCHEDULES_MIN_AGE = 15;
+export const JOBFAIR_SCHEDULES_MAX_AGE = 100;
 
 // ── Registration deadline (per job fair) ──────────────────────────────────────
 // Each job fair now carries its own deadline, set by the admin in the Master
@@ -353,7 +377,8 @@ export function buildJobFairSchedulesPayload(
     gender:                form.gender,
     civilStatus:           form.civilStatus,
     hasDisability:         form.hasDisability,
-    disabilityDetails:     form.disabilityDetails.trim(),
+    // The server ignores the details unless the answer is "Yes", so don't send stale text.
+    disabilityDetails:     form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
     employmentStatus:      form.employmentStatus,
     ofwStatus:             form.ofwStatus,
     fourPsBeneficiary:     form.fourPsBeneficiary,
@@ -363,7 +388,8 @@ export function buildJobFairSchedulesPayload(
     preferredOccupation:   form.preferredOccupation.trim(),
     preferredWorkLocation: form.preferredWorkLocation.trim(),
     languages:             form.languages,
-    otherLanguage:         form.otherLanguage.trim(),
+    // The server ignores this unless "Others" is ticked.
+    otherLanguage:         form.languages.includes("Others") ? form.otherLanguage.trim() : "",
   };
 }
 
@@ -456,6 +482,95 @@ export function findLikelyDomainTypo(value: string): string | null {
   return null;
 }
 
+// ── Field-format helpers (mirror the server rules in Jobfairschedules.gs) ─────
+
+/** True only for a real calendar date written as YYYY-MM-DD. */
+export function isValidIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Today's date (YYYY-MM-DD) in Philippine time. */
+export function todayManila(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+}
+
+/** Whole years between a YYYY-MM-DD birthday and a YYYY-MM-DD "today". */
+function ageOn(birthIso: string, todayIso: string): number {
+  const [by, bm, bd] = birthIso.split("-").map(Number);
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) age--;
+  return age;
+}
+
+/**
+ * Earliest and latest birthday the form accepts, as YYYY-MM-DD, for the date
+ * input's min / max attributes. (Handy in the design file; the server still
+ * checks the real rule.)
+ */
+export function birthdayBounds(): { min: string; max: string } {
+  const today = todayManila();
+  const y = Number(today.slice(0, 4));
+  const mmdd = today.slice(4); // "-MM-DD"
+  return {
+    min: `${y - JOBFAIR_SCHEDULES_MAX_AGE - 1}${mmdd}`,
+    max: `${y - JOBFAIR_SCHEDULES_MIN_AGE}${mmdd}`,
+  };
+}
+
+/** Returns a message if the birthday is not acceptable, otherwise null. */
+function birthdayProblem(value: string): string | null {
+  if (!isValidIsoDate(value)) return "Please enter a valid birthday.";
+  const today = todayManila();
+  if (value > today) return "Birthday can't be in the future.";
+  const age = ageOn(value, today);
+  if (age < JOBFAIR_SCHEDULES_MIN_AGE) {
+    return `Applicants must be at least ${JOBFAIR_SCHEDULES_MIN_AGE} years old.`;
+  }
+  if (age > JOBFAIR_SCHEDULES_MAX_AGE) return "Please check your birthday.";
+  return null;
+}
+
+/** True if the text has at least one letter (works for accented letters such as Ñ). */
+function hasLetter(s: string): boolean {
+  for (const c of s) {
+    if (c.toLowerCase() !== c.toUpperCase()) return true;
+  }
+  return false;
+}
+
+/** A person's name: no digits or symbol characters, at least one letter. "N/A" is allowed when allowNA is true. */
+function nameProblem(value: string, label: string, allowNA: boolean): string | null {
+  if (allowNA && value.toUpperCase() === "N/A") return null;
+  if (!hasLetter(value) || /[\d{}[\]=+*@#$%^&|\\/;:"?!~`_]/.test(value)) {
+    return `${label} contains characters that are not allowed.`;
+  }
+  return null;
+}
+
+/** Contact number: digits, + ( ) - . and spaces only, 7 to 15 digits. */
+function contactProblem(value: string): string | null {
+  const digits = value.replace(/\D/g, "").length;
+  if (!/^[0-9+()\-.\s]+$/.test(value) || digits < 7 || digits > 15) {
+    return "Please enter a valid contact number.";
+  }
+  return null;
+}
+
+/** Length + angle-bracket check for one free-text field. Pushes at most one message. */
+function checkText(issues: string[], label: string, value: string, max: number): void {
+  const v = value.trim();
+  if (!v) return;
+  if (v.length > max) {
+    issues.push(`${label} is too long (maximum ${max} characters).`);
+  } else if (/[<>]/.test(v)) {
+    issues.push(`${label} contains characters that are not allowed.`);
+  }
+}
+
 /** Exact message used when no position is ticked (the design matches on this text). */
 export const JOBFAIR_SCHEDULES_POSITION_ISSUE =
   "Please select at least one position you're interested in.";
@@ -470,6 +585,10 @@ export const JOBFAIR_SCHEDULES_POSITION_ISSUE =
  * `fairHasPositions` is true when the selected fair lists positions. In that
  * case at least one must be ticked (that's how we know which employers may
  * receive the applicant's details). A fair with no positions needs no selection.
+ *
+ * NOTE: the "… is required." messages below are matched by exact text in
+ * Jobfairschedulesdesign.tsx (hasIssue) to highlight fields, so don't reword
+ * them. The newer format/length messages only appear in the summary list.
  */
 export function getJobFairSchedulesIssues(
   form: JobFairSchedulesFormState,
@@ -477,6 +596,7 @@ export function getJobFairSchedulesIssues(
   fairHasPositions: boolean = false
 ): string[] {
   const issues: string[] = [];
+  const L = JOBFAIR_SCHEDULES_LIMITS;
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
@@ -486,46 +606,127 @@ export function getJobFairSchedulesIssues(
     issues.push(JOBFAIR_SCHEDULES_POSITION_ISSUE);
   }
 
-  if (!form.firstName.trim())  issues.push("First name is required.");
-  if (!form.middleName.trim()) issues.push("Middle name is required.");
-  if (!form.lastName.trim())   issues.push("Last name is required.");
+  // ── Names ──
+  const first  = form.firstName.trim();
+  const middle = form.middleName.trim();
+  const last   = form.lastName.trim();
 
-  if (!form.email.trim()) {
+  if (!first) {
+    issues.push("First name is required.");
+  } else if (first.length > L.name) {
+    issues.push(`First name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(first, "First name", false);
+    if (p) issues.push(p);
+  }
+
+  if (!middle) {
+    issues.push("Middle name is required.");
+  } else if (middle.length > L.name) {
+    issues.push(`Middle name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(middle, "Middle name", true);
+    if (p) issues.push(p);
+  }
+
+  if (!last) {
+    issues.push("Last name is required.");
+  } else if (last.length > L.name) {
+    issues.push(`Last name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(last, "Last name", false);
+    if (p) issues.push(p);
+  }
+
+  // ── Email ──
+  const emailTrim = form.email.trim();
+  if (!emailTrim) {
     issues.push("Email address is required.");
-  } else if (!isEmail(form.email.trim())) {
+  } else if (emailTrim.length > L.email) {
+    issues.push("Email address is too long.");
+  } else if (!isEmail(emailTrim)) {
     issues.push("Please enter a valid email address.");
-  } else if (isDisposableEmail(form.email.trim())) {
+  } else if (isDisposableEmail(emailTrim)) {
     issues.push("Temporary/disposable email addresses are not allowed. Please use a permanent email.");
   } else {
-    const suggestedDomain = findLikelyDomainTypo(form.email.trim());
+    const suggestedDomain = findLikelyDomainTypo(emailTrim);
     if (suggestedDomain) {
-      const [localPart] = form.email.trim().split("@");
+      const [localPart] = emailTrim.split("@");
       issues.push(`Did you mean ${localPart}@${suggestedDomain}? Please double-check your email for typos.`);
     }
   }
 
-  if (!form.contact.trim())           issues.push("Contact number is required.");
-  if (!form.address.trim())           issues.push("Address is required.");
-  if (!form.birthday.trim())          issues.push("Birthday is required.");
+  // ── Contact, address, birthday ──
+  const contactTrim = form.contact.trim();
+  if (!contactTrim) {
+    issues.push("Contact number is required.");
+  } else if (contactTrim.length > L.contact) {
+    issues.push(`Contact number is too long (maximum ${L.contact} characters).`);
+  } else {
+    const p = contactProblem(contactTrim);
+    if (p) issues.push(p);
+  }
+
+  if (!form.address.trim()) {
+    issues.push("Address is required.");
+  } else {
+    checkText(issues, "Address", form.address, L.address);
+  }
+
+  if (!form.birthday.trim()) {
+    issues.push("Birthday is required.");
+  } else {
+    const p = birthdayProblem(form.birthday.trim());
+    if (p) issues.push(p);
+  }
+
+  // ── Drop-downs ──
   if (!form.gender.trim())            issues.push("Gender is required.");
   if (!form.civilStatus.trim())       issues.push("Civil status is required.");
   if (!form.hasDisability.trim())     issues.push("Please indicate if you have a disability.");
+  if (form.hasDisability === "Yes")   checkText(issues, "Disability details", form.disabilityDetails, L.disabilityDetails);
   if (!form.employmentStatus.trim())  issues.push("Employment status is required.");
   if (!form.ofwStatus.trim())         issues.push("OFW status is required.");
   if (!form.fourPsBeneficiary.trim()) issues.push("Please indicate if you are a 4Ps beneficiary.");
 
+  // ── Education ──
   if (!form.educationalAttainment.trim()) issues.push("Educational attainment is required.");
-  if (!form.school.trim())                issues.push("School name is required.");
-  if (!form.degree.trim())                issues.push("Degree/Course is required.");
 
-  if (!form.preferredOccupation.trim())   issues.push("Preferred occupation is required.");
-  if (!form.preferredWorkLocation.trim()) issues.push("Preferred work location is required.");
+  if (!form.school.trim()) {
+    issues.push("School name is required.");
+  } else {
+    checkText(issues, "School", form.school, L.school);
+  }
 
+  if (!form.degree.trim()) {
+    issues.push("Degree/Course is required.");
+  } else {
+    checkText(issues, "Course / degree", form.degree, L.degree);
+  }
+
+  // ── Preferences ──
+  if (!form.preferredOccupation.trim()) {
+    issues.push("Preferred occupation is required.");
+  } else {
+    checkText(issues, "Preferred occupation", form.preferredOccupation, L.preferredOccupation);
+  }
+
+  if (!form.preferredWorkLocation.trim()) {
+    issues.push("Preferred work location is required.");
+  } else {
+    checkText(issues, "Preferred work location", form.preferredWorkLocation, L.preferredWorkLocation);
+  }
+
+  // ── Languages ──
   if (form.languages.length === 0) {
     issues.push("Please select at least one language you're proficient in.");
   }
-  if (form.languages.includes("Others") && !form.otherLanguage.trim()) {
-    issues.push("Please specify your other language(s).");
+  if (form.languages.includes("Others")) {
+    if (!form.otherLanguage.trim()) {
+      issues.push("Please specify your other language(s).");
+    } else {
+      checkText(issues, "Other language", form.otherLanguage, L.otherLanguage);
+    }
   }
 
   if (!form.consentGiven) {

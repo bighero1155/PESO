@@ -16,6 +16,8 @@ import {
   JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS,
   JOBFAIR_SCHEDULES_SUBMIT_URL,
   JOBFAIR_SCHEDULES_POSITION_ISSUE,
+  JOBFAIR_SCHEDULES_LIMITS,
+  birthdayBounds,
   isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
@@ -558,6 +560,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   ref={ownInputRef}
                   style={{ ...inputStyle, border: "1.5px solid rgba(192,21,26,0.4)", background: "rgba(192,21,26,0.03)", fontSize: "0.9rem" }}
                   placeholder="e.g. BS Geodetic Engineering"
+                  maxLength={JOBFAIR_SCHEDULES_LIMITS.degree}
                   value={ownText}
                   onChange={e => { const val = e.target.value.toUpperCase(); setOwnText(val); onChange(val); }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
@@ -689,6 +692,7 @@ function InlineEmailVerification({
           inputMode="email"
           autoCapitalize="none"
           autoCorrect="off"
+          maxLength={JOBFAIR_SCHEDULES_LIMITS.email}
           value={email}
           onChange={e => setEmail(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
@@ -1711,6 +1715,7 @@ export default function JobFairSchedulesDesign({
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
+  const birthdayRange  = birthdayBounds();
 
   const educationOptions = JOBFAIR_SCHEDULES_EDUCATION_LEVELS.map(lvl => ({
     value: lvl.label,
@@ -1833,13 +1838,13 @@ export default function JobFairSchedulesDesign({
                   {/* Name */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" maxLength={JOBFAIR_SCHEDULES_LIMITS.name} onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
                     </Field>
                     <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" maxLength={JOBFAIR_SCHEDULES_LIMITS.name} onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
                     </Field>
                     <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" maxLength={JOBFAIR_SCHEDULES_LIMITS.name} onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
                     </Field>
                   </div>
 
@@ -1860,7 +1865,7 @@ export default function JobFairSchedulesDesign({
                       />
                     </Field>
                     <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
-                      <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+                      <input type="tel" inputMode="tel" autoComplete="tel" maxLength={JOBFAIR_SCHEDULES_LIMITS.contact} style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
                     </Field>
                   </div>
 
@@ -1870,6 +1875,7 @@ export default function JobFairSchedulesDesign({
                       style={fieldInputStyle(hasIssue("Address is required."))}
                       value={form.address}
                       autoComplete="street-address"
+                      maxLength={JOBFAIR_SCHEDULES_LIMITS.address}
                       onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
                       placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
                     />
@@ -1878,7 +1884,7 @@ export default function JobFairSchedulesDesign({
                   {/* Birthday + Gender + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
-                      <input type="date" style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+                      <input type="date" min={birthdayRange.min} max={birthdayRange.max} style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
                     <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
@@ -1904,7 +1910,7 @@ export default function JobFairSchedulesDesign({
                     </Field>
                     {form.hasDisability === "Yes" && (
                       <Field label="Please specify (optional)" style={{ flex: isMobile ? "1 1 100%" : "2 1 240px" }}>
-                        <input style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
+                        <input style={inputStyle} value={form.disabilityDetails} maxLength={JOBFAIR_SCHEDULES_LIMITS.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
                       </Field>
                     )}
                   </div>
@@ -1951,6 +1957,7 @@ export default function JobFairSchedulesDesign({
                       <input
                         style={fieldInputStyle(hasIssue("School name is required."))}
                         value={form.school}
+                        maxLength={JOBFAIR_SCHEDULES_LIMITS.school}
                         onChange={e => onUpdateForm({ school: e.target.value.toUpperCase() })}
                         placeholder="E.G. FILAMER CHRISTIAN UNIVERSITY"
                       />
@@ -1969,10 +1976,10 @@ export default function JobFairSchedulesDesign({
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Preferred Occupation" required hint={fairHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={JOBFAIR_SCHEDULES_LIMITS.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
                     <Field label="Preferred Work Location" required hint={fairHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={JOBFAIR_SCHEDULES_LIMITS.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
 
@@ -1994,7 +2001,7 @@ export default function JobFairSchedulesDesign({
                       })}
                     </div>
                     {form.languages.includes("Others") && (
-                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
+                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} maxLength={JOBFAIR_SCHEDULES_LIMITS.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
                     )}
                   </Field>
 

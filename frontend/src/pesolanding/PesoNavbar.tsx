@@ -209,7 +209,7 @@ function MobileDrawer({
               onClick={() => { setDoleOpen(p => !p); if (doleOpen) { setDoleSubOpen(null); } }}
               style={{ display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "15px 24px", color: "rgba(255,255,255,0.85)", fontSize: "0.95rem", fontWeight: 400, background: "transparent", borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, border: "none", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
             >
-              <span>Reqruitment Programs</span>
+              <span>Recruitment Programs</span>
               <span style={{ fontSize: "0.7rem", transition: "transform 0.2s", transform: doleOpen ? "rotate(180deg)" : "rotate(0deg)", display: "inline-block" }}>▼</span>
             </button>
             {doleOpen && (
@@ -254,7 +254,7 @@ function MobileDrawer({
           </div>
 
           {/* YOUTH PROGRAMS — new section, holds SPES / GIP / JobStart, which
-              used to be flat top-level items inside "Reqruitment Programs"
+              used to be flat top-level items inside "Recruitment Programs"
               (DOLE_PROGRAMS_MENU). All three are childless direct links, so
               this renders the same flat-list way as "Other Programs" below. */}
           <div>
@@ -570,7 +570,7 @@ function DoleDropdown({ active, onActivate }: { active: boolean; onActivate: () 
           fontFamily: "'Source Sans 3', sans-serif", height: "100%",
         }}
       >
-        Reqruitment Programs
+        Recruitment Programs
         <span style={{ fontSize: "0.55rem", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s", marginTop: open ? -1 : 1 }}>▼</span>
         {active && <span style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 3, background: "#f5c842", borderRadius: "2px 2px 0 0" }} />}
       </button>

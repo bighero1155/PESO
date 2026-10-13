@@ -19,9 +19,6 @@ import {
   isValidGDriveLink,
   getStep1Issues,
   getMatchPercent,
-  isApplicationClosed,
-  formatDeadline,
-  getTimeRemaining,
   expiryLabel,
   daysUntilExpiry,
   type JobListing,
@@ -154,7 +151,6 @@ const RESPONSIVE_CSS = `
   .peso-root img { max-width: 100%; }
   .peso-header-inner { flex-wrap: wrap; row-gap: 10px; }
   .peso-steps { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-  .peso-deadline { max-width: 100%; white-space: normal !important; line-height: 1.4; }
 
   /* Tablets / large phones */
   @media (max-width: 900px) {
@@ -171,7 +167,6 @@ const RESPONSIVE_CSS = `
     .peso-header { padding: 12px 16px !important; }
     .peso-steps { margin-left: 0; width: 100%; }
     .peso-steps .peso-step-connector { flex: 1 1 auto !important; width: auto !important; }
-    .peso-deadline { font-size: 0.74rem !important; border-radius: 14px !important; padding: 6px 12px !important; }
 
     .peso-card { padding: 20px 16px !important; }
     .peso-field { flex: 1 1 100% !important; min-width: 0 !important; }
@@ -862,77 +857,15 @@ function InlineEmailVerification({
   );
 }
 
-// ── Deadline badge (shown in header) ──────────────────────────────────────────
-
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
-}
-
-function DeadlineBadge() {
-  const [time, setTime] = useState(() => getTimeRemaining());
-
-  useEffect(() => {
-    const id = setInterval(() => setTime(getTimeRemaining()), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  if (time.expired) {
-    return (
-      <span
-        className="peso-deadline"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          background: "rgba(255,255,255,0.12)",
-          border: "1px solid rgba(255,255,255,0.25)",
-          borderRadius: 999,
-          padding: "5px 14px",
-          fontSize: "0.8rem",
-          fontWeight: 700,
-          color: COLORS.gold,
-          width: "fit-content",
-        }}
-      >
-        ⏰ Applications closed
-      </span>
-    );
-  }
-
-  const urgent = time.totalMs < 1000 * 60 * 60 * 24;
-
-  const countdownStr = `${time.days > 0 ? `${time.days}d ` : ""}${pad2(time.hours)}:${pad2(time.minutes)}:${pad2(time.seconds)}`;
-
-  return (
-    <span
-      className="peso-deadline"
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-        background: urgent ? "rgba(192,21,26,0.35)" : "rgba(255,255,255,0.12)",
-        border: `1px solid ${urgent ? "rgba(245,200,66,0.6)" : "rgba(255,255,255,0.25)"}`,
-        borderRadius: 999,
-        padding: "5px 14px",
-        fontSize: "0.8rem",
-        fontWeight: 700,
-        color: COLORS.gold,
-        width: "fit-content",
-      }}
-    >
-      ⏰ Applications close on {formatDeadline()} — {countdownStr} remaining
-    </span>
-  );
-}
-
 // ── Applications Closed page ──────────────────────────────────────────────────
+// Shown automatically when there are no open positions (every position is
+// deactivated or expired). It disappears on its own once a position is added
+// or reactivated.
 
 function ApplicationsClosed({
-  jobs,
   isMobile,
   onNavigateHome,
 }: {
-  jobs: JobListing[];
   isMobile: boolean;
   onNavigateHome: () => void;
 }) {
@@ -956,7 +889,7 @@ function ApplicationsClosed({
         ${RESPONSIVE_CSS}
       `}</style>
 
-      {/* Shared site navbar (fixed, 58px tall) replaces the old red header. */}
+      {/* Shared site navbar (fixed, 58px tall). */}
       <PesoNavbar />
 
       <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", display: "flex", flexDirection: "column", paddingTop: 58 }}>
@@ -972,35 +905,12 @@ function ApplicationsClosed({
               P.E.S.O. Capiz — Roxas City
             </p>
             <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: isMobile ? "1.5rem" : "1.9rem", color: COLORS.navy, lineHeight: 1.2, marginBottom: 14 }}>
-              This job fair's application period has ended.
+              Applications are currently closed.
             </h1>
             <p style={{ color: COLORS.bodyText, fontSize: "0.92rem", lineHeight: 1.65, marginBottom: 28 }}>
-              The deadline for submitting applications was{" "}
-              <strong style={{ color: COLORS.navy }}>{formatDeadline()}</strong>.
-              Please visit the PESO Capiz office or check back for future job fair announcements.
+              There are no open positions at the moment. Please visit the PESO Capiz
+              office or check back for future announcements.
             </p>
-            {jobs.length > 0 && (
-              <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 10, padding: "16px 20px", marginBottom: 28, textAlign: "left" }}>
-                <p style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 12 }}>
-                  Positions that were available
-                </p>
-                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {jobs.map(job => (
-                    <div key={job.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                      <div style={{ minWidth: 0 }}>
-                        <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
-                        <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>{job.company}&nbsp;•&nbsp;{job.location}</span>
-                      </div>
-                      {job.salaryRange && (
-                        <span style={{ fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.5, color: COLORS.mutedText, background: "rgba(26,29,94,0.06)", borderRadius: 99, padding: "3px 10px", whiteSpace: "nowrap" }}>
-                          {job.salaryRange}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
             <button onClick={onNavigateHome} style={{ background: COLORS.red, color: "white", border: "none", padding: "13px 32px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.95rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.28)", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
               onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
               onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}>
@@ -1047,8 +957,12 @@ export default function JobsDesign({
   onNavigateHome,
 }: JobsDesignProps) {
 
-  if (isApplicationClosed()) {
-    return <ApplicationsClosed jobs={jobs} isMobile={isMobile} onNavigateHome={onNavigateHome} />;
+  // Closed only once the list has loaded successfully and nothing is open.
+  // A load error keeps the form visible so the "Try again" message can show.
+  const noOpenPositions = !jobsLoading && !jobsError && jobs.length === 0;
+
+  if (noOpenPositions) {
+    return <ApplicationsClosed isMobile={isMobile} onNavigateHome={onNavigateHome} />;
   }
 
   const anyQualified = qualifiedResults.length > 0;
@@ -1091,7 +1005,7 @@ export default function JobsDesign({
 
       <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "58px 0 80px" }}>
 
-        {/* Sub-bar: page title, step pills and deadline. The logo/home button
+        {/* Sub-bar: page title and step pills. The logo/home button
             moved into PesoNavbar, so this is now a navy strip under it. */}
         <header className="peso-header" style={{ background: COLORS.navy, padding: "10px 24px" }}>
           <div className="peso-header-inner" style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
@@ -1101,9 +1015,6 @@ export default function JobsDesign({
               <div className="peso-step-connector" style={{ width: 24, height: 1, background: "rgba(255,255,255,0.3)" }} />
               <StepPill number={2} label="Job Match" active={step === 2} done={false} />
             </div>
-          </div>
-          <div style={{ maxWidth: 1180, margin: "0 auto", marginTop: 8 }}>
-            <DeadlineBadge />
           </div>
         </header>
 
@@ -1785,7 +1696,7 @@ function Step2Card({
         </Field>
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="School" required style={{ flex: "1 1 240px" }} error={schoolError ? "School name is required." : undefined}>
+          <Field label="School" required style={{ flex: "1 1 240px" }} error={schoolError ? "School name is required." : undefined}>
             <input
               style={fieldInputStyle(schoolError)}
               value={form.school}
@@ -1823,12 +1734,12 @@ function Step2Card({
           }
         >
           <div style={{ position: "relative" }}>
-                        <input
+            <input
               type="url"
               inputMode="url"
               autoCapitalize="none"
               autoCorrect="off"
-              maxLength={LIMITS.resume}          
+              maxLength={LIMITS.resume}
               style={{ ...inputStyle, paddingRight: resumeTrimmed ? "40px" : "14px", border: resumeError ? "1.5px solid #c0151a" : resumeTrimmed ? resumeValid ? "1.5px solid #3fae5a" : "1.5px solid #c0151a" : inputBorder, transition: "border-color 0.2s" }}
               value={form.resumeLink}
               onChange={e => onUpdateForm({ resumeLink: e.target.value })}

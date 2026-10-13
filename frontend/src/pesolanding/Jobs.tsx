@@ -160,47 +160,6 @@ const PHONE_RE = /^[+0-9][0-9 ()+-]{6,19}$/;
 export const MIN_APPLICANT_AGE = 18;
 export const MAX_APPLICANT_AGE = 100;
 
-// ── Application Deadline ──────────────────────────────────────────────────────
-
-export const APPLICATION_DEADLINE = "2026-10-30";
-
-export function isApplicationClosed(): boolean {
-  const now      = new Date();
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59");
-  return now > deadline;
-}
-
-export function formatDeadline(): string {
-  const deadline = new Date(APPLICATION_DEADLINE + "T12:00:00");
-  return deadline.toLocaleDateString("en-PH", {
-    year:  "numeric",
-    month: "long",
-    day:   "numeric",
-  });
-}
-
-export interface TimeRemaining {
-  totalMs: number;
-  days: number;
-  hours: number;
-  minutes: number;
-  seconds: number;
-  expired: boolean;
-}
-
-export function getTimeRemaining(): TimeRemaining {
-  const deadline = new Date(APPLICATION_DEADLINE + "T23:59:59").getTime();
-  const now      = Date.now();
-  const totalMs  = Math.max(0, deadline - now);
-
-  const days    = Math.floor(totalMs / (1000 * 60 * 60 * 24));
-  const hours   = Math.floor((totalMs / (1000 * 60 * 60)) % 24);
-  const minutes = Math.floor((totalMs / (1000 * 60)) % 60);
-  const seconds = Math.floor((totalMs / 1000) % 60);
-
-  return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
-}
-
 // ── Position expiration (per job) ─────────────────────────────────────────────
 // Each position can carry its own "Expires On" date, set by the admin in the
 // Master Dashboard. A position accepts applications through the END of that day
@@ -208,6 +167,9 @@ export function getTimeRemaining(): TimeRemaining {
 // them on submit, so these helpers only keep the page honest while it is open
 // (for example, a position that expires at midnight while someone is filling
 // in the form). They can't be used to bypass the real check.
+//
+// There is no global application deadline anymore: the page closes by itself
+// when no open positions are left (see JobsDesign).
 
 /** Today's date (YYYY-MM-DD) in Philippine time. */
 export function todayManila(): string {
@@ -739,7 +701,9 @@ export default function Jobs() {
   const notQualifiedResults = jobResults.filter(r => r.status === "not-qualified");
 
   // The list shown to applicants: the server already hides expired positions,
-  // this also hides ones that expired after the list was loaded.
+  // this also hides ones that expired after the list was loaded. When this list
+  // is empty (and loading finished without an error), JobsDesign shows the
+  // "Applications closed" page.
   // clockTick is read here only so the list is recomputed every minute.
   const visibleJobs = clockTick >= 0 ? jobs.filter(j => !isJobExpired(j)) : jobs;
 

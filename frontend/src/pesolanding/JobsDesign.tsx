@@ -22,6 +22,8 @@ import {
   isApplicationClosed,
   formatDeadline,
   getTimeRemaining,
+  expiryLabel,
+  daysUntilExpiry,
   type JobListing,
   type FormState,
   type JobResult,
@@ -1398,6 +1400,7 @@ function ReferenceJobRow({
           <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.8rem", display: "block" }}>
             {highlightCompany(job.company)}&nbsp;•&nbsp;{job.location}
           </span>
+          <ExpiryNote job={job} onDark />
         </span>
         <span style={{
           color: "rgba(255,255,255,0.5)",
@@ -1418,6 +1421,9 @@ function ReferenceJobRow({
             <RefRequirementRow label="Education Background" value="School & Degree/Course required" />
             {job.requiredSkills.length > 0 && (
               <RefRequirementRow label="Skills" value={job.requiredSkills.join(", ")} />
+            )}
+            {job.expiresOn && (
+              <RefRequirementRow label="Accepting applications" value={expiryLabel(job).replace(/^Apply until /, "Until ")} />
             )}
           </div>
         </div>
@@ -2016,6 +2022,7 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
           <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>
             {job.company}{job.salaryRange ? <>&nbsp;•&nbsp;{job.salaryRange}</> : null}
           </span>
+          {!isApplied && <ExpiryNote job={job} />}
         </div>
         {isApplied ? (
           <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", padding: "3px 10px", borderRadius: 99, color: COLORS.greenText, background: "rgba(63,174,90,0.12)", flexShrink: 0, alignSelf: "center" }}>✓ Applied</span>
@@ -2054,6 +2061,9 @@ function JobOptionCard({ job, isChosen, isApplied, result, form, onToggleChosenJ
                 <RequirementRow label="Other" value={job.requiredSkills.join(", ")} />
               )}
               <ResumeStatusRow resumeLink={form.resumeLink} />
+              {job.expiresOn && !isApplied && (
+                <RequirementRow label="Applications close" value={expiryLabel(job).replace(/^Apply until /, "")} />
+              )}
             </ul>
           </div>
 
@@ -2106,6 +2116,24 @@ function JobResultList({ jobs, results, color, prefix }: { jobs: JobListing[]; r
         return <li key={r.jobId} style={{ color, fontSize: "0.88rem", fontWeight: 600 }}>{prefix}{j.position} at {j.company}</li>;
       })}
     </ul>
+  );
+}
+
+function ExpiryNote({ job, onDark = false }: { job: JobListing; onDark?: boolean }) {
+  const label = expiryLabel(job);
+  if (!label) return null;
+
+  const left   = daysUntilExpiry(job);
+  const urgent = left !== null && left <= 3;
+
+  const color = onDark
+    ? (urgent ? "#ffb3b3" : COLORS.gold)
+    : (urgent ? COLORS.red : COLORS.amberText);
+
+  return (
+    <span style={{ display: "block", color, fontSize: "0.76rem", fontWeight: 700, marginTop: 3, wordBreak: "break-word" }}>
+      ⏰ {label}
+    </span>
   );
 }
 

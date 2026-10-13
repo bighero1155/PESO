@@ -18,6 +18,12 @@ export interface JobListing {
   minEducationRank: number;
   requiredSkills: string[];
   description: string;
+  /**
+   * "YYYY-MM-DD", the last day applications are accepted (Philippine time).
+   * Empty string = the position never expires. Set by the admin in the Master
+   * Dashboard; the server (Jobs.gs) re-checks it on submit.
+   */
+  expiresOn: string;
 }
 
 export interface FormState {
@@ -195,6 +201,61 @@ export function getTimeRemaining(): TimeRemaining {
   return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
 }
 
+// ── Position expiration (per job) ─────────────────────────────────────────────
+// Each position can carry its own "Expires On" date, set by the admin in the
+// Master Dashboard. A position accepts applications through the END of that day
+// (Philippine time). The server (Jobs.gs) hides expired positions and refuses
+// them on submit, so these helpers only keep the page honest while it is open
+// (for example, a position that expires at midnight while someone is filling
+// in the form). They can't be used to bypass the real check.
+
+/** Today's date (YYYY-MM-DD) in Philippine time. */
+export function todayManila(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+}
+
+/** True once the end of the position's expiry day has passed. A blank expiry never expires. */
+export function isJobExpired(job: Pick<JobListing, "expiresOn">): boolean {
+  return !!job.expiresOn && todayManila() > job.expiresOn;
+}
+
+/** "October 30, 2026" for a YYYY-MM-DD expiry, in Philippine time. Empty string when there is none. */
+export function formatExpiry(expiresOn: string): string {
+  if (!expiresOn) return "";
+  const d = new Date(expiresOn + "T12:00:00+08:00");
+  if (Number.isNaN(d.getTime())) return expiresOn;
+  return d.toLocaleDateString("en-PH", {
+    year:     "numeric",
+    month:    "long",
+    day:      "numeric",
+    timeZone: "Asia/Manila",
+  });
+}
+
+/**
+ * Whole days left including today (0 = last day, 1 = tomorrow is the last day...),
+ * or null when the position has no expiry or has already expired.
+ */
+export function daysUntilExpiry(job: Pick<JobListing, "expiresOn">): number | null {
+  if (!job.expiresOn || isJobExpired(job)) return null;
+  const end   = new Date(job.expiresOn + "T00:00:00+08:00").getTime();
+  const start = new Date(todayManila() + "T00:00:00+08:00").getTime();
+  if (Number.isNaN(end) || Number.isNaN(start)) return null;
+  return Math.max(0, Math.round((end - start) / (1000 * 60 * 60 * 24)));
+}
+
+/** Short label for the form, e.g. "Apply until October 30, 2026". Empty when the position never expires. */
+export function expiryLabel(job: Pick<JobListing, "expiresOn">): string {
+  if (!job.expiresOn) return "";
+  if (isJobExpired(job)) return `Closed on ${formatExpiry(job.expiresOn)}`;
+  const left = daysUntilExpiry(job);
+  if (left === 0) return "Last day to apply — closes today";
+  return `Apply until ${formatExpiry(job.expiresOn)}`;
+}
+
+/** Exact message shown when a selected position has expired (the results list uses it). */
+export const JOB_EXPIRED_ISSUE = "Applications for this position have closed.";
+
 const EMPTY_FORM: FormState = {
   firstName: "",
   middleName: "",
@@ -229,7 +290,8 @@ export const JOBS_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbwFYUipthBAvHaFRyHzL43XUp1l7hWkB4aAyw16Tp0aXZTvgYcYvZrg2PKbUNAvCPSxfA/exec";
 
 // ── Fetch jobs (admin-managed, stored in the "Jobs" sheet tab) ────────────────
-// The server only returns ACTIVE jobs and never includes employer emails.
+// The server only returns OPEN jobs (switched on and not expired) and never
+// includes employer emails.
 
 export async function fetchJobs(): Promise<JobListing[]> {
   const res = await fetch(JOBS_SUBMIT_URL, {
@@ -248,6 +310,8 @@ export async function fetchJobs(): Promise<JobListing[]> {
     requiredSkills: Array.isArray(j.requiredSkills) ? j.requiredSkills : [],
     salaryRange: j.salaryRange || "",
     description: j.description || "",
+    // Older server versions don't send this field: treat it as "never expires".
+    expiresOn: typeof j.expiresOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.expiresOn) ? j.expiresOn : "",
   }));
 }
 
@@ -551,6 +615,11 @@ export function getPersonalIssues(form: FormState, emailVerified: boolean): stri
 export function getJobIssues(job: JobListing, form: FormState): string[] {
   const issues: string[] = [];
 
+  // A position can expire while the page is open. The server refuses it too.
+  if (isJobExpired(job)) {
+    issues.push(JOB_EXPIRED_ISSUE);
+  }
+
   const age = calculateAge(form.birthday);
   if (age !== null && (age < job.minAge || age > job.maxAge)) {
     issues.push(`This position requires applicants aged ${job.minAge}–${job.maxAge}.`);
@@ -647,10 +716,14 @@ export default function Jobs() {
   const [submitError, setSubmitError]     = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
-  // Admin-managed jobs, loaded from Apps Script.
+  // Admin-managed jobs, loaded from Apps Script (open positions only).
   const [jobs, setJobs]                   = useState<JobListing[]>([]);
   const [jobsLoading, setJobsLoading]     = useState(true);
   const [jobsError, setJobsError]         = useState<string | null>(null);
+
+  // Changes once a minute so a position that expires while the page is open
+  // drops off the list without a refresh (see visibleJobs below).
+  const [clockTick, setClockTick]         = useState(0);
 
   const [appliedJobIds, setAppliedJobIds] = useState<string[]>(() => loadAppliedIds());
   const [step1Attempted, setStep1Attempted] = useState(false);
@@ -665,6 +738,11 @@ export default function Jobs() {
   const qualifiedResults    = jobResults.filter(r => r.status === "qualified");
   const notQualifiedResults = jobResults.filter(r => r.status === "not-qualified");
 
+  // The list shown to applicants: the server already hides expired positions,
+  // this also hides ones that expired after the list was loaded.
+  // clockTick is read here only so the list is recomputed every minute.
+  const visibleJobs = clockTick >= 0 ? jobs.filter(j => !isJobExpired(j)) : jobs;
+
   // ── Effects ───────────────────────────────────────────────────────────────
   const loadJobs = useCallback(async () => {
     setJobsLoading(true);
@@ -672,8 +750,8 @@ export default function Jobs() {
     try {
       const list = await fetchJobs();
       setJobs(list);
-      // Drop any selection that is no longer an active job.
-      setChosenJobIds(prev => prev.filter(id => list.some(j => j.id === id)));
+      // Drop any selection that is no longer an open job.
+      setChosenJobIds(prev => prev.filter(id => list.some(j => j.id === id && !isJobExpired(j))));
     } catch (err) {
       setJobsError((err as Error).message || "Could not load available positions.");
     } finally {
@@ -684,6 +762,22 @@ export default function Jobs() {
   useEffect(() => {
     loadJobs();
   }, [loadJobs]);
+
+  // Once a minute: re-check expiry, and unselect any chosen position that has closed.
+  useEffect(() => {
+    const id = setInterval(() => setClockTick(t => t + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    setChosenJobIds(prev => {
+      const kept = prev.filter(id => {
+        const job = jobs.find(j => j.id === id);
+        return !!job && !isJobExpired(job);
+      });
+      return kept.length === prev.length ? prev : kept;
+    });
+  }, [clockTick, jobs]);
 
   useEffect(() => {
     const mq     = window.matchMedia("(max-width: 900px)");
@@ -743,6 +837,10 @@ export default function Jobs() {
 
   const toggleChosenJob = (id: string) => {
     if (appliedJobIds.includes(id)) return;
+
+    // A position that closed while the page was open can't be ticked anymore.
+    const job = jobs.find(j => j.id === id);
+    if (job && isJobExpired(job)) return;
 
     setChosenJobIds(prev =>
       prev.includes(id) ? prev.filter(j => j !== id) : [...prev, id]
@@ -828,6 +926,9 @@ export default function Jobs() {
       setChosenJobIds(prev => prev.filter(id => !newApplied.includes(id)));
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
+      // The server may have refused because a position was deactivated or expired
+      // meanwhile: reload the list so the applicant sees what is still open.
+      void loadJobs();
     }
   };
 
@@ -837,7 +938,7 @@ export default function Jobs() {
       step={step}
       isMobile={isMobile}
       form={form}
-      jobs={jobs}
+      jobs={visibleJobs}
       jobsLoading={jobsLoading}
       jobsError={jobsError}
       chosenJobIds={chosenJobIds}

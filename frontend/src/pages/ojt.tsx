@@ -27,7 +27,6 @@ const OJT_DOCUMENTATION: GalleryItem[] = [
   { image: "assets/OJT/doc2.jpg", alt: "OJT documentation photo 2", caption: "" },
   { image: "assets/OJT/doc3.jpg", alt: "OJT documentation photo 3", caption: "" },
   { image: "assets/OJT/doc4.jpg", alt: "OJT documentation photo 4", caption: "" },
-  { image: "assets/OJT/doc5.jpg", alt: "OJT documentation photo 4", caption: "" },
 ];
 
 /**

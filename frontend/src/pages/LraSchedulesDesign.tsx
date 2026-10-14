@@ -1880,7 +1880,7 @@ export default function LraSchedulesDesign({
                   </div>
 
                   {/* Address */}
-                  <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.", "Address is too long (maximum 300 characters).") ? (hasIssue("Address is too long (maximum 300 characters).") ? "Address is too long (maximum 300 characters)." : "Address is required.") : undefined}>
+                  <Field label="Address ( House No./Street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.", "Address is too long (maximum 300 characters).") ? (hasIssue("Address is too long (maximum 300 characters).") ? "Address is too long (maximum 300 characters)." : "Address is required.") : undefined}>
                     <input
                       style={fieldInputStyle(hasIssue("Address is required.", "Address is too long (maximum 300 characters)."))}
                       maxLength={300}
@@ -1893,14 +1893,14 @@ export default function LraSchedulesDesign({
 
                   <SectionDivider title="Personal Profile" />
 
-                  {/* Birthday + Gender + Civil Status */}
+                  {/* Birthday + Sex + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={birthdayIssue}>
                       <input type="date" min={birthdayMin} max={birthdayMax} style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
-                    <Field label="Gender" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
-                      <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
-                        <option value="">Select gender</option>
+                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Sex is required.") ? "Sex is required." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Sex is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
+                        <option value="">Select Sex</option>
                         {LRA_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
                       </select>
                     </Field>

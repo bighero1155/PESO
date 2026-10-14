@@ -1870,7 +1870,7 @@ export default function JobFairSchedulesDesign({
                   </div>
 
                   {/* Address */}
-                  <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
+                  <Field label="Address ( House No./Street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
                     <input
                       style={fieldInputStyle(hasIssue("Address is required."))}
                       value={form.address}
@@ -1888,7 +1888,7 @@ export default function JobFairSchedulesDesign({
                     </Field>
                     <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
-                        <option value="">Select gender</option>
+                        <option value="">Select Sex</option>
                         {JOBFAIR_SCHEDULES_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
                       </select>
                     </Field>

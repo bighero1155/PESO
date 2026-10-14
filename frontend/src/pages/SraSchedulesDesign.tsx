@@ -1922,14 +1922,14 @@ export default function SraSchedulesDesign({
 
                   <SectionDivider title="Personal Profile" />
 
-                  {/* Birthday + Gender + Civil Status */}
+                  {/* Birthday + Sex + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={birthdayIssue ?? undefined}>
                       <input type="date" min={bounds.min} max={bounds.max} style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
-                    <Field label="Gender" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
-                      <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
-                        <option value="">Select gender</option>
+                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Sex is required.") ? "Sex is required." : undefined}>
+                      <select style={fieldInputStyle(hasIssue("Sex is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
+                        <option value="">Select Sex</option>
                         {SRA_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
                       </select>
                     </Field>

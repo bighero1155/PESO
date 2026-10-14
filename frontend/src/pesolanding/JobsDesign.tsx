@@ -1451,7 +1451,7 @@ function Step1Card({
           </Field>
         </div>
 
-        <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={addressIssue}>
+        <Field label="Address ( House No./Street, District/Brgy, Municipality/City, Province )" required error={addressIssue}>
           <input
             style={fieldInputStyle(!!addressIssue)}
             value={form.address}
@@ -1470,7 +1470,7 @@ function Step1Card({
           </Field>
           <Field label="Sex" required style={{ flex: "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
             <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
-              <option value="">Select gender</option>
+              <option value="">Select Sex</option>
               {GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
             </select>
           </Field>

@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import pesoLogo from "/assets/peso-logo.png";
 import tupadHeroBg from "/assets/TUPAD/tupad.png";
+import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -20,7 +19,6 @@ const COLORS = {
 // ── Root page component ───────────────────────────────────────────────────────
 
 export default function TupadPage() {
-  const navigate = useNavigate();
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
 
   useEffect(() => {
@@ -52,25 +50,14 @@ export default function TupadPage() {
 
       <div style={{ minHeight: "100vh", background: COLORS.cream }}>
 
-        {/* ── Header ── */}
-        <header style={{ background: COLORS.red, padding: "0 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto", height: 58, display: "flex", alignItems: "center", gap: 12 }}>
-            <button
-              onClick={() => navigate("/")}
-              style={{ background: "transparent", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: 0 }}
-            >
-              <img src={pesoLogo} alt="PESO" style={{ width: 36, height: 36, objectFit: "contain" }} />
-              <span style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1 }}>P.E.S.O. Capiz</span>
-            </button>
-            <span style={{ color: "rgba(255,255,255,0.5)" }}>/</span>
-            <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600 }}>TUPAD Program</span>
-          </div>
-        </header>
+        {/* ── Navbar (shared site navbar, same as OJT/SPES/GIP pages) ── */}
+        <PesoNavbar />
 
         {/* ── Hero ── */}
         <section
           style={{
-            minHeight: isMobile ? "60vh" : "calc(100vh - 58px)",
+            marginTop: 58,
+            minHeight: isMobile ? "calc(60vh - 58px)" : "calc(100vh - 58px)",
             position: "relative",
             overflow: "hidden",
             display: "flex",
@@ -163,22 +150,6 @@ export default function TupadPage() {
               them in socially and economically useful community projects while they get back on
               their feet.
             </p>
-
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", justifyContent: "center" }}>
-              <button
-                onClick={() => navigate("/")}
-                style={{
-                  background: "rgba(255,255,255,0.08)", color: "white",
-                  border: "1.5px solid rgba(255,255,255,0.2)", padding: "13px 24px",
-                  borderRadius: 8, fontWeight: 700, fontSize: "0.92rem", cursor: "pointer",
-                  letterSpacing: 0.3, transition: "background 0.18s", fontFamily: "'Source Sans 3', sans-serif",
-                }}
-                onMouseEnter={e => { e.currentTarget.style.background = "rgba(255,255,255,0.14)"; }}
-                onMouseLeave={e => { e.currentTarget.style.background = "rgba(255,255,255,0.08)"; }}
-              >
-                🏠 Back to Home
-              </button>
-            </div>
           </div>
         </section>
 

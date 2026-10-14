@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import pesoLogo from "/assets/peso-logo.png";
 import ojtHeroBg from "/assets/OJT/ojt.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
@@ -400,75 +399,6 @@ function OjtInAction({ onOpen }: { onOpen: (item: GalleryItem) => void }) {
   );
 }
 
-// ── Call to action ────────────────────────────────────────────────────────────
-// Simplified to match the SPES page's CTA: logo, heading, muted copy, single
-// button, on a navy gradient background (no bordered gold box).
-
-function OjtCallToAction() {
-  return (
-    <section
-      style={{
-        background: "linear-gradient(135deg, #1a1d5e 0%, #23276e 100%)",
-        padding: "60px 24px",
-        textAlign: "center",
-      }}
-    >
-      <div style={{ maxWidth: 600, margin: "0 auto" }}>
-        <img
-          src={pesoLogo}
-          alt="PESO Capiz"
-          style={{ width: 56, height: 56, objectFit: "contain", marginBottom: 18, opacity: 0.9 }}
-        />
-        <h2
-          style={{
-            fontFamily: "'Playfair Display', serif",
-            fontSize: "clamp(1.5rem, 3vw, 1.9rem)",
-            color: "white",
-            margin: "0 0 12px",
-            lineHeight: 1.2,
-          }}
-        >
-          Interested in OJT, Immersion, or Apprenticeship?
-        </h2>
-        <p
-          style={{
-            color: "rgba(255,255,255,0.65)",
-            fontSize: "0.95rem",
-            lineHeight: 1.7,
-            margin: "0 0 28px",
-          }}
-        >
-          Students, schools, and establishments looking to partner with us can visit or
-          contact the PESO Capiz office for requirements and coordination.
-        </p>
-        <a
-          href="/contact"
-          style={{
-            display: "inline-block",
-            background: "#c0151a",
-            color: "white",
-            border: "none",
-            padding: "13px 28px",
-            borderRadius: 8,
-            fontWeight: 700,
-            fontSize: "0.92rem",
-            cursor: "pointer",
-            boxShadow: "0 4px 16px rgba(192,21,26,0.35)",
-            letterSpacing: 0.3,
-            textDecoration: "none",
-            transition: "background 0.18s",
-            fontFamily: "'Source Sans 3', sans-serif",
-          }}
-          onMouseEnter={(e) => (e.currentTarget.style.background = "#a01015")}
-          onMouseLeave={(e) => (e.currentTarget.style.background = "#c0151a")}
-        >
-          Contact Us
-        </a>
-      </div>
-    </section>
-  );
-}
-
 // ── Shared styles ─────────────────────────────────────────────────────────────
 
 const container: React.CSSProperties = { maxWidth: 1100, margin: "0 auto" };
@@ -529,7 +459,6 @@ export default function OjtPage() {
       <OjtHighlights />
       <OjtDocumentation onOpen={setLightboxItem} />
       <OjtInAction onOpen={setLightboxItem} />
-      <OjtCallToAction />
 
       <Lightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
     </>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
@@ -1006,6 +1006,189 @@ function FairPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   );
 }
 
+// ── Available Positions card (blue, read-only) ────────────────────────────────
+// Same look as the blue card on the Jobs page. It only LISTS the positions at
+// the selected fair (applicants don't pick any). On desktop it sits beside the
+// form (sticky). On phones it sits above the form and can be collapsed.
+
+function PositionInfoRow({ position, venue }: { position: JobFairPosition; venue: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const hasDetails =
+    position.requiredSkills.length > 0 || !!position.description || !!position.minEducation;
+  const subline = [position.company, venue].filter(Boolean).join(" • ");
+
+  const detailRow = (label: string, children: React.ReactNode) => (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, padding: "5px 0" }}>
+      <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.82rem", flexShrink: 0 }}>{label}</span>
+      <span style={{ color: "rgba(255,255,255,0.95)", fontWeight: 700, fontSize: "0.82rem", textAlign: "right", minWidth: 0, wordBreak: "break-word", lineHeight: 1.5 }}>
+        {children}
+      </span>
+    </div>
+  );
+
+  return (
+    <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+      <button
+        type="button"
+        onClick={() => { if (hasDetails) setExpanded(v => !v); }}
+        aria-expanded={hasDetails ? expanded : undefined}
+        style={{
+          width:          "100%",
+          display:        "flex",
+          alignItems:     "center",
+          justifyContent: "space-between",
+          gap:            10,
+          padding:        "14px 20px",
+          minHeight:      56,
+          background:     "transparent",
+          border:         "none",
+          cursor:         hasDetails ? "pointer" : "default",
+          textAlign:      "left",
+          fontFamily:     "'Source Sans 3', sans-serif",
+        }}
+      >
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", color: "white", fontWeight: 800, fontSize: "1rem", wordBreak: "break-word" }}>
+            {position.position}
+          </span>
+          {subline && (
+            <span style={{ display: "block", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", marginTop: 3, wordBreak: "break-word" }}>
+              {subline}
+            </span>
+          )}
+        </span>
+        {hasDetails && (
+          <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem", flexShrink: 0, display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
+        )}
+      </button>
+
+      {expanded && hasDetails && (
+        <div style={{ padding: "0 24px 16px 20px", animation: "expandDown 0.18s ease both" }}>
+          {position.minEducation && detailRow("Education", position.minEducation)}
+          {position.description && detailRow("Description", position.description)}
+          {position.requiredSkills.length > 0 && detailRow(
+            "Skills",
+            <>
+              {position.requiredSkills.map((s, i) => (
+                <span key={i} style={{ display: "block" }}>{s}</span>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AvailablePositionsCard({ positions, venue, isMobile }: {
+  positions: JobFairPosition[];
+  venue: string;
+  isMobile: boolean;
+}) {
+  const [search, setSearch] = useState("");
+  const [open, setOpen]     = useState(true);
+
+  const showBody = !isMobile || open;
+  const count    = positions.length;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return positions;
+    return positions.filter(p =>
+      p.position.toLowerCase().includes(q) ||
+      p.company.toLowerCase().includes(q) ||
+      p.requiredSkills.some(s => s.toLowerCase().includes(q))
+    );
+  }, [positions, search]);
+
+  const toggleOpen = () => { if (isMobile) setOpen(v => !v); };
+
+  const filterInputStyle: React.CSSProperties = {
+    width:        "100%",
+    padding:      "10px 14px",
+    borderRadius: 8,
+    border:       "1.5px solid rgba(255,255,255,0.18)",
+    background:   "rgba(255,255,255,0.08)",
+    color:        "white",
+    fontSize:     "0.85rem",
+    fontFamily:   "'Source Sans 3', sans-serif",
+    outline:      "none",
+    boxSizing:    "border-box",
+  };
+
+  return (
+    <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
+      {/* top: 82 keeps the sticky card clear of the fixed 58px navbar. */}
+      <div style={{ position: isMobile ? "static" : "sticky", top: 82 }}>
+        <div style={{ background: COLORS.navy, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 32px rgba(26,29,94,0.18)" }}>
+          <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 16px" : "24px 24px 20px" }}>
+            <div
+              onClick={toggleOpen}
+              onKeyDown={e => { if (isMobile && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleOpen(); } }}
+              role={isMobile ? "button" : undefined}
+              tabIndex={isMobile ? 0 : undefined}
+              aria-expanded={isMobile ? open : undefined}
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: isMobile ? "pointer" : "default", marginBottom: showBody ? 14 : 0 }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <span style={{ display: "inline-block", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 8 }}>
+                  Job Openings
+                </span>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.5rem", color: "white", lineHeight: 1.2, margin: 0 }}>
+                  Available Positions
+                </h2>
+                {isMobile && !showBody && (
+                  <p style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", fontWeight: 700, margin: "6px 0 0" }}>
+                    {count} position{count !== 1 ? "s" : ""} — tap to view
+                  </p>
+                )}
+              </div>
+              {isMobile && (
+                <span style={{ color: COLORS.gold, fontSize: "0.8rem", flexShrink: 0, transition: "transform 0.15s", transform: open ? "rotate(180deg)" : "none", display: "inline-block" }}>▼</span>
+              )}
+            </div>
+
+            {showBody && (
+              <>
+                <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 14px" }}>
+                  These are the positions offered at this job fair. Tap a position to see its requirements.
+                </p>
+                <input
+                  type="text"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search position, company, skill…"
+                  style={filterInputStyle}
+                />
+              </>
+            )}
+          </div>
+
+          {showBody && (
+            <>
+              <div style={{ maxHeight: isMobile ? "55vh" : "60vh", overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+                {filtered.length === 0 ? (
+                  <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>No positions match your search.</p>
+                ) : (
+                  filtered.map((p, i) => (
+                    <PositionInfoRow key={`${p.company}-${p.position}-${i}`} position={p} venue={venue} />
+                  ))
+                )}
+              </div>
+
+              <div style={{ padding: "12px 20px 16px", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
+                <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 800, color: "rgba(255,255,255,0.55)" }}>
+                  {count} position{count !== 1 ? "s" : ""} available
+                </p>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Deadline badge (header, shown once a fair is selected) ────────────────────
 
 function DeadlineBadge({ deadline }: { deadline: string }) {
@@ -1418,6 +1601,7 @@ export default function JobFairSchedulesDesign({
   const fairSelected  = !!form.jobFairId;
   const selectedFair  = fairs.find(f => f.id === form.jobFairId);
   const selectedClosed = !!selectedFair && isDeadlinePassed(selectedFair.deadline);
+  const fairHasPositions = !!selectedFair && selectedFair.positions.length > 0;
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
@@ -1491,14 +1675,14 @@ export default function JobFairSchedulesDesign({
             onReloadFairs={onReloadFairs}
           />
         ) : (
-          <div style={{ maxWidth: 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
+          <div style={{ maxWidth: fairHasPositions ? 1180 : 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
             {/* ── Form ── */}
             <div
               ref={formTopRef}
               style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start", scrollMarginTop: 80 }}
             >
-              <div style={{ flex: isMobile ? "none" : "1 1 0%", minWidth: 0 }}>
+              <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
                 {/* Back to fair selection */}
@@ -1763,6 +1947,15 @@ export default function JobFairSchedulesDesign({
                 </div>
               </div>
               </div>
+
+              {/* Blue card: lists the positions offered at this fair (read-only) */}
+              {selectedFair && fairHasPositions && (
+                <AvailablePositionsCard
+                  positions={selectedFair.positions}
+                  venue={selectedFair.venue}
+                  isMobile={isMobile}
+                />
+              )}
             </div>
 
           </div>

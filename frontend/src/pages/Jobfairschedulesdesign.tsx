@@ -23,6 +23,10 @@ import {
   getTimeRemaining,
   groupPositionsByCompany,
   positionKey,
+  getOccupationSuggestions,
+  getLocationSuggestions,
+  hasListItem,
+  toggleListItem,
   type JobFairSchedulesFormState,
   type JobFairSchedulesJobFair,
   type JobFairPosition,
@@ -206,10 +210,8 @@ function SectionDivider({ title }: { title: string }) {
   );
 }
 
-function ConsentBox({ checked, onChange, highlightError, shareWithEmployers }: {
+function ConsentBox({ checked, onChange, highlightError }: {
   checked: boolean; onChange: (v: boolean) => void; highlightError: boolean;
-  /** True when the fair lists positions, so details may be shared with the chosen employers. */
-  shareWithEmployers: boolean;
 }) {
   return (
     <div style={{ background: "rgba(26,29,94,0.03)", border: `1.5px solid ${highlightError ? COLORS.red : "rgba(26,29,94,0.12)"}`, borderRadius: 10, padding: "16px 18px", transition: "border-color 0.2s" }}>
@@ -225,12 +227,6 @@ function ConsentBox({ checked, onChange, highlightError, shareWithEmployers }: {
           to the best of my knowledge. This is also to authorize PESO to include my profile in the
           PESO Employment Information System and use my personal information for employment
           facilitation in accordance with R.A. No. 10173 of 2012.
-          {shareWithEmployers && (
-            <>
-              {" "}I further authorize PESO to share my name, contact details, address, educational
-              attainment, school, and course/degree with the employer(s) of the position(s) I selected.
-            </>
-          )}
           {" "}I am also aware that PESO is not obliged to seek employment on my behalf.
           <span style={{ color: COLORS.red }}> *</span>
         </span>
@@ -240,6 +236,62 @@ function ConsentBox({ checked, onChange, highlightError, shareWithEmployers }: {
           Please check this box to continue.
         </p>
       )}
+    </div>
+  );
+}
+
+// ── Suggestion chips (Preferred Occupation / Preferred Work Location) ─────────
+// Tap-to-add helpers under a typed field. Nothing is filled in automatically:
+// the applicant can ignore the chips and just type. A chip that is already in
+// the field shows as selected, and tapping it again removes it.
+
+function SuggestionChips({ caption, suggestions, value, onToggle }: {
+  caption: string;
+  suggestions: string[];
+  value: string;
+  onToggle: (item: string) => void;
+}) {
+  if (suggestions.length === 0) return null;
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <p style={{ color: COLORS.mutedText, fontSize: "0.74rem", margin: "0 0 6px" }}>{caption}</p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+        {suggestions.map(item => {
+          const upper    = item.toUpperCase();
+          const selected = hasListItem(value, upper);
+          return (
+            <button
+              key={item}
+              type="button"
+              onClick={() => onToggle(item)}
+              aria-pressed={selected}
+              style={{
+                display:      "inline-flex",
+                alignItems:   "center",
+                gap:          5,
+                minHeight:    36,
+                maxWidth:     "100%",
+                padding:      "6px 12px",
+                borderRadius: 999,
+                border:       `1.5px solid ${selected ? COLORS.navy : "rgba(26,29,94,0.18)"}`,
+                background:   selected ? COLORS.navy : "white",
+                color:        selected ? "white" : COLORS.navy,
+                fontSize:     "0.78rem",
+                fontWeight:   600,
+                fontFamily:   "'Source Sans 3', sans-serif",
+                cursor:       "pointer",
+                textAlign:    "left",
+                wordBreak:    "break-word",
+                transition:   "background 0.15s, color 0.15s, border-color 0.15s",
+              }}
+            >
+              <span style={{ flexShrink: 0 }}>{selected ? "✓" : "+"}</span>
+              <span style={{ minWidth: 0 }}>{upper}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1019,9 +1071,8 @@ function FairPositionsPanel({ positions, isMobile, defaultOpen = false }: {
 
 // ── Available Positions card (blue, selectable) ───────────────────────────────
 // Same look as the blue card on the Jobs page, but each position has a
-// checkbox: the applicant picks positions right here, and only the employers
-// of the ticked positions receive their details (that's also what the data
-// privacy consent refers to).
+// checkbox: the applicant picks the positions they're interested in right
+// here, and the choices are saved with their registration.
 // On desktop it sits beside the form (sticky). On phones it sits above the form
 // and can be collapsed; it opens by default because it's required input, and
 // re-opens by itself if the form is submitted with nothing selected.
@@ -1184,7 +1235,7 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
             {showBody && (
               <>
                 <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 14px" }}>
-                  Tick every position you'd like to apply for. Only the employers of the positions you tick will receive your details.
+                  Tick every position you'd like to apply for. Your choices are saved with your registration.
                 </p>
                 <input
                   type="text"
@@ -1595,7 +1646,7 @@ function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
               </div>
             </div>
 
-            {/* Positions the applicant chose (their details were shared with these employers) */}
+            {/* Positions the applicant chose */}
             {positionLabels.length > 0 && (
               <div style={{ background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 14, padding: isMobile ? "18px 16px" : "26px 30px", textAlign: "left" }}>
                 <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 14 }}>Positions You Selected:</p>
@@ -1669,48 +1720,24 @@ export default function JobFairSchedulesDesign({
         .map(p => (p.company ? `${p.position} — ${p.company}` : p.position))
     : [];
 
-  // ── Auto-fill Preferred Occupation / Work Location from ticked positions ──
-  // Occupation = unique position names (in tick order). Location = the fair's venue.
-  const buildAutoFill = (keys: string[]) => {
-    if (!selectedFair) return { occupation: "", location: "" };
-    const picked = keys
-      .map(k => selectedFair.positions.find(p => positionKey(p) === k))
-      .filter((p): p is JobFairPosition => !!p);
+  // ── Suggestions for Preferred Occupation / Work Location ──────────────────
+  // Ticking a position no longer fills these fields. The applicant types what
+  // they want, or taps a suggestion chip (the fair's position titles, and the
+  // venue / companies) to add it. Tapping a chip again removes it.
+  const occupationSuggestions = selectedFair ? getOccupationSuggestions(selectedFair.positions) : [];
+  const locationSuggestions   = selectedFair ? getLocationSuggestions(selectedFair) : [];
 
-    const seen = new Set<string>();
-    const names: string[] = [];
-    for (const p of picked) {
-      const name = p.position.trim().toUpperCase();
-      if (name && !seen.has(name)) { seen.add(name); names.push(name); }
-    }
-
-    return {
-      occupation: names.join(", "),
-      location:   picked.length ? selectedFair.venue.trim().toUpperCase() : "",
-    };
+  const toggleOccupationChip = (item: string) => {
+    const next = toggleListItem(form.preferredOccupation, item.toUpperCase());
+    // Don't let a tap push the field past the length the server accepts.
+    if (next.length > JOBFAIR_SCHEDULES_LIMITS.preferredOccupation) return;
+    onUpdateForm({ preferredOccupation: next });
   };
 
-  const handleTogglePosition = (key: string) => {
-    if (!selectedFair) { onTogglePosition(key); return; }
-
-    const prevKeys = form.selectedPositions;
-    const nextKeys = prevKeys.includes(key)
-      ? prevKeys.filter(k => k !== key)
-      : [...prevKeys, key];
-
-    const prevAuto = buildAutoFill(prevKeys);
-    const nextAuto = buildAutoFill(nextKeys);
-
-    // Only overwrite a field if it's empty or still holds our previous auto value,
-    // so anything the applicant typed themselves is left alone.
-    const patch: Partial<JobFairSchedulesFormState> = {};
-    const curOcc = form.preferredOccupation.trim();
-    const curLoc = form.preferredWorkLocation.trim();
-    if (!curOcc || curOcc === prevAuto.occupation) patch.preferredOccupation   = nextAuto.occupation;
-    if (!curLoc || curLoc === prevAuto.location)   patch.preferredWorkLocation = nextAuto.location;
-
-    onTogglePosition(key);
-    if (Object.keys(patch).length > 0) onUpdateForm(patch);
+  const toggleLocationChip = (item: string) => {
+    const next = toggleListItem(form.preferredWorkLocation, item.toUpperCase());
+    if (next.length > JOBFAIR_SCHEDULES_LIMITS.preferredWorkLocation) return;
+    onUpdateForm({ preferredWorkLocation: next });
   };
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
@@ -1973,13 +2000,25 @@ export default function JobFairSchedulesDesign({
 
                   <SectionDivider title="Job Preferences" />
 
-                  {/* Preferred Occupation + Location */}
+                  {/* Preferred Occupation + Location: typed by the applicant, with tap-to-add suggestions */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Preferred Occupation" required hint={fairHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+                    <Field label="Preferred Occupation" required hint={occupationSuggestions.length > 0 ? "Type, or tap a suggestion" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={JOBFAIR_SCHEDULES_LIMITS.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                      <SuggestionChips
+                        caption="Available at this job fair — tap to add:"
+                        suggestions={occupationSuggestions}
+                        value={form.preferredOccupation}
+                        onToggle={toggleOccupationChip}
+                      />
                     </Field>
-                    <Field label="Preferred Work Location" required hint={fairHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+                    <Field label="Preferred Work Location" required hint={locationSuggestions.length > 0 ? "Type, or tap a suggestion" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={JOBFAIR_SCHEDULES_LIMITS.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                      <SuggestionChips
+                        caption="Venue and employers at this job fair — tap to add:"
+                        suggestions={locationSuggestions}
+                        value={form.preferredWorkLocation}
+                        onToggle={toggleLocationChip}
+                      />
                     </Field>
                   </div>
 
@@ -2011,7 +2050,6 @@ export default function JobFairSchedulesDesign({
                     checked={form.consentGiven}
                     onChange={checked => onUpdateForm({ consentGiven: checked })}
                     highlightError={consentError}
-                    shareWithEmployers={fairHasPositions}
                   />
 
                   {/* Validation summary */}
@@ -2065,7 +2103,7 @@ export default function JobFairSchedulesDesign({
                   positions={selectedFair.positions}
                   venue={selectedFair.venue}
                   selected={form.selectedPositions}
-                  onToggle={handleTogglePosition}
+                  onToggle={onTogglePosition}
                   isMobile={isMobile}
                   hasError={hasIssue(JOBFAIR_SCHEDULES_POSITION_ISSUE)}
                 />

@@ -56,7 +56,8 @@ export interface JobFairSchedulesFormState {
   jobFairVenue: string;
   /**
    * Positions the applicant is interested in, as keys from positionKey().
-   * Only the employers of these positions receive the applicant's details.
+   * The server matches them against the fair's positions and saves the matches
+   * in the registration sheet (column Z). No employer is emailed.
    */
   selectedPositions: string[];
   firstName: string;
@@ -76,7 +77,9 @@ export interface JobFairSchedulesFormState {
   educationalAttainment: string;
   school: string;
   degree: string;
+  /** Typed by the applicant (or built from tapped suggestions). NOT auto-filled from ticked positions. */
   preferredOccupation: string;
+  /** Typed by the applicant (or built from tapped suggestions). NOT auto-filled from the venue. */
   preferredWorkLocation: string;
   languages: string[];
   otherLanguage: string;
@@ -159,7 +162,7 @@ export const JOBFAIR_SCHEDULES_LIMITS = {
   school:              150,
   degree:              150,
   preferredOccupation: 300,
-  preferredWorkLocation: 100,
+  preferredWorkLocation: 200,
   otherLanguage:       40,
 } as const;
 
@@ -248,10 +251,76 @@ export function groupPositionsByCompany(positions: JobFairPosition[]): PositionG
  * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
  * reject duplicate positions (cleanJobFairPositions_), so it is unique per fair.
  * The server (Jobfairschedules.gs) matches the submitted keys against the
- * fair's positions in the sheet to decide which employers get emailed.
+ * fair's positions in the sheet and saves the matches in column Z.
  */
 export function positionKey(p: Pick<JobFairPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
+}
+
+// ── Suggestions for Preferred Occupation / Preferred Work Location ────────────
+// The two fields are typed by the applicant. These helpers only feed the
+// optional "tap to add" suggestions in the design file; nothing is filled in
+// automatically. Several values in one field are joined with ", ".
+
+const LIST_SEP = ", ";
+
+/** Distinct position titles offered at the fair (case-insensitive), in the admin's order. */
+export function getOccupationSuggestions(positions: JobFairPosition[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of positions) {
+    const title = p.position.trim();
+    const key = title.toLowerCase();
+    if (!title || seen.has(key)) continue;
+    seen.add(key);
+    out.push(title);
+  }
+  return out;
+}
+
+/** The fair's venue first, then each distinct company that has positions at the fair. */
+export function getLocationSuggestions(
+  fair: Pick<JobFairSchedulesJobFair, "venue" | "positions">
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const add = (raw: string) => {
+    const v = raw.trim();
+    const key = v.toLowerCase();
+    if (!v || seen.has(key)) return;
+    seen.add(key);
+    out.push(v);
+  };
+  add(fair.venue);
+  for (const p of fair.positions) add(p.company);
+  return out;
+}
+
+/** True if `item` is already one of the ", "-separated values in `value` (case-insensitive). */
+export function hasListItem(value: string, item: string): boolean {
+  const it = item.trim().toLowerCase();
+  if (!it) return false;
+  return (LIST_SEP + value.trim().toLowerCase() + LIST_SEP).includes(LIST_SEP + it + LIST_SEP);
+}
+
+/**
+ * Adds `item` to the end of the ", "-separated `value`, or removes it if it is
+ * already there. Works even when an item itself contains a comma (e.g. a venue
+ * such as "Capiz Gym, Roxas City"). Returns the new field text.
+ */
+export function toggleListItem(value: string, item: string): string {
+  const v  = value.trim();
+  const it = item.trim();
+  if (!it) return v;
+  if (!v) return it;
+
+  if (!hasListItem(v, it)) return v + LIST_SEP + it;
+
+  const padded = LIST_SEP + v + LIST_SEP;
+  const idx    = padded.toLowerCase().indexOf(LIST_SEP + it.toLowerCase() + LIST_SEP);
+  const next   =
+    padded.slice(0, idx) + LIST_SEP + padded.slice(idx + LIST_SEP.length + it.length + LIST_SEP.length);
+  return next.slice(LIST_SEP.length, next.length - LIST_SEP.length);
 }
 
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
@@ -352,7 +421,7 @@ export async function fetchJobFairs(): Promise<{
 // time/venue, so the jobFair* text fields below are informational only.
 //
 // selectedPositions holds positionKey() values. The server matches them against
-// the fair's positions and emails ONLY those employers.
+// the fair's positions and saves the matches in the registration sheet.
 
 export function buildJobFairSchedulesPayload(
   form: JobFairSchedulesFormState,
@@ -583,8 +652,8 @@ export const JOBFAIR_SCHEDULES_POSITION_ISSUE =
  * getStep1Issues in Jobs.tsx.
  *
  * `fairHasPositions` is true when the selected fair lists positions. In that
- * case at least one must be ticked (that's how we know which employers may
- * receive the applicant's details). A fair with no positions needs no selection.
+ * case at least one must be ticked (the server requires it too). A fair with
+ * no positions needs no selection.
  *
  * NOTE: the "… is required." messages below are matched by exact text in
  * Jobfairschedulesdesign.tsx (hasIssue) to highlight fields, so don't reword
@@ -936,6 +1005,8 @@ export default function JobFairSchedules() {
   };
 
   // Ticks / unticks one position. `key` comes from positionKey().
+  // Ticking a position does NOT touch Preferred Occupation / Work Location:
+  // those fields are typed by the applicant (suggestions are tap-to-add only).
   const togglePosition = (key: string) => {
     setForm(prev => ({
       ...prev,

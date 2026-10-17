@@ -54,12 +54,6 @@ export interface JobFairSchedulesFormState {
   jobFairDate: string;
   jobFairTime: string;
   jobFairVenue: string;
-  /**
-   * Positions the applicant is interested in, as keys from positionKey().
-   * The server matches them against the fair's positions and saves the matches
-   * in the registration sheet (column Z). No employer is emailed.
-   */
-  selectedPositions: string[];
   firstName: string;
   middleName: string;
   lastName: string;
@@ -77,9 +71,9 @@ export interface JobFairSchedulesFormState {
   educationalAttainment: string;
   school: string;
   degree: string;
-  /** Typed by the applicant (or built from tapped suggestions). NOT auto-filled from ticked positions. */
+  /** Typed by the applicant (or built from tapped suggestions). */
   preferredOccupation: string;
-  /** Typed by the applicant (or built from tapped suggestions). NOT auto-filled from the venue. */
+  /** Typed by the applicant (or built from tapped suggestions). */
   preferredWorkLocation: string;
   languages: string[];
   otherLanguage: string;
@@ -250,8 +244,8 @@ export function groupPositionsByCompany(positions: JobFairPosition[]): PositionG
  * Stable identifier for a position within one job fair: "company||position",
  * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
  * reject duplicate positions (cleanJobFairPositions_), so it is unique per fair.
- * The server (Jobfairschedules.gs) matches the submitted keys against the
- * fair's positions in the sheet and saves the matches in column Z.
+ * (Position selection was removed from the registration form, so nothing in
+ * this form uses it any more.)
  */
 export function positionKey(p: Pick<JobFairPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
@@ -419,9 +413,6 @@ export async function fetchJobFairs(): Promise<{
 //
 // The server looks the job fair up by jobFairId and uses ITS OWN name/date/
 // time/venue, so the jobFair* text fields below are informational only.
-//
-// selectedPositions holds positionKey() values. The server matches them against
-// the fair's positions and saves the matches in the registration sheet.
 
 export function buildJobFairSchedulesPayload(
   form: JobFairSchedulesFormState,
@@ -435,7 +426,6 @@ export function buildJobFairSchedulesPayload(
     jobFairDate:           form.jobFairDate,
     jobFairTime:           form.jobFairTime,
     jobFairVenue:          form.jobFairVenue,
-    selectedPositions:     form.selectedPositions,
     firstName:             form.firstName.trim(),
     middleName:            form.middleName.trim(),
     lastName:              form.lastName.trim(),
@@ -640,10 +630,6 @@ function checkText(issues: string[], label: string, value: string, max: number):
   }
 }
 
-/** Exact message used when no position is ticked (the design matches on this text). */
-export const JOBFAIR_SCHEDULES_POSITION_ISSUE =
-  "Please select at least one position you're interested in.";
-
 /**
  * `emailVerified` is required (not optional) so every call site is forced to
  * think about whether verification has happened yet — see
@@ -651,28 +637,19 @@ export const JOBFAIR_SCHEDULES_POSITION_ISSUE =
  * actually sets it to true. Mirrors the same change made to
  * getStep1Issues in Jobs.tsx.
  *
- * `fairHasPositions` is true when the selected fair lists positions. In that
- * case at least one must be ticked (the server requires it too). A fair with
- * no positions needs no selection.
- *
  * NOTE: the "… is required." messages below are matched by exact text in
  * Jobfairschedulesdesign.tsx (hasIssue) to highlight fields, so don't reword
  * them. The newer format/length messages only appear in the summary list.
  */
 export function getJobFairSchedulesIssues(
   form: JobFairSchedulesFormState,
-  emailVerified: boolean,
-  fairHasPositions: boolean = false
+  emailVerified: boolean
 ): string[] {
   const issues: string[] = [];
   const L = JOBFAIR_SCHEDULES_LIMITS;
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
-  }
-
-  if (fairHasPositions && form.selectedPositions.length === 0) {
-    issues.push(JOBFAIR_SCHEDULES_POSITION_ISSUE);
   }
 
   // ── Names ──
@@ -816,7 +793,6 @@ const EMPTY_FORM: JobFairSchedulesFormState = {
   jobFairDate:           "",
   jobFairTime:           "",
   jobFairVenue:          "",
-  selectedPositions:     [],
   firstName:             "",
   middleName:            "",
   lastName:              "",
@@ -850,13 +826,7 @@ function loadForm(): JobFairSchedulesFormState {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
     const parsed = JSON.parse(raw) as Partial<JobFairSchedulesFormState>;
-    const merged = { ...EMPTY_FORM, ...parsed };
-    // Drafts saved before position selection existed (or a corrupted value)
-    // must still give us a real string array.
-    merged.selectedPositions = Array.isArray(merged.selectedPositions)
-      ? merged.selectedPositions.filter((k): k is string => typeof k === "string")
-      : [];
-    return merged;
+    return { ...EMPTY_FORM, ...parsed };
   } catch { return EMPTY_FORM; }
 }
 
@@ -923,8 +893,7 @@ export default function JobFairSchedules() {
 
   // Keep a saved draft honest: if the fair it points at was removed/deactivated
   // by the admin (or an old hardcoded ID is still in localStorage), clear the
-  // selection; otherwise refresh its date/time/venue from the latest data and
-  // drop any ticked positions the admin has since removed.
+  // selection; otherwise refresh its date/time/venue from the latest data.
   useEffect(() => {
     if (fairsStatus !== "ready" || !form.jobFairId || submitSuccess) return;
     const match = fairs.find(f => f.id === form.jobFairId);
@@ -933,30 +902,23 @@ export default function JobFairSchedules() {
         return {
           ...prev,
           jobFairId: "", jobFairName: "", jobFairDate: "", jobFairTime: "", jobFairVenue: "",
-          selectedPositions: [],
         };
       }
-
-      const validKeys = new Set(match.positions.map(positionKey));
-      const keptPositions = prev.selectedPositions.filter(k => validKeys.has(k));
-      const positionsUnchanged = keptPositions.length === prev.selectedPositions.length;
 
       if (
         prev.jobFairName  === match.name &&
         prev.jobFairDate  === match.date &&
         prev.jobFairTime  === match.time &&
-        prev.jobFairVenue === match.venue &&
-        positionsUnchanged
+        prev.jobFairVenue === match.venue
       ) {
         return prev;
       }
       return {
         ...prev,
-        jobFairName:       match.name,
-        jobFairDate:       match.date,
-        jobFairTime:       match.time,
-        jobFairVenue:      match.venue,
-        selectedPositions: keptPositions,
+        jobFairName:  match.name,
+        jobFairDate:  match.date,
+        jobFairTime:  match.time,
+        jobFairVenue: match.venue,
       };
     });
   }, [fairs, fairsStatus, form.jobFairId, submitSuccess]);
@@ -981,12 +943,8 @@ export default function JobFairSchedules() {
     }
   }, [submitSuccess]);
 
-  // Whether the chosen fair lists positions (then at least one must be ticked).
-  const selectedFair     = fairs.find(f => f.id === form.jobFairId);
-  const fairHasPositions = !!selectedFair && selectedFair.positions.length > 0;
-
   const issues = attempted
-    ? getJobFairSchedulesIssues(form, emailVerified, fairHasPositions)
+    ? getJobFairSchedulesIssues(form, emailVerified)
     : [];
 
   const updateForm = (patch: Partial<JobFairSchedulesFormState>) => {
@@ -1004,19 +962,6 @@ export default function JobFairSchedules() {
     setSubmitError(null);
   };
 
-  // Ticks / unticks one position. `key` comes from positionKey().
-  // Ticking a position does NOT touch Preferred Occupation / Work Location:
-  // those fields are typed by the applicant (suggestions are tap-to-add only).
-  const togglePosition = (key: string) => {
-    setForm(prev => ({
-      ...prev,
-      selectedPositions: prev.selectedPositions.includes(key)
-        ? prev.selectedPositions.filter(k => k !== key)
-        : [...prev.selectedPositions, key],
-    }));
-    setSubmitError(null);
-  };
-
   const handleSelectFair = (fair: JobFairSchedulesJobFair) => {
     // Registration for a fair can close while the page is open — don't let a
     // stale card start a registration the server would reject anyway.
@@ -1029,8 +974,6 @@ export default function JobFairSchedules() {
       jobFairDate:  fair.date,
       jobFairTime:  fair.time,
       jobFairVenue: fair.venue,
-      // Ticked positions belong to ONE fair; keep them only if it's the same fair.
-      selectedPositions: prev.jobFairId === fair.id ? prev.selectedPositions : [],
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -1042,12 +985,11 @@ export default function JobFairSchedules() {
   const handleBackToFairs = () => {
     setForm(prev => ({
       ...prev,
-      jobFairId:         "",
-      jobFairName:       "",
-      jobFairDate:       "",
-      jobFairTime:       "",
-      jobFairVenue:      "",
-      selectedPositions: [],
+      jobFairId:    "",
+      jobFairName:  "",
+      jobFairDate:  "",
+      jobFairTime:  "",
+      jobFairVenue: "",
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -1090,7 +1032,7 @@ export default function JobFairSchedules() {
       return;
     }
 
-    const validationIssues = getJobFairSchedulesIssues(form, emailVerified, fairHasPositions);
+    const validationIssues = getJobFairSchedulesIssues(form, emailVerified);
     if (validationIssues.length > 0) return;
 
     setSubmitting(true);
@@ -1131,7 +1073,6 @@ export default function JobFairSchedules() {
       emailVerified={emailVerified}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
-      onTogglePosition={togglePosition}
       onSelectFair={handleSelectFair}
       onBackToFairs={handleBackToFairs}
       onReloadFairs={() => { void loadFairs(); }}

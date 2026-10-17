@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
@@ -15,18 +15,12 @@ import {
   JOBFAIR_SCHEDULES_FOURPS_OPTIONS,
   JOBFAIR_SCHEDULES_LANGUAGE_OPTIONS,
   JOBFAIR_SCHEDULES_SUBMIT_URL,
-  JOBFAIR_SCHEDULES_POSITION_ISSUE,
   JOBFAIR_SCHEDULES_LIMITS,
   birthdayBounds,
   isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
   groupPositionsByCompany,
-  positionKey,
-  getOccupationSuggestions,
-  getLocationSuggestions,
-  hasListItem,
-  toggleListItem,
   type JobFairSchedulesFormState,
   type JobFairSchedulesJobFair,
   type JobFairPosition,
@@ -47,7 +41,6 @@ export interface JobFairSchedulesDesignProps {
   emailVerified: boolean;
   onUpdateForm: (patch: Partial<JobFairSchedulesFormState>) => void;
   onToggleLanguage: (lang: string) => void;
-  onTogglePosition: (key: string) => void;
   onSelectFair: (fair: JobFairSchedulesJobFair) => void;
   onBackToFairs: () => void;
   onReloadFairs: () => void;
@@ -236,62 +229,6 @@ function ConsentBox({ checked, onChange, highlightError }: {
           Please check this box to continue.
         </p>
       )}
-    </div>
-  );
-}
-
-// ── Suggestion chips (Preferred Occupation / Preferred Work Location) ─────────
-// Tap-to-add helpers under a typed field. Nothing is filled in automatically:
-// the applicant can ignore the chips and just type. A chip that is already in
-// the field shows as selected, and tapping it again removes it.
-
-function SuggestionChips({ caption, suggestions, value, onToggle }: {
-  caption: string;
-  suggestions: string[];
-  value: string;
-  onToggle: (item: string) => void;
-}) {
-  if (suggestions.length === 0) return null;
-
-  return (
-    <div style={{ marginTop: 8 }}>
-      <p style={{ color: COLORS.mutedText, fontSize: "0.74rem", margin: "0 0 6px" }}>{caption}</p>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-        {suggestions.map(item => {
-          const upper    = item.toUpperCase();
-          const selected = hasListItem(value, upper);
-          return (
-            <button
-              key={item}
-              type="button"
-              onClick={() => onToggle(item)}
-              aria-pressed={selected}
-              style={{
-                display:      "inline-flex",
-                alignItems:   "center",
-                gap:          5,
-                minHeight:    36,
-                maxWidth:     "100%",
-                padding:      "6px 12px",
-                borderRadius: 999,
-                border:       `1.5px solid ${selected ? COLORS.navy : "rgba(26,29,94,0.18)"}`,
-                background:   selected ? COLORS.navy : "white",
-                color:        selected ? "white" : COLORS.navy,
-                fontSize:     "0.78rem",
-                fontWeight:   600,
-                fontFamily:   "'Source Sans 3', sans-serif",
-                cursor:       "pointer",
-                textAlign:    "left",
-                wordBreak:    "break-word",
-                transition:   "background 0.15s, color 0.15s, border-color 0.15s",
-              }}
-            >
-              <span style={{ flexShrink: 0 }}>{selected ? "✓" : "+"}</span>
-              <span style={{ minWidth: 0 }}>{upper}</span>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
@@ -1069,222 +1006,6 @@ function FairPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   );
 }
 
-// ── Available Positions card (blue, selectable) ───────────────────────────────
-// Same look as the blue card on the Jobs page, but each position has a
-// checkbox: the applicant picks the positions they're interested in right
-// here, and the choices are saved with their registration.
-// On desktop it sits beside the form (sticky). On phones it sits above the form
-// and can be collapsed; it opens by default because it's required input, and
-// re-opens by itself if the form is submitted with nothing selected.
-
-function SelectableRow({ position, venue, checked, onToggle }: {
-  position: JobFairPosition;
-  venue: string;
-  checked: boolean;
-  onToggle: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const hasDetails =
-    position.requiredSkills.length > 0 || !!position.description || !!position.minEducation;
-  const subline = [position.company, venue].filter(Boolean).join(" • ");
-
-  const detailRow = (label: string, children: React.ReactNode) => (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, padding: "5px 0" }}>
-      <span style={{ color: "rgba(255,255,255,0.5)", fontSize: "0.82rem", flexShrink: 0 }}>{label}</span>
-      <span style={{ color: "rgba(255,255,255,0.95)", fontWeight: 700, fontSize: "0.82rem", textAlign: "right", minWidth: 0, wordBreak: "break-word", lineHeight: 1.5 }}>
-        {children}
-      </span>
-    </div>
-  );
-
-  return (
-    <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", background: checked ? "rgba(63,174,90,0.16)" : "transparent", transition: "background 0.15s" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px 0 20px" }}>
-        <label style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 14, cursor: "pointer", padding: "14px 0", minHeight: 56 }}>
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={onToggle}
-            style={{ width: 20, height: 20, accentColor: COLORS.gold, cursor: "pointer", flexShrink: 0 }}
-          />
-          <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", color: "white", fontWeight: 800, fontSize: "1rem", wordBreak: "break-word" }}>
-              {position.position}
-            </span>
-            {subline && (
-              <span style={{ display: "block", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", marginTop: 3, wordBreak: "break-word" }}>
-                {subline}
-              </span>
-            )}
-          </span>
-        </label>
-        {hasDetails && (
-          <button
-            type="button"
-            onClick={() => setExpanded(v => !v)}
-            aria-expanded={expanded}
-            aria-label="Show details"
-            style={{ background: "transparent", border: "none", color: "rgba(255,255,255,0.55)", cursor: "pointer", flexShrink: 0, padding: "10px 8px", minHeight: 44, minWidth: 44, fontSize: "0.7rem" }}
-          >
-            <span style={{ display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
-          </button>
-        )}
-      </div>
-
-      {expanded && hasDetails && (
-        <div style={{ padding: "0 24px 16px 54px", animation: "expandDown 0.18s ease both" }}>
-          {position.minEducation && detailRow("Education", position.minEducation)}
-          {position.description && detailRow("Description", position.description)}
-          {position.requiredSkills.length > 0 && detailRow(
-            "Skills",
-            <>
-              {position.requiredSkills.map((s, i) => (
-                <span key={i} style={{ display: "block" }}>{s}</span>
-              ))}
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, hasError }: {
-  positions: JobFairPosition[];
-  venue: string;
-  selected: string[];
-  onToggle: (key: string) => void;
-  isMobile: boolean;
-  hasError: boolean;
-}) {
-  const [search, setSearch] = useState("");
-  const [open, setOpen]     = useState(true);
-
-  // If the form is submitted with nothing selected, make sure the card is visible.
-  useEffect(() => {
-    if (hasError) setOpen(true);
-  }, [hasError]);
-
-  const showBody = !isMobile || open;
-  const count    = selected.length;
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return positions;
-    return positions.filter(p =>
-      p.position.toLowerCase().includes(q) ||
-      p.company.toLowerCase().includes(q) ||
-      p.requiredSkills.some(s => s.toLowerCase().includes(q))
-    );
-  }, [positions, search]);
-
-  const toggleOpen = () => { if (isMobile) setOpen(v => !v); };
-
-  const filterInputStyle: React.CSSProperties = {
-    width:        "100%",
-    padding:      "10px 14px",
-    borderRadius: 8,
-    border:       "1.5px solid rgba(255,255,255,0.18)",
-    background:   "rgba(255,255,255,0.08)",
-    color:        "white",
-    fontSize:     "0.85rem",
-    fontFamily:   "'Source Sans 3', sans-serif",
-    outline:      "none",
-    boxSizing:    "border-box",
-  };
-
-  return (
-    <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
-      {/* top: 82 keeps the sticky card clear of the fixed 58px navbar. */}
-      <div style={{ position: isMobile ? "static" : "sticky", top: 82 }}>
-        <div style={{
-          background:   COLORS.navy,
-          borderRadius: 14,
-          overflow:     "hidden",
-          boxShadow:    "0 8px 32px rgba(26,29,94,0.18)",
-          border:       `2px solid ${hasError ? "#ff6b6b" : "transparent"}`,
-          transition:   "border-color 0.2s",
-        }}>
-          <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 16px" : "24px 24px 20px" }}>
-            <div
-              onClick={toggleOpen}
-              onKeyDown={e => { if (isMobile && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggleOpen(); } }}
-              role={isMobile ? "button" : undefined}
-              tabIndex={isMobile ? 0 : undefined}
-              aria-expanded={isMobile ? open : undefined}
-              style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, cursor: isMobile ? "pointer" : "default", marginBottom: showBody ? 14 : 0 }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <span style={{ display: "inline-block", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 8 }}>
-                  Select Positions *
-                </span>
-                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.5rem", color: "white", lineHeight: 1.2, margin: 0 }}>
-                  Available Positions
-                </h2>
-                {isMobile && !showBody && (
-                  <p style={{ color: count > 0 ? COLORS.gold : "rgba(255,255,255,0.6)", fontSize: "0.8rem", fontWeight: 700, margin: "6px 0 0" }}>
-                    {count > 0 ? `${count} selected` : "None selected"} — tap to {count > 0 ? "edit" : "choose"}
-                  </p>
-                )}
-              </div>
-              {isMobile && (
-                <span style={{ color: COLORS.gold, fontSize: "0.8rem", flexShrink: 0, transition: "transform 0.15s", transform: open ? "rotate(180deg)" : "none", display: "inline-block" }}>▼</span>
-              )}
-            </div>
-
-            {showBody && (
-              <>
-                <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 14px" }}>
-                  Tick every position you'd like to apply for. Your choices are saved with your registration.
-                </p>
-                <input
-                  type="text"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  placeholder="Search position, company, skill…"
-                  style={filterInputStyle}
-                />
-              </>
-            )}
-          </div>
-
-          {showBody && (
-            <>
-              <div style={{ maxHeight: isMobile ? "55vh" : "60vh", overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-                {filtered.length === 0 ? (
-                  <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>No positions match your search.</p>
-                ) : (
-                  filtered.map((p, i) => {
-                    const key = positionKey(p);
-                    return (
-                      <SelectableRow
-                        key={`${key}-${i}`}
-                        position={p}
-                        venue={venue}
-                        checked={selected.includes(key)}
-                        onToggle={() => onToggle(key)}
-                      />
-                    );
-                  })
-                )}
-              </div>
-
-              <div style={{ padding: "12px 20px 16px", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
-                <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 800, color: count > 0 ? COLORS.gold : "rgba(255,255,255,0.55)" }}>
-                  {count > 0 ? `${count} position${count !== 1 ? "s" : ""} selected` : "No position selected yet"}
-                </p>
-                {hasError && (
-                  <p style={{ color: "#ff9b9b", fontSize: "0.8rem", fontWeight: 600, margin: "6px 0 0", lineHeight: 1.5 }}>{JOBFAIR_SCHEDULES_POSITION_ISSUE}</p>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── Deadline badge (header, shown once a fair is selected) ────────────────────
 
 function DeadlineBadge({ deadline }: { deadline: string }) {
@@ -1602,11 +1323,9 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
 
 // ── Success page ──────────────────────────────────────────────────────────────
 
-function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
+function SuccessPage({ form, isMobile, onNavigateHome }: {
   form: JobFairSchedulesFormState; isMobile: boolean;
   onNavigateHome: () => void;
-  /** "Position — Company" for each position the applicant ticked. Empty when none. */
-  positionLabels: string[];
 }) {
 
   return (
@@ -1646,18 +1365,6 @@ function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
               </div>
             </div>
 
-            {/* Positions the applicant chose */}
-            {positionLabels.length > 0 && (
-              <div style={{ background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 14, padding: isMobile ? "18px 16px" : "26px 30px", textAlign: "left" }}>
-                <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 14 }}>Positions You Selected:</p>
-                <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
-                  {positionLabels.map(label => (
-                    <li key={label} style={{ color: COLORS.navy, fontSize: isMobile ? "0.88rem" : "0.96rem", lineHeight: 1.5, fontWeight: 600, wordBreak: "break-word" }}>{label}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
             {/* Reminder box */}
             <div style={{ background: "rgba(245,200,66,0.10)", border: "1.5px solid rgba(245,200,66,0.35)", borderRadius: 14, padding: isMobile ? "16px 16px" : "24px 30px", textAlign: "left" }}>
               <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: "#8a6a00", marginBottom: 14 }}>Important Reminder:</p>
@@ -1691,7 +1398,7 @@ function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
 
 export default function JobFairSchedulesDesign({
   form, fairs, fairsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, onUpdateForm, onToggleLanguage, onTogglePosition,
+  isMobile, formTopRef, emailVerified, onUpdateForm, onToggleLanguage,
   onSelectFair, onBackToFairs, onReloadFairs, onEmailVerified, onChangeEmail, onSubmit, onNavigateHome,
 }: JobFairSchedulesDesignProps) {
 
@@ -1711,34 +1418,6 @@ export default function JobFairSchedulesDesign({
   const fairSelected  = !!form.jobFairId;
   const selectedFair  = fairs.find(f => f.id === form.jobFairId);
   const selectedClosed = !!selectedFair && isDeadlinePassed(selectedFair.deadline);
-  const fairHasPositions = !!selectedFair && selectedFair.positions.length > 0;
-
-  // "Position — Company" labels for the success page.
-  const selectedPositionLabels = selectedFair
-    ? selectedFair.positions
-        .filter(p => form.selectedPositions.includes(positionKey(p)))
-        .map(p => (p.company ? `${p.position} — ${p.company}` : p.position))
-    : [];
-
-  // ── Suggestions for Preferred Occupation / Work Location ──────────────────
-  // Ticking a position no longer fills these fields. The applicant types what
-  // they want, or taps a suggestion chip (the fair's position titles, and the
-  // venue / companies) to add it. Tapping a chip again removes it.
-  const occupationSuggestions = selectedFair ? getOccupationSuggestions(selectedFair.positions) : [];
-  const locationSuggestions   = selectedFair ? getLocationSuggestions(selectedFair) : [];
-
-  const toggleOccupationChip = (item: string) => {
-    const next = toggleListItem(form.preferredOccupation, item.toUpperCase());
-    // Don't let a tap push the field past the length the server accepts.
-    if (next.length > JOBFAIR_SCHEDULES_LIMITS.preferredOccupation) return;
-    onUpdateForm({ preferredOccupation: next });
-  };
-
-  const toggleLocationChip = (item: string) => {
-    const next = toggleListItem(form.preferredWorkLocation, item.toUpperCase());
-    if (next.length > JOBFAIR_SCHEDULES_LIMITS.preferredWorkLocation) return;
-    onUpdateForm({ preferredWorkLocation: next });
-  };
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
@@ -1802,7 +1481,7 @@ export default function JobFairSchedulesDesign({
 
         {/* ── Body ── */}
         {submitSuccess ? (
-          <SuccessPage form={form} isMobile={isMobile} onNavigateHome={onNavigateHome} positionLabels={selectedPositionLabels} />
+          <SuccessPage form={form} isMobile={isMobile} onNavigateHome={onNavigateHome} />
         ) : !fairSelected ? (
           <JobFairSelectionScreen
             fairs={fairs}
@@ -1812,14 +1491,14 @@ export default function JobFairSchedulesDesign({
             onReloadFairs={onReloadFairs}
           />
         ) : (
-          <div style={{ maxWidth: fairHasPositions ? 1180 : 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
+          <div style={{ maxWidth: 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
             {/* ── Form ── */}
             <div
               ref={formTopRef}
               style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start", scrollMarginTop: 80 }}
             >
-              <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
+              <div style={{ flex: isMobile ? "none" : "1 1 0%", minWidth: 0 }}>
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
                 {/* Back to fair selection */}
@@ -2000,25 +1679,13 @@ export default function JobFairSchedulesDesign({
 
                   <SectionDivider title="Job Preferences" />
 
-                  {/* Preferred Occupation + Location: typed by the applicant, with tap-to-add suggestions */}
+                  {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Preferred Occupation" required hint={occupationSuggestions.length > 0 ? "Type, or tap a suggestion" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+                    <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={JOBFAIR_SCHEDULES_LIMITS.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
-                      <SuggestionChips
-                        caption="Available at this job fair — tap to add:"
-                        suggestions={occupationSuggestions}
-                        value={form.preferredOccupation}
-                        onToggle={toggleOccupationChip}
-                      />
                     </Field>
-                    <Field label="Preferred Work Location" required hint={locationSuggestions.length > 0 ? "Type, or tap a suggestion" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+                    <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
                       <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={JOBFAIR_SCHEDULES_LIMITS.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
-                      <SuggestionChips
-                        caption="Venue and employers at this job fair — tap to add:"
-                        suggestions={locationSuggestions}
-                        value={form.preferredWorkLocation}
-                        onToggle={toggleLocationChip}
-                      />
                     </Field>
                   </div>
 
@@ -2096,18 +1763,6 @@ export default function JobFairSchedulesDesign({
                 </div>
               </div>
               </div>
-
-              {/* Blue card: applicants pick their positions here */}
-              {selectedFair && fairHasPositions && (
-                <PositionSelectCard
-                  positions={selectedFair.positions}
-                  venue={selectedFair.venue}
-                  selected={form.selectedPositions}
-                  onToggle={onTogglePosition}
-                  isMobile={isMobile}
-                  hasError={hasIssue(JOBFAIR_SCHEDULES_POSITION_ISSUE)}
-                />
-              )}
             </div>
 
           </div>

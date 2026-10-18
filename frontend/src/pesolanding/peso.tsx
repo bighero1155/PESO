@@ -166,6 +166,10 @@ function Hero() {
   // size) above its box centre; that is corrected for here. PESO_NUDGE is an
   // extra manual adjustment in px (negative = up / left); 0 = none.
   const PESO_ART_PAD = 0.0254;
+  // Same idea sideways: the artwork has transparent space on its right, so the
+  // box is pushed right by this share of the logo's size. That puts the visible
+  // circle the same distance from the right edge as the seal is from the left.
+  const PESO_ART_PAD_X = 0.104;
   const PESO_NUDGE = { x: 0, y: 0 };
 
   const sealTop = `max(${EDGE}px, calc(${SEAL_AT.y}% - ${SEAL_SIZE} / 2))`;
@@ -177,7 +181,7 @@ function Hero() {
   };
   const pesoPos: React.CSSProperties = isMobile ? {} : {
     position: "absolute",
-    left: `calc(min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT_X}% - ${PESO_SIZE} / 2)) + ${PESO_NUDGE.x}px)`,
+    left: `calc(min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT_X}% - ${PESO_SIZE} / 2)) + ${PESO_SIZE} * ${PESO_ART_PAD_X} + ${PESO_NUDGE.x}px)`,
     top:  `calc(${sealTop} + ${SEAL_SIZE} / 2 - ${PESO_SIZE} / 2 + ${PESO_SIZE} * ${PESO_ART_PAD} + ${PESO_NUDGE.y}px)`,
   };
 

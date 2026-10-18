@@ -53,11 +53,6 @@ export interface SraFormState {
   sraDate: string;
   sraTime: string;
   sraVenue: string;
-  /**
-   * Positions the applicant is interested in, as keys from positionKey().
-   * Only the employers of these positions receive the applicant's details.
-   */
-  selectedPositions: string[];
   firstName: string;
   middleName: string;
   lastName: string;
@@ -287,9 +282,9 @@ export function groupPositionsByCompany(positions: SraPosition[]): PositionGroup
 /**
  * Stable identifier for a position within one SRA event: "company||position",
  * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
- * reject duplicate positions, so it is unique per event. The server
- * (SraSchedules.gs) matches the submitted keys against the event's positions in
- * the sheet to decide which employers get emailed.
+ * reject duplicate positions, so it is unique per event. (Position selection
+ * was removed from the registration form, so nothing in this form uses it any
+ * more.)
  */
 export function positionKey(p: Pick<SraPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
@@ -391,9 +386,6 @@ export async function fetchSraEvents(): Promise<{
 //
 // The server looks the event up by sraId and uses ITS OWN name/date/time/venue,
 // so the sra* text fields below are informational only.
-//
-// selectedPositions holds positionKey() values. The server matches them against
-// the event's positions and emails ONLY those employers.
 
 export function buildSraPayload(form: SraFormState, verificationToken: string) {
   return {
@@ -404,7 +396,6 @@ export function buildSraPayload(form: SraFormState, verificationToken: string) {
     sraDate:               form.sraDate,
     sraTime:               form.sraTime,
     sraVenue:              form.sraVenue,
-    selectedPositions:     form.selectedPositions,
     firstName:             form.firstName.trim(),
     middleName:            form.middleName.trim(),
     lastName:              form.lastName.trim(),
@@ -523,24 +514,15 @@ function findLikelyDomainTypo(email: string): string | null {
   return null;
 }
 
-/** Exact message used when no position is ticked (the design matches on this text). */
-export const SRA_POSITION_ISSUE =
-  "Please select at least one position you're interested in.";
-
 /**
  * `emailVerified` is required (not optional) so every call site is forced to
  * think about whether verification has happened yet — see
  * SraSchedulesDesign.tsx's inline widget, which is the thing that actually
  * sets it to true.
- *
- * `eventHasPositions` is true when the selected event lists positions. In that
- * case at least one must be ticked (that's how we know which employers may
- * receive the applicant's details). An event with no positions needs no selection.
  */
 export function getSraIssues(
   form: SraFormState,
-  emailVerified: boolean,
-  eventHasPositions: boolean = false
+  emailVerified: boolean
 ): string[] {
   const issues: string[] = [];
 
@@ -557,10 +539,6 @@ export function getSraIssues(
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
-  }
-
-  if (eventHasPositions && form.selectedPositions.length === 0) {
-    issues.push(SRA_POSITION_ISSUE);
   }
 
   if (!form.firstName.trim())  issues.push("First name is required.");
@@ -657,7 +635,6 @@ const EMPTY_FORM: SraFormState = {
   sraDate:               "",
   sraTime:               "",
   sraVenue:              "",
-  selectedPositions:     [],
   firstName:             "",
   middleName:            "",
   lastName:              "",
@@ -704,7 +681,7 @@ function loadForm(): SraFormState {
     const merged: Record<string, unknown> = { ...EMPTY_FORM };
     for (const key of Object.keys(EMPTY_FORM) as (keyof SraFormState)[]) {
       const value = saved[key];
-      if (key === "selectedPositions" || key === "languages") {
+      if (key === "languages") {
         if (Array.isArray(value)) {
           merged[key] = value.filter((v): v is string => typeof v === "string");
         }
@@ -783,8 +760,7 @@ export default function SraSchedules() {
 
   // Keep a saved draft honest: if the event it points at was removed/deactivated
   // by the admin (or an old hardcoded ID is still in localStorage), clear the
-  // selection; otherwise refresh its date/time/venue from the latest data and
-  // drop any ticked positions the admin has since removed.
+  // selection; otherwise refresh its date/time/venue from the latest data.
   useEffect(() => {
     if (eventsStatus !== "ready" || !form.sraId || submitSuccess) return;
     const match = events.find(e => e.id === form.sraId);
@@ -793,30 +769,23 @@ export default function SraSchedules() {
         return {
           ...prev,
           sraId: "", sraName: "", sraDate: "", sraTime: "", sraVenue: "",
-          selectedPositions: [],
         };
       }
-
-      const validKeys = new Set(match.positions.map(positionKey));
-      const keptPositions = prev.selectedPositions.filter(k => validKeys.has(k));
-      const positionsUnchanged = keptPositions.length === prev.selectedPositions.length;
 
       if (
         prev.sraName  === match.name &&
         prev.sraDate  === match.date &&
         prev.sraTime  === match.time &&
-        prev.sraVenue === match.venue &&
-        positionsUnchanged
+        prev.sraVenue === match.venue
       ) {
         return prev;
       }
       return {
         ...prev,
-        sraName:           match.name,
-        sraDate:           match.date,
-        sraTime:           match.time,
-        sraVenue:          match.venue,
-        selectedPositions: keptPositions,
+        sraName:  match.name,
+        sraDate:  match.date,
+        sraTime:  match.time,
+        sraVenue: match.venue,
       };
     });
   }, [events, eventsStatus, form.sraId, submitSuccess]);
@@ -841,12 +810,8 @@ export default function SraSchedules() {
     }
   }, [submitSuccess]);
 
-  // Whether the chosen event lists positions (then at least one must be ticked).
-  const selectedEvent     = events.find(e => e.id === form.sraId);
-  const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
-
   const issues = attempted
-    ? getSraIssues(form, emailVerified, eventHasPositions)
+    ? getSraIssues(form, emailVerified)
     : [];
 
   const updateForm = (patch: Partial<SraFormState>) => {
@@ -864,17 +829,6 @@ export default function SraSchedules() {
     setSubmitError(null);
   };
 
-  // Ticks / unticks one position. `key` comes from positionKey().
-  const togglePosition = (key: string) => {
-    setForm(prev => ({
-      ...prev,
-      selectedPositions: prev.selectedPositions.includes(key)
-        ? prev.selectedPositions.filter(k => k !== key)
-        : [...prev.selectedPositions, key],
-    }));
-    setSubmitError(null);
-  };
-
   const handleSelectSra = (event: SraEvent) => {
     // Registration for an event can close while the page is open — don't let a
     // stale card start a registration the server would reject anyway.
@@ -887,8 +841,6 @@ export default function SraSchedules() {
       sraDate:  event.date,
       sraTime:  event.time,
       sraVenue: event.venue,
-      // Ticked positions belong to ONE event; keep them only if it's the same event.
-      selectedPositions: prev.sraId === event.id ? prev.selectedPositions : [],
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -900,12 +852,11 @@ export default function SraSchedules() {
   const handleBackToEvents = () => {
     setForm(prev => ({
       ...prev,
-      sraId:             "",
-      sraName:           "",
-      sraDate:           "",
-      sraTime:           "",
-      sraVenue:          "",
-      selectedPositions: [],
+      sraId:    "",
+      sraName:  "",
+      sraDate:  "",
+      sraTime:  "",
+      sraVenue: "",
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -948,7 +899,7 @@ export default function SraSchedules() {
       return;
     }
 
-    const validationIssues = getSraIssues(form, emailVerified, eventHasPositions);
+    const validationIssues = getSraIssues(form, emailVerified);
     if (validationIssues.length > 0) return;
 
     setSubmitting(true);
@@ -989,7 +940,6 @@ export default function SraSchedules() {
       emailVerified={emailVerified}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
-      onTogglePosition={togglePosition}
       onSelectSra={handleSelectSra}
       onBackToEvents={handleBackToEvents}
       onReloadEvents={() => { void loadEvents(); }}

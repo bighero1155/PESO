@@ -15,12 +15,10 @@ import {
   LRA_FOURPS_OPTIONS,
   LRA_LANGUAGE_OPTIONS,
   LRA_SUBMIT_URL,
-  LRA_POSITION_ISSUE,
   isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
   groupPositionsByCompany,
-  positionKey,
   type LraFormState,
   type LraEvent,
   type LraPosition,
@@ -41,7 +39,6 @@ export interface LraSchedulesDesignProps {
   emailVerified: boolean;
   onUpdateForm: (patch: Partial<LraFormState>) => void;
   onToggleLanguage: (lang: string) => void;
-  onTogglePosition: (key: string) => void;
   onSelectLra: (event: LraEvent) => void;
   onBackToEvents: () => void;
   onReloadEvents: () => void;
@@ -204,10 +201,8 @@ function SectionDivider({ title }: { title: string }) {
   );
 }
 
-function ConsentBox({ checked, onChange, highlightError, shareWithEmployers }: {
+function ConsentBox({ checked, onChange, highlightError }: {
   checked: boolean; onChange: (v: boolean) => void; highlightError: boolean;
-  /** True when the event lists positions, so details may be shared with the chosen employers. */
-  shareWithEmployers: boolean;
 }) {
   return (
     <div style={{ background: "rgba(26,29,94,0.03)", border: `1.5px solid ${highlightError ? COLORS.red : "rgba(26,29,94,0.12)"}`, borderRadius: 10, padding: "16px 18px", transition: "border-color 0.2s" }}>
@@ -223,12 +218,6 @@ function ConsentBox({ checked, onChange, highlightError, shareWithEmployers }: {
           to the best of my knowledge. This is also to authorize PESO to include my profile in the
           PESO Employment Information System and use my personal information for employment
           facilitation in accordance with R.A. No. 10173 of 2012.
-          {shareWithEmployers && (
-            <>
-              {" "}I further authorize PESO to share my name, contact details, address, educational
-              attainment, school, and course/degree with the employer(s) of the position(s) I selected.
-            </>
-          )}
           {" "}I am also aware that PESO is not obliged to seek employment on my behalf.
           <span style={{ color: COLORS.red }}> *</span>
         </span>
@@ -1015,21 +1004,13 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   );
 }
 
-// ── Available Positions card (blue, selectable) ───────────────────────────────
-// Same look as the blue card on the Jobs and Job Fair pages: each position has
-// a checkbox, the applicant picks positions right here, and only the employers
-// of the ticked positions receive their details (that's also what the data
-// privacy consent refers to).
-// On desktop it sits beside the form (sticky). On phones it sits above the form
-// and can be collapsed; it opens by default because it's required input, and
-// re-opens by itself if the form is submitted with nothing selected.
+// ── Available Positions card (blue, read-only) ────────────────────────────────
+// Same look as the blue card on the Jobs and Job Fair pages. It only LISTS the
+// positions at the selected event (applicants don't pick any). On desktop it
+// sits beside the form (sticky). On phones it sits above the form and can be
+// collapsed.
 
-function SelectableRow({ position, venue, checked, onToggle }: {
-  position: LraPosition;
-  venue: string;
-  checked: boolean;
-  onToggle: () => void;
-}) {
+function PositionInfoRow({ position, venue }: { position: LraPosition; venue: string }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetails =
     position.requiredSkills.length > 0 || !!position.description || !!position.minEducation;
@@ -1045,41 +1026,43 @@ function SelectableRow({ position, venue, checked, onToggle }: {
   );
 
   return (
-    <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)", background: checked ? "rgba(63,174,90,0.16)" : "transparent", transition: "background 0.15s" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 12px 0 20px" }}>
-        <label style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 14, cursor: "pointer", padding: "14px 0", minHeight: 56 }}>
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={onToggle}
-            style={{ width: 20, height: 20, accentColor: COLORS.gold, cursor: "pointer", flexShrink: 0 }}
-          />
-          <span style={{ minWidth: 0 }}>
-            <span style={{ display: "block", color: "white", fontWeight: 800, fontSize: "1rem", wordBreak: "break-word" }}>
-              {position.position}
-            </span>
-            {subline && (
-              <span style={{ display: "block", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", marginTop: 3, wordBreak: "break-word" }}>
-                {subline}
-              </span>
-            )}
+    <div style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+      <button
+        type="button"
+        onClick={() => { if (hasDetails) setExpanded(v => !v); }}
+        aria-expanded={hasDetails ? expanded : undefined}
+        style={{
+          width:          "100%",
+          display:        "flex",
+          alignItems:     "center",
+          justifyContent: "space-between",
+          gap:            10,
+          padding:        "14px 20px",
+          minHeight:      56,
+          background:     "transparent",
+          border:         "none",
+          cursor:         hasDetails ? "pointer" : "default",
+          textAlign:      "left",
+          fontFamily:     "'Source Sans 3', sans-serif",
+        }}
+      >
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: "block", color: "white", fontWeight: 800, fontSize: "1rem", wordBreak: "break-word" }}>
+            {position.position}
           </span>
-        </label>
+          {subline && (
+            <span style={{ display: "block", color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", marginTop: 3, wordBreak: "break-word" }}>
+              {subline}
+            </span>
+          )}
+        </span>
         {hasDetails && (
-          <button
-            type="button"
-            onClick={() => setExpanded(v => !v)}
-            aria-expanded={expanded}
-            aria-label="Show details"
-            style={{ background: "transparent", border: "none", color: "rgba(255,255,255,0.55)", cursor: "pointer", flexShrink: 0, padding: "10px 8px", minHeight: 44, minWidth: 44, fontSize: "0.7rem" }}
-          >
-            <span style={{ display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
-          </button>
+          <span style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.7rem", flexShrink: 0, display: "inline-block", transition: "transform 0.15s", transform: expanded ? "rotate(180deg)" : "none" }}>▼</span>
         )}
-      </div>
+      </button>
 
       {expanded && hasDetails && (
-        <div style={{ padding: "0 24px 16px 54px", animation: "expandDown 0.18s ease both" }}>
+        <div style={{ padding: "0 24px 16px 20px", animation: "expandDown 0.18s ease both" }}>
           {position.minEducation && detailRow("Education", position.minEducation)}
           {position.description && detailRow("Description", position.description)}
           {position.requiredSkills.length > 0 && detailRow(
@@ -1096,24 +1079,16 @@ function SelectableRow({ position, venue, checked, onToggle }: {
   );
 }
 
-function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, hasError }: {
+function AvailablePositionsCard({ positions, venue, isMobile }: {
   positions: LraPosition[];
   venue: string;
-  selected: string[];
-  onToggle: (key: string) => void;
   isMobile: boolean;
-  hasError: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [open, setOpen]     = useState(true);
 
-  // If the form is submitted with nothing selected, make sure the card is visible.
-  useEffect(() => {
-    if (hasError) setOpen(true);
-  }, [hasError]);
-
   const showBody = !isMobile || open;
-  const count    = selected.length;
+  const count    = positions.length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1144,14 +1119,7 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
     <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
       {/* top: 82 keeps the sticky card clear of the fixed 58px navbar. */}
       <div style={{ position: isMobile ? "static" : "sticky", top: 82 }}>
-        <div style={{
-          background:   COLORS.navy,
-          borderRadius: 14,
-          overflow:     "hidden",
-          boxShadow:    "0 8px 32px rgba(26,29,94,0.18)",
-          border:       `2px solid ${hasError ? "#ff6b6b" : "transparent"}`,
-          transition:   "border-color 0.2s",
-        }}>
+        <div style={{ background: COLORS.navy, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 32px rgba(26,29,94,0.18)" }}>
           <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 16px" : "24px 24px 20px" }}>
             <div
               onClick={toggleOpen}
@@ -1163,14 +1131,14 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
             >
               <div style={{ minWidth: 0 }}>
                 <span style={{ display: "inline-block", fontSize: "0.68rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 8 }}>
-                  Select Positions *
+                  Job Openings
                 </span>
                 <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.5rem", color: "white", lineHeight: 1.2, margin: 0 }}>
                   Available Positions
                 </h2>
                 {isMobile && !showBody && (
-                  <p style={{ color: count > 0 ? COLORS.gold : "rgba(255,255,255,0.6)", fontSize: "0.8rem", fontWeight: 700, margin: "6px 0 0" }}>
-                    {count > 0 ? `${count} selected` : "None selected"} — tap to {count > 0 ? "edit" : "choose"}
+                  <p style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.8rem", fontWeight: 700, margin: "6px 0 0" }}>
+                    {count} position{count !== 1 ? "s" : ""} — tap to view
                   </p>
                 )}
               </div>
@@ -1182,7 +1150,7 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
             {showBody && (
               <>
                 <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.82rem", lineHeight: 1.6, margin: "0 0 14px" }}>
-                  Tick every position you'd like to apply for. Only the employers of the positions you tick will receive your details.
+                  These are the positions offered at this recruitment activity. Tap a position to see its requirements.
                 </p>
                 <input
                   type="text"
@@ -1201,28 +1169,16 @@ function PositionSelectCard({ positions, venue, selected, onToggle, isMobile, ha
                 {filtered.length === 0 ? (
                   <p style={{ color: "rgba(255,255,255,0.55)", fontSize: "0.85rem", padding: "16px 24px", margin: 0 }}>No positions match your search.</p>
                 ) : (
-                  filtered.map((p, i) => {
-                    const key = positionKey(p);
-                    return (
-                      <SelectableRow
-                        key={`${key}-${i}`}
-                        position={p}
-                        venue={venue}
-                        checked={selected.includes(key)}
-                        onToggle={() => onToggle(key)}
-                      />
-                    );
-                  })
+                  filtered.map((p, i) => (
+                    <PositionInfoRow key={`${p.company}-${p.position}-${i}`} position={p} venue={venue} />
+                  ))
                 )}
               </div>
 
               <div style={{ padding: "12px 20px 16px", borderTop: "1px solid rgba(255,255,255,0.1)" }}>
-                <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 800, color: count > 0 ? COLORS.gold : "rgba(255,255,255,0.55)" }}>
-                  {count > 0 ? `${count} position${count !== 1 ? "s" : ""} selected` : "No position selected yet"}
+                <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 800, color: "rgba(255,255,255,0.55)" }}>
+                  {count} position{count !== 1 ? "s" : ""} available
                 </p>
-                {hasError && (
-                  <p style={{ color: "#ff9b9b", fontSize: "0.8rem", fontWeight: 600, margin: "6px 0 0", lineHeight: 1.5 }}>{LRA_POSITION_ISSUE}</p>
-                )}
               </div>
             </>
           )}
@@ -1549,11 +1505,9 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
 
 // ── Success page ──────────────────────────────────────────────────────────────
 
-function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
+function SuccessPage({ form, isMobile, onNavigateHome }: {
   form: LraFormState; isMobile: boolean;
   onNavigateHome: () => void;
-  /** "Position — Company" for each position the applicant ticked. Empty when none. */
-  positionLabels: string[];
 }) {
 
   return (
@@ -1593,18 +1547,6 @@ function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
               </div>
             </div>
 
-            {/* Positions the applicant chose (their details were shared with these employers) */}
-            {positionLabels.length > 0 && (
-              <div style={{ background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 14, padding: isMobile ? "18px 16px" : "26px 30px", textAlign: "left" }}>
-                <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 14 }}>Positions You Selected:</p>
-                <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 6 }}>
-                  {positionLabels.map(label => (
-                    <li key={label} style={{ color: COLORS.navy, fontSize: isMobile ? "0.88rem" : "0.96rem", lineHeight: 1.5, fontWeight: 600, wordBreak: "break-word" }}>{label}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
             {/* Reminder box */}
             <div style={{ background: "rgba(245,200,66,0.10)", border: "1.5px solid rgba(245,200,66,0.35)", borderRadius: 14, padding: isMobile ? "16px 16px" : "24px 30px", textAlign: "left" }}>
               <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: "#8a6a00", marginBottom: 14 }}>Important Reminder:</p>
@@ -1638,7 +1580,7 @@ function SuccessPage({ form, isMobile, onNavigateHome, positionLabels }: {
 
 export default function LraSchedulesDesign({
   form, events, eventsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, onUpdateForm, onToggleLanguage, onTogglePosition,
+  isMobile, formTopRef, emailVerified, onUpdateForm, onToggleLanguage,
   onSelectLra, onBackToEvents, onReloadEvents, onEmailVerified, onChangeEmail, onSubmit, onNavigateHome,
 }: LraSchedulesDesignProps) {
 
@@ -1672,57 +1614,6 @@ export default function LraSchedulesDesign({
   const selectedEvent = events.find(e => e.id === form.lraId);
   const selectedClosed = !!selectedEvent && isDeadlinePassed(selectedEvent.deadline);
   const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
-
-  // "Position — Company" labels for the success page.
-  const selectedPositionLabels = selectedEvent
-    ? selectedEvent.positions
-        .filter(p => form.selectedPositions.includes(positionKey(p)))
-        .map(p => (p.company ? `${p.position} — ${p.company}` : p.position))
-    : [];
-
-  // ── Auto-fill Preferred Occupation / Work Location from ticked positions ──
-  // Occupation = unique position names (in tick order). Location = the event's venue.
-  const buildAutoFill = (keys: string[]) => {
-    if (!selectedEvent) return { occupation: "", location: "" };
-    const picked = keys
-      .map(k => selectedEvent.positions.find(p => positionKey(p) === k))
-      .filter((p): p is LraPosition => !!p);
-
-    const seen = new Set<string>();
-    const names: string[] = [];
-    for (const p of picked) {
-      const name = p.position.trim().toUpperCase();
-      if (name && !seen.has(name)) { seen.add(name); names.push(name); }
-    }
-
-    return {
-      occupation: names.join(", "),
-      location:   picked.length ? selectedEvent.venue.trim().toUpperCase() : "",
-    };
-  };
-
-  const handleTogglePosition = (key: string) => {
-    if (!selectedEvent) { onTogglePosition(key); return; }
-
-    const prevKeys = form.selectedPositions;
-    const nextKeys = prevKeys.includes(key)
-      ? prevKeys.filter(k => k !== key)
-      : [...prevKeys, key];
-
-    const prevAuto = buildAutoFill(prevKeys);
-    const nextAuto = buildAutoFill(nextKeys);
-
-    // Only overwrite a field if it's empty or still holds our previous auto value,
-    // so anything the applicant typed themselves is left alone.
-    const patch: Partial<LraFormState> = {};
-    const curOcc = form.preferredOccupation.trim();
-    const curLoc = form.preferredWorkLocation.trim();
-    if (!curOcc || curOcc === prevAuto.occupation) patch.preferredOccupation   = nextAuto.occupation;
-    if (!curLoc || curLoc === prevAuto.location)   patch.preferredWorkLocation = nextAuto.location;
-
-    onTogglePosition(key);
-    if (Object.keys(patch).length > 0) onUpdateForm(patch);
-  };
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
@@ -1785,7 +1676,7 @@ export default function LraSchedulesDesign({
 
         {/* ── Body ── */}
         {submitSuccess ? (
-          <SuccessPage form={form} isMobile={isMobile} onNavigateHome={onNavigateHome} positionLabels={selectedPositionLabels} />
+          <SuccessPage form={form} isMobile={isMobile} onNavigateHome={onNavigateHome} />
         ) : !lraSelected ? (
           <LraSelectionScreen
             events={events}
@@ -1987,10 +1878,10 @@ export default function LraSchedulesDesign({
 
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Preferred Occupation" required hint={eventHasPositions ? "Auto-filled from your selected positions" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters).") ? (hasIssue("Preferred occupation is too long (maximum 300 characters).") ? "Preferred occupation is too long (maximum 300 characters)." : "Preferred occupation is required.") : undefined}>
+                    <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters).") ? (hasIssue("Preferred occupation is too long (maximum 300 characters).") ? "Preferred occupation is too long (maximum 300 characters)." : "Preferred occupation is required.") : undefined}>
                       <input maxLength={300} style={fieldInputStyle(hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters)."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
-                    <Field label="Preferred Work Location" required hint={eventHasPositions ? "Auto-filled, you can edit" : undefined} style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters).") ? (hasIssue("Preferred work location is too long (maximum 200 characters).") ? "Preferred work location is too long (maximum 200 characters)." : "Preferred work location is required.") : undefined}>
+                    <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters).") ? (hasIssue("Preferred work location is too long (maximum 200 characters).") ? "Preferred work location is too long (maximum 200 characters)." : "Preferred work location is required.") : undefined}>
                       <input maxLength={200} style={fieldInputStyle(hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters)."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
@@ -2023,7 +1914,6 @@ export default function LraSchedulesDesign({
                     checked={form.consentGiven}
                     onChange={checked => onUpdateForm({ consentGiven: checked })}
                     highlightError={consentError}
-                    shareWithEmployers={eventHasPositions}
                   />
 
                   {/* Validation summary */}
@@ -2071,15 +1961,12 @@ export default function LraSchedulesDesign({
               </div>
               </div>
 
-              {/* Blue card: applicants pick their positions here */}
+              {/* Blue card: lists the positions offered at this event (read-only) */}
               {selectedEvent && eventHasPositions && (
-                <PositionSelectCard
+                <AvailablePositionsCard
                   positions={selectedEvent.positions}
                   venue={selectedEvent.venue}
-                  selected={form.selectedPositions}
-                  onToggle={handleTogglePosition}
                   isMobile={isMobile}
-                  hasError={hasIssue(LRA_POSITION_ISSUE)}
                 />
               )}
             </div>

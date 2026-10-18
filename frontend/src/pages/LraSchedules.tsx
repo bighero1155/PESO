@@ -53,11 +53,6 @@ export interface LraFormState {
   lraDate: string;
   lraTime: string;
   lraVenue: string;
-  /**
-   * Positions the applicant is interested in, as keys from positionKey().
-   * Only the employers of these positions receive the applicant's details.
-   */
-  selectedPositions: string[];
   firstName: string;
   middleName: string;
   lastName: string;
@@ -221,9 +216,9 @@ export function groupPositionsByCompany(positions: LraPosition[]): PositionGroup
 /**
  * Stable identifier for a position within one LRA event: "company||position",
  * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
- * reject duplicate positions, so it is unique per event. The server
- * (LraSchedules.gs) matches the submitted keys against the event's positions in
- * the sheet to decide which employers get emailed.
+ * reject duplicate positions, so it is unique per event. (Position selection
+ * was removed from the registration form, so nothing in this form uses it any
+ * more.)
  */
 export function positionKey(p: Pick<LraPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
@@ -325,9 +320,6 @@ export async function fetchLraEvents(): Promise<{
 //
 // The server looks the event up by lraId and uses ITS OWN name/date/time/venue,
 // so the lra* text fields below are informational only.
-//
-// selectedPositions holds positionKey() values. The server matches them against
-// the event's positions and emails ONLY those employers.
 
 export function buildLraPayload(form: LraFormState, verificationToken: string) {
   return {
@@ -338,7 +330,6 @@ export function buildLraPayload(form: LraFormState, verificationToken: string) {
     lraDate:               form.lraDate,
     lraTime:               form.lraTime,
     lraVenue:              form.lraVenue,
-    selectedPositions:     form.selectedPositions,
     firstName:             form.firstName.trim(),
     middleName:            form.middleName.trim(),
     lastName:              form.lastName.trim(),
@@ -457,10 +448,6 @@ function findLikelyDomainTypo(email: string): string | null {
   return null;
 }
 
-/** Exact message used when no position is ticked (the design matches on this text). */
-export const LRA_POSITION_ISSUE =
-  "Please select at least one position you're interested in.";
-
 // ── Field checks (mirror the rules in LraSchedules.gs) ────────────────────────
 // The server re-checks everything; these only give friendlier messages first.
 
@@ -505,24 +492,15 @@ function getBirthdayIssue(birthday: string): string | null {
  * think about whether verification has happened yet — see
  * LraSchedulesDesign.tsx's inline widget, which is the thing that actually
  * sets it to true.
- *
- * `eventHasPositions` is true when the selected event lists positions. In that
- * case at least one must be ticked (that's how we know which employers may
- * receive the applicant's details). An event with no positions needs no selection.
  */
 export function getLraIssues(
   form: LraFormState,
-  emailVerified: boolean,
-  eventHasPositions: boolean = false
+  emailVerified: boolean
 ): string[] {
   const issues: string[] = [];
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
-  }
-
-  if (eventHasPositions && form.selectedPositions.length === 0) {
-    issues.push(LRA_POSITION_ISSUE);
   }
 
   if (!form.firstName.trim())  issues.push("First name is required.");
@@ -599,7 +577,6 @@ const EMPTY_FORM: LraFormState = {
   lraDate:               "",
   lraTime:               "",
   lraVenue:              "",
-  selectedPositions:     [],
   firstName:             "",
   middleName:            "",
   lastName:              "",
@@ -634,13 +611,7 @@ function loadForm(): LraFormState {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
     const parsed = JSON.parse(raw) as Partial<LraFormState>;
-    const merged = { ...EMPTY_FORM, ...parsed };
-    // Drafts saved before position selection existed (or a corrupted value)
-    // must still give us a real string array.
-    merged.selectedPositions = Array.isArray(merged.selectedPositions)
-      ? merged.selectedPositions.filter((k): k is string => typeof k === "string")
-      : [];
-    return merged;
+    return { ...EMPTY_FORM, ...parsed };
   } catch { return EMPTY_FORM; }
 }
 
@@ -707,8 +678,7 @@ export default function LraSchedules() {
 
   // Keep a saved draft honest: if the event it points at was removed/deactivated
   // by the admin (or an old hardcoded ID is still in localStorage), clear the
-  // selection; otherwise refresh its date/time/venue from the latest data and
-  // drop any ticked positions the admin has since removed.
+  // selection; otherwise refresh its date/time/venue from the latest data.
   useEffect(() => {
     if (eventsStatus !== "ready" || !form.lraId || submitSuccess) return;
     const match = events.find(e => e.id === form.lraId);
@@ -717,30 +687,23 @@ export default function LraSchedules() {
         return {
           ...prev,
           lraId: "", lraName: "", lraDate: "", lraTime: "", lraVenue: "",
-          selectedPositions: [],
         };
       }
-
-      const validKeys = new Set(match.positions.map(positionKey));
-      const keptPositions = prev.selectedPositions.filter(k => validKeys.has(k));
-      const positionsUnchanged = keptPositions.length === prev.selectedPositions.length;
 
       if (
         prev.lraName  === match.name &&
         prev.lraDate  === match.date &&
         prev.lraTime  === match.time &&
-        prev.lraVenue === match.venue &&
-        positionsUnchanged
+        prev.lraVenue === match.venue
       ) {
         return prev;
       }
       return {
         ...prev,
-        lraName:           match.name,
-        lraDate:           match.date,
-        lraTime:           match.time,
-        lraVenue:          match.venue,
-        selectedPositions: keptPositions,
+        lraName:  match.name,
+        lraDate:  match.date,
+        lraTime:  match.time,
+        lraVenue: match.venue,
       };
     });
   }, [events, eventsStatus, form.lraId, submitSuccess]);
@@ -765,12 +728,8 @@ export default function LraSchedules() {
     }
   }, [submitSuccess]);
 
-  // Whether the chosen event lists positions (then at least one must be ticked).
-  const selectedEvent     = events.find(e => e.id === form.lraId);
-  const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
-
   const issues = attempted
-    ? getLraIssues(form, emailVerified, eventHasPositions)
+    ? getLraIssues(form, emailVerified)
     : [];
 
   const updateForm = (patch: Partial<LraFormState>) => {
@@ -788,17 +747,6 @@ export default function LraSchedules() {
     setSubmitError(null);
   };
 
-  // Ticks / unticks one position. `key` comes from positionKey().
-  const togglePosition = (key: string) => {
-    setForm(prev => ({
-      ...prev,
-      selectedPositions: prev.selectedPositions.includes(key)
-        ? prev.selectedPositions.filter(k => k !== key)
-        : [...prev.selectedPositions, key],
-    }));
-    setSubmitError(null);
-  };
-
   const handleSelectLra = (event: LraEvent) => {
     // Registration for an event can close while the page is open — don't let a
     // stale card start a registration the server would reject anyway.
@@ -811,8 +759,6 @@ export default function LraSchedules() {
       lraDate:  event.date,
       lraTime:  event.time,
       lraVenue: event.venue,
-      // Ticked positions belong to ONE event; keep them only if it's the same event.
-      selectedPositions: prev.lraId === event.id ? prev.selectedPositions : [],
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -824,12 +770,11 @@ export default function LraSchedules() {
   const handleBackToEvents = () => {
     setForm(prev => ({
       ...prev,
-      lraId:             "",
-      lraName:           "",
-      lraDate:           "",
-      lraTime:           "",
-      lraVenue:          "",
-      selectedPositions: [],
+      lraId:    "",
+      lraName:  "",
+      lraDate:  "",
+      lraTime:  "",
+      lraVenue: "",
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -872,7 +817,7 @@ export default function LraSchedules() {
       return;
     }
 
-    const validationIssues = getLraIssues(form, emailVerified, eventHasPositions);
+    const validationIssues = getLraIssues(form, emailVerified);
     if (validationIssues.length > 0) return;
 
     setSubmitting(true);
@@ -913,7 +858,6 @@ export default function LraSchedules() {
       emailVerified={emailVerified}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
-      onTogglePosition={togglePosition}
       onSelectLra={handleSelectLra}
       onBackToEvents={handleBackToEvents}
       onReloadEvents={() => { void loadEvents(); }}

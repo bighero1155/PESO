@@ -158,17 +158,27 @@ function Hero() {
   // while staying fully visible. Mobile keeps its original stacked layout.
   const EDGE = 16; // px
   const SEAL_AT = { x: 9.61,  y: 12.4 }; // % of hero width / height
-  const PESO_AT = { x: 89.55, y: 11.6 };
+  const PESO_AT_X = 89.55;
+
+  // The PESO logo is vertically aligned to the Province seal: its visible circle
+  // is centred level with the seal's. The PESO artwork has a little transparent
+  // padding, so its visible circle sits about PESO_ART_PAD (a share of the logo's
+  // size) above its box centre; that is corrected for here. PESO_NUDGE is an
+  // extra manual adjustment in px (negative = up / left); 0 = none.
+  const PESO_ART_PAD = 0.0254;
+  const PESO_NUDGE = { x: 0, y: 0 };
+
+  const sealTop = `max(${EDGE}px, calc(${SEAL_AT.y}% - ${SEAL_SIZE} / 2))`;
 
   const sealPos: React.CSSProperties = isMobile ? {} : {
     position: "absolute",
     left: `max(${EDGE}px, calc(${SEAL_AT.x}% - ${SEAL_SIZE} / 2))`,
-    top:  `max(${EDGE}px, calc(${SEAL_AT.y}% - ${SEAL_SIZE} / 2))`,
+    top:  sealTop,
   };
   const pesoPos: React.CSSProperties = isMobile ? {} : {
     position: "absolute",
-    left: `min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT.x}% - ${PESO_SIZE} / 2))`,
-    top:  `max(${EDGE}px, calc(${PESO_AT.y}% - ${PESO_SIZE} / 2))`,
+    left: `calc(min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT_X}% - ${PESO_SIZE} / 2)) + ${PESO_NUDGE.x}px)`,
+    top:  `calc(${sealTop} + ${SEAL_SIZE} / 2 - ${PESO_SIZE} / 2 + ${PESO_SIZE} * ${PESO_ART_PAD} + ${PESO_NUDGE.y}px)`,
   };
 
   const capizSealLogo = (

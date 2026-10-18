@@ -146,83 +146,126 @@ function Hero() {
   const PESO_LOGO_OFFSET_Y = 0;
   const CAPIZ_SEAL_OFFSET_Y = 0;
 
+  const SEAL_SIZE = "clamp(142px, 26.8vw, 310px)";
+  const PESO_SIZE = "clamp(180px, 34vw, 393px)";
+
+  // ── Desktop placement ──────────────────────────────────────────────────────
+  // On desktop the two logos sit in the top corners of the hero (Province seal
+  // top-left, PESO logo top-right). Each one is centred on its target point,
+  // given as a share of the hero's width / height, but is never allowed to
+  // leave the hero: EDGE is the minimum gap to the hero's edges. Because the
+  // logos are big, that keeps them as close to the target as they can get
+  // while staying fully visible. Mobile keeps its original stacked layout.
+  const EDGE = 16; // px
+  const SEAL_AT = { x: 9.61,  y: 12.4 }; // % of hero width / height
+  const PESO_AT = { x: 89.55, y: 11.6 };
+
+  const sealPos: React.CSSProperties = isMobile ? {} : {
+    position: "absolute",
+    left: `max(${EDGE}px, calc(${SEAL_AT.x}% - ${SEAL_SIZE} / 2))`,
+    top:  `max(${EDGE}px, calc(${SEAL_AT.y}% - ${SEAL_SIZE} / 2))`,
+  };
+  const pesoPos: React.CSSProperties = isMobile ? {} : {
+    position: "absolute",
+    left: `min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT.x}% - ${PESO_SIZE} / 2))`,
+    top:  `max(${EDGE}px, calc(${PESO_AT.y}% - ${PESO_SIZE} / 2))`,
+  };
+
+  const capizSealLogo = (
+    <div
+      style={{
+        flexShrink: 0,
+        width: SEAL_SIZE,
+        height: SEAL_SIZE,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "visible",
+        animation: "fadeIn 0.8s ease both",
+        transform: `translateY(${CAPIZ_SEAL_OFFSET_Y}px)`,
+        ...sealPos,
+      }}
+    >
+      <img
+        src={capizSeal}
+        alt="PESO Official Seal"
+        style={{
+          maxWidth: "100%",
+          maxHeight: "100%",
+          width: "auto",
+          height: "auto",
+          objectFit: "contain",
+          display: "block",
+          filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
+          animation: "pulseGlow 4s ease-in-out infinite",
+        }}
+      />
+    </div>
+  );
+
+  const pesoLogoBox = (
+    <div
+      style={{
+        flexShrink: 0,
+        width: PESO_SIZE,
+        height: PESO_SIZE,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "visible",
+        animation: "fadeIn 0.8s ease both",
+        transform: `translateY(${PESO_LOGO_OFFSET_Y}px)`,
+        ...pesoPos,
+      }}
+    >
+      <img
+        src={pesoLogo}
+        alt="PESO Official Seal"
+        style={{
+          maxWidth: "100%",
+          maxHeight: "100%",
+          width: "auto",
+          height: "auto",
+          objectFit: "contain",
+          display: "block",
+          filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
+          animation: "pulseGlow 4s ease-in-out infinite",
+        }}
+      />
+    </div>
+  );
+
   return (
-    <section style={{ marginTop: 58, minHeight: isMobile ? "auto" : "calc(100vh - 56px)", position: "relative", overflow: "hidden", display: "flex", alignItems: "center" }}>
+    <section style={{ marginTop: 58, minHeight: isMobile ? "auto" : "max(calc(100vh - 56px), 480px)", position: "relative", overflow: "hidden", display: "flex", alignItems: "center" }}>
       <img src={heroBg} alt="PESO Office" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", zIndex: 0 }} />
       <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.52)", zIndex: 2 }} />
-      <div
-        style={{
-          position: "relative",
-          zIndex: 3,
-          maxWidth: 1100,
-          margin: "0 auto",
-          padding: isMobile ? "56px 24px" : "60px 32px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexDirection: isMobile ? "column" : "row",
-          flexWrap: "wrap",
-          gap: isMobile ? 28 : "clamp(80px, 14vw, 480px)",
-          width: "100%",
-        }}
-      >
+      {isMobile ? (
         <div
           style={{
-            flexShrink: 0,
-            width: "clamp(142px, 26.8vw, 310px)",
-            height: "clamp(142px, 26.8vw, 310px)",
+            position: "relative",
+            zIndex: 3,
+            maxWidth: 1100,
+            margin: "0 auto",
+            padding: "56px 24px",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            overflow: "visible",
-            animation: "fadeIn 0.8s ease both",
-            transform: `translateY(${CAPIZ_SEAL_OFFSET_Y}px)`,
+            flexDirection: "column",
+            flexWrap: "wrap",
+            gap: 28,
+            width: "100%",
           }}
         >
-          <img
-            src={capizSeal}
-            alt="PESO Official Seal"
-            style={{
-              maxWidth: "100%",
-              maxHeight: "100%",
-              width: "auto",
-              height: "auto",
-              objectFit: "contain",
-              display: "block",
-              filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
-              animation: "pulseGlow 4s ease-in-out infinite",
-            }}
-          />
+          {capizSealLogo}
+          {pesoLogoBox}
         </div>
-        <div
-          style={{
-            flexShrink: 0,
-            width: "clamp(180px, 34vw, 393px)",
-            height: "clamp(180px, 34vw, 393px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            overflow: "visible",
-            animation: "fadeIn 0.8s ease both",
-            transform: `translateY(${PESO_LOGO_OFFSET_Y}px)`,
-          }}
-        >
-          <img
-            src={pesoLogo}
-            alt="PESO Official Seal"
-            style={{
-              maxWidth: "100%",
-              maxHeight: "100%",
-              width: "auto",
-              height: "auto",
-              objectFit: "contain",
-              display: "block",
-              filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
-              animation: "pulseGlow 4s ease-in-out infinite",
-            }}
-          />
+      ) : (
+        // Desktop: the logos position themselves absolutely inside the hero.
+        <div style={{ position: "absolute", inset: 0, zIndex: 3 }}>
+          {capizSealLogo}
+          {pesoLogoBox}
         </div>
-      </div>
+      )}
     </section>
   );
 }

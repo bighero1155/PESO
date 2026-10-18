@@ -167,46 +167,6 @@ export default function JobStartPage() {
           </div>
         </section>
 
-        {/* ── Qualifications strip ── */}
-        <section style={{ padding: isMobile ? "40px 24px 0" : "56px 24px 0" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-            <div style={{ textAlign: "center", marginBottom: isMobile ? 28 : 36 }}>
-              <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 4, textTransform: "uppercase", color: COLORS.red, display: "block", marginBottom: 10 }}>
-                Who Can Apply
-              </span>
-              <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: isMobile ? "1.7rem" : "2.2rem", color: COLORS.navy, margin: "0 0 12px" }}>
-                Trainee Qualifications
-              </h2>
-            </div>
-            <div style={{
-              display:             "grid",
-              gridTemplateColumns: isMobile ? "1fr" : "repeat(auto-fit, minmax(240px, 1fr))",
-              gap:                 16,
-              marginBottom:        isMobile ? 40 : 56,
-            }}>
-              {[
-                { icon: "🇵🇭", text: "Filipino citizen" },
-                { icon: "🎂", text: "18 to 24 years old (17-year-olds may register if they turn 18 by the technical training stage)" },
-                { icon: "🎓", text: "At least reached high school level" },
-                { icon: "📋", text: "Not currently employed, studying, or undergoing training" },
-              ].map((item, i) => (
-                <div key={i} style={{
-                  display:      "flex",
-                  alignItems:   "flex-start",
-                  gap:          12,
-                  background:   "white",
-                  border:       "1.5px solid rgba(26,29,94,0.10)",
-                  borderRadius: 12,
-                  padding:      "18px 18px",
-                }}>
-                  <span style={{ fontSize: "1.3rem" }}>{item.icon}</span>
-                  <span style={{ fontSize: "0.86rem", color: COLORS.bodyText, lineHeight: 1.5 }}>{item.text}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
       </div>
     </>
   );

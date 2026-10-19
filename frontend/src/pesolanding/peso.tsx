@@ -565,6 +565,17 @@ function ProgramItem({ num, title, description }: Program) {
   );
 }
 
+// Footer "Government Links" — edit the label / href here.
+const GOVERNMENT_LINKS: { label: string; href: string }[] = [
+  { label: "Office of the President", href: "https://op-proper.gov.ph/" },
+  { label: "Office of the Vice President", href: "https://ovp.gov.ph/" },
+  { label: "Senate of the Philippines", href: "https://www.senate.gov.ph/" },
+  { label: "House of Representatives", href: "https://www.congress.gov.ph/" },
+  { label: "Supreme Court",           href: "https://sc.judiciary.gov.ph/" },
+  { label: "Court of Appeals",        href: "https://ca.judiciary.gov.ph/" },
+  { label: "Sandiganbayan",           href: "https://sb.judiciary.gov.ph/" },
+];
+
 // ── Footer ────────────────────────────────────────────────────────────────────
 
 function Footer() {
@@ -578,10 +589,10 @@ function Footer() {
           </div>
         </div>
         <div>
-          <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Quick Links</h5>
+          <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Government Links</h5>
           <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-            {["Job Search", "DOLE Programs", "TESDA Courses"].map(link => (
-              <li key={link}><a href="https://dole.gov.ph/" style={{ color: "rgba(255,255,255,0.55)", textDecoration: "none", fontSize: "0.9rem" }} onMouseEnter={e => (e.currentTarget.style.color = "white")} onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.55)")}>{link}</a></li>
+            {GOVERNMENT_LINKS.map(link => (
+              <li key={link.label}><a href={link.href} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.55)", textDecoration: "none", fontSize: "0.9rem" }} onMouseEnter={e => (e.currentTarget.style.color = "white")} onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.55)")}>{link.label}</a></li>
             ))}
           </ul>
         </div>

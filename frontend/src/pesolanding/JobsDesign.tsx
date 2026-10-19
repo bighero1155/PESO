@@ -1628,7 +1628,7 @@ function Step2Card({
   form, jobs, jobsLoading, jobsError, onRetryJobs,
   chosenJobIds, jobResults, submitted, submitting, submitError, submitSuccess,
   qualifiedResults, notQualifiedResults, anyQualified, allQualified,
-  onUpdateForm, onToggleSkill, onToggleChosenJob, onBack, onSubmit, onNavigateHome, appliedJobIds,
+  onUpdateForm, onToggleSkill, onToggleChosenJob, onBack, onSubmit, appliedJobIds,
 }: Step2CardProps) {
   const resumeTrimmed = form.resumeLink.trim();
   const resumeValid   = !!resumeTrimmed && isValidGDriveLink(resumeTrimmed);
@@ -1663,11 +1663,6 @@ function Step2Card({
           onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
           onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}>
           ← Back to Your Info
-        </button>
-        <button type="button" onClick={onNavigateHome} style={navBtnBase}
-          onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
-          onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}>
-          🏠 Back to Home
         </button>
       </div>
 

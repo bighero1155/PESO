@@ -1505,7 +1505,7 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
 
 // ── Success page ──────────────────────────────────────────────────────────────
 
-function SuccessPage({ form, isMobile, onNavigateHome }: {
+function SuccessPage({ form, isMobile }: {
   form: LraFormState; isMobile: boolean;
   onNavigateHome: () => void;
 }) {
@@ -1560,14 +1560,6 @@ function SuccessPage({ form, isMobile, onNavigateHome }: {
             </div>
 
             <div>
-              <button
-                onClick={onNavigateHome}
-                style={{ width: isMobile ? "100%" : "auto", background: COLORS.navy, color: "white", border: "none", padding: isMobile ? "15px 0" : "16px 34px", minHeight: 48, borderRadius: 9, fontWeight: 700, fontSize: "1rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
-                onMouseEnter={e => { e.currentTarget.style.background = "#12154a"; }}
-                onMouseLeave={e => { e.currentTarget.style.background = COLORS.navy; }}
-              >
-                🏠 Back to Home
-              </button>
             </div>
           </div>
         </div>
@@ -1945,15 +1937,6 @@ export default function LraSchedulesDesign({
                     >
                       {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
                       {submitting ? "Registering…" : "Submit"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onNavigateHome}
-                      style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, padding: "13px 20px", borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", width: isMobile ? "100%" : "auto" }}
-                      onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
-                      onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
-                    >
-                      🏠 Back to Home
                     </button>
                   </div>
 

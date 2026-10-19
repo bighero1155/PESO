@@ -572,13 +572,10 @@ function Footer() {
     <footer id="about" style={{ background: "#1a1d5e", color: "rgba(255,255,255,0.6)", padding: "48px 24px 28px" }}>
       <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 40, marginBottom: 40 }}>
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14 }}>
-            <div style={{ width: 52, height: 52, borderRadius: "50%", overflow: "hidden", flexShrink: 0 }}>
-              <img src={pesoLogo} alt="PESO" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-            </div>
-            <div style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1rem", lineHeight: 1.3 }}>Public Employment<br />Service Office</div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 14 }}>
+            <img src={pesoLogo} alt="PESO" style={{ width: 120, height: 120, objectFit: "contain", display: "block", flexShrink: 0 }} />
+            <div style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1.1rem", lineHeight: 1.3 }}>Public Employment<br />Service Office</div>
           </div>
-          <p style={{ fontSize: "0.88rem", lineHeight: 1.75, maxWidth: 260 }}>Serving the Filipino workforce with integrity, dedication, and compassion. A service under the Department of Labor and Employment.</p>
         </div>
         <div>
           <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Quick Links</h5>

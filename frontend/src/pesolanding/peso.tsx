@@ -258,8 +258,8 @@ function Hero() {
   // opening crawl, in the lower part of the hero. CRAWL_TOP is where that area starts (share of the
   // hero's height) — it is kept below the corner logos. CRAWL_SECONDS is the
   // time for one full pass: raise it for slower, lower it for faster.
-  const CRAWL_TOP = 42;      // %
-  const CRAWL_SECONDS = 110; // s
+  const CRAWL_TOP = 46;      // %
+  const CRAWL_SECONDS = 50;  // s — one full loop
   const crawlH = `calc(max(calc(100vh - 56px), 480px) * ${(100 - CRAWL_TOP) / 100})`;
 
   const historyText = (
@@ -365,12 +365,14 @@ function Hero() {
                   left: 0,
                   right: 0,
                   top: 0,
-                  paddingTop: "var(--crawl-h)",
-                  paddingBottom: 40,
                   animation: `crawlUp ${CRAWL_SECONDS}s linear infinite`,
                 }}
               >
-                {historyText}
+                {/* Two identical copies back to back: when the first has scrolled
+                    away the second is exactly where it started, so it loops
+                    with no gap or jump. */}
+                <div style={{ paddingBottom: 80 }}>{historyText}</div>
+                <div style={{ paddingBottom: 80 }} aria-hidden="true">{historyText}</div>
               </div>
             </div>
           </div>
@@ -685,8 +687,8 @@ export default function PesoLanding() {
           50%       { filter: drop-shadow(0 0 40px rgba(255,255,255,0.55)) drop-shadow(0 4px 20px rgba(0,0,0,0.6)); }
         }
         @keyframes crawlUp {
-          from { transform: translateY(0); }
-          to   { transform: translateY(-100%); }
+          from { transform: translateY(var(--crawl-h)); }
+          to   { transform: translateY(calc(var(--crawl-h) - 50%)); }
         }
         @keyframes marquee {
           from { transform: translateX(0); }

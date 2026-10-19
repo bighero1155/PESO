@@ -57,6 +57,12 @@ const SERVICE_IMAGES: Record<string, string> = {
   "Labor Market Info":   "/assets/Labor_Market_Info.png",
 };
 
+// History of PESO — each image already contains its own text.
+const HISTORY_IMAGES = [
+  { src: "/assets/1.png", alt: "History of PESO — page 1" },
+  { src: "/assets/2.png", alt: "History of PESO — page 2" },
+];
+
 const PROGRAMS: Program[] = [
   { num: "01", title: "TUPAD – Tulong Panghanapbuhay sa Ating Disadvantaged/Displaced Workers", description: "Community-based package of assistance for informal economy workers, displaced or underemployed individuals." },
   { num: "02", title: "SPES – Special Program for Employment of Students", description: "Helping poor but deserving students by providing temporary employment during summer or Christmas break." },
@@ -68,15 +74,6 @@ const MARQUEE_ITEMS = [
   "Job Placement Assistance", "Livelihood Programs", "Overseas Employment",
   "Skills Training", "Job Fairs", "Makakahanap Ng Trabaho",
   "Special Hiring", "Career Counseling",
-];
-
-const LOGO_ELEMENTS = [
-  { icon: "⚙️", color: "#c0151a", title: "THE GEAR (RED)", desc: "Represents industry, labor, and economic activity. It signifies that employment is the engine that drives progress." },
-  { icon: "🤲", color: "#1a1d5e", title: "THE HANDS", desc: "Symbolizes support, care, and guidance. It shows that PESO is here to help and protect every worker." },
-  { icon: "☀️", color: "#e8a800", title: "THE SUN (YELLOW)", desc: "From the Philippine flag, it symbolizes hope, optimism, and new opportunities for a brighter future." },
-  { icon: "⭕", color: "#1a1d5e", title: "THE CIRCLE", desc: "Signifies unity, cooperation, and continuous service. PESO's commitment to employment is ongoing." },
-  { icon: "👥", color: "#1a1d5e", title: "THE PEOPLE", desc: "Represents job seekers, workers, and the community. PESO is for everyone — inclusive and people-centered." },
-  { icon: "🏷️", color: "#c0151a", title: "P.E.S.O.", desc: "Stands for Public Employment Service Office — your partner in finding opportunities and building better lives." },
 ];
 
 const FEATURED_VIDEOS = [
@@ -451,49 +448,26 @@ function Services() {
   );
 }
 
-// ── Trivia ────────────────────────────────────────────────────────────────────
+// ── History of PESO ──────────────────────────────────────────────────────────
 
-function TriviaSection() {
+function HistorySection() {
   return (
-    <section style={{ padding: "90px 24px", background: "linear-gradient(160deg, #0f1240 0%, #1a1d5e 60%, #0f1240 100%)", position: "relative", overflow: "hidden" }}>
+    <section id="history" style={{ padding: "90px 24px", background: "linear-gradient(160deg, #0f1240 0%, #1a1d5e 60%, #0f1240 100%)", position: "relative", overflow: "hidden" }}>
       <div style={{ position: "absolute", inset: 0, backgroundImage: "radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px)", backgroundSize: "28px 28px", zIndex: 0, pointerEvents: "none" }} />
       <div style={{ ...container, position: "relative", zIndex: 1 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))", gap: 40, alignItems: "flex-start", marginBottom: 52 }}>
-          <div>
-            <p style={{ fontFamily: "'Playfair Display', serif", color: "#f5c842", fontSize: "1.3rem", fontStyle: "italic", fontWeight: 400, marginBottom: 4 }}>Trivia about the</p>
-            <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(3rem, 7vw, 5rem)", color: "white", lineHeight: 1, marginBottom: 20, letterSpacing: 1 }}>PESO</h2>
-            <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "1rem", lineHeight: 1.75, fontWeight: 300, maxWidth: 380 }}>Every element in the PESO logo represents the office's commitment to public service and employment for all.</p>
-          </div>
-          <div style={{ background: "#1a1d5e", border: "2px solid rgba(232,168,0,0.4)", borderRadius: 14, padding: "24px 28px", display: "flex", gap: 18, alignItems: "flex-start", boxShadow: "0 8px 32px rgba(0,0,0,0.3)" }}>
-            <div style={{ width: 52, height: 52, borderRadius: "50%", background: "rgba(232,168,0,0.15)", border: "2px solid rgba(232,168,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.6rem", flexShrink: 0 }}>💡</div>
-            <div>
-              <p style={{ color: "#f5c842", fontWeight: 700, fontSize: "0.9rem", letterSpacing: 1, textTransform: "uppercase", marginBottom: 8 }}>TRIVIA!</p>
-              <p style={{ color: "rgba(255,255,255,0.8)", fontSize: "0.92rem", lineHeight: 1.7, margin: 0 }}>The <strong style={{ color: "#f5c842" }}>"O"</strong> in PESO is intentionally emphasized — it resembles a <strong style={{ color: "#f5c842" }}>coin</strong>, symbolizing livelihood, value, and the goal of providing decent work and income.</p>
-            </div>
-          </div>
+        <div style={{ textAlign: "center", marginBottom: 48 }}>
+          <p style={{ fontFamily: "'Playfair Display', serif", color: "#f5c842", fontSize: "1.3rem", fontStyle: "italic", fontWeight: 400, marginBottom: 4 }}>The story of the</p>
+          <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(2.4rem, 6vw, 4.2rem)", color: "white", lineHeight: 1.1, margin: 0, letterSpacing: 1 }}>History of PESO</h2>
         </div>
-        <div style={{ border: "2px solid rgba(255,255,255,0.12)", borderRadius: 16, overflow: "hidden" }}>
-          <div style={{ background: "#1a1d5e", borderBottom: "2px solid rgba(232,168,0,0.4)", padding: "14px 24px", textAlign: "center" }}>
-            <span style={{ color: "#f5c842", fontWeight: 700, fontSize: "0.85rem", letterSpacing: 3, textTransform: "uppercase" }}>WHAT EACH ELEMENT MEANS</span>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(280px, 100%), 1fr))", background: "rgba(255,255,255,0.03)" }}>
-            {LOGO_ELEMENTS.map((el, i) => (
-              <div key={el.title} style={{ display: "flex", gap: 16, alignItems: "flex-start", padding: "22px 24px", borderBottom: i < LOGO_ELEMENTS.length - 2 ? "1px solid rgba(255,255,255,0.07)" : "none", borderRight: i % 2 === 0 ? "1px solid rgba(255,255,255,0.07)" : "none" }}>
-                <div style={{ width: 46, height: 46, borderRadius: "50%", background: `${el.color}22`, border: `2px solid ${el.color}55`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.3rem", flexShrink: 0 }}>{el.icon}</div>
-                <div>
-                  <p style={{ color: el.color === "#e8a800" ? "#f5c842" : el.color === "#c0151a" ? "#e05560" : "rgba(255,255,255,0.9)", fontWeight: 700, fontSize: "0.85rem", letterSpacing: 0.5, marginBottom: 5 }}>{el.title}</p>
-                  <p style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.88rem", lineHeight: 1.65, margin: 0 }}>{el.desc}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div style={{ marginTop: 28, background: "#1a1d5e", border: "2px solid rgba(232,168,0,0.35)", borderRadius: 12, padding: "18px 28px", display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
-            <span style={{ fontSize: "1.4rem" }}>⭐</span>
-            <span style={{ fontFamily: "'Playfair Display', serif", color: "#f5c842", fontSize: "1.2rem", fontStyle: "italic" }}>In short:</span>
-          </div>
-          <p style={{ color: "rgba(255,255,255,0.75)", fontSize: "0.95rem", lineHeight: 1.6, margin: 0 }}>The PESO logo represents a simple but powerful mission: <strong style={{ color: "#f5c842" }}>Connecting people to jobs, supporting their growth, and building a stronger community.</strong></p>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 28 }}>
+          {HISTORY_IMAGES.map((img) => (
+            <img
+              key={img.src}
+              src={img.src}
+              alt={img.alt}
+              style={{ width: "100%", maxWidth: 900, height: "auto", display: "block", borderRadius: 14, border: "2px solid rgba(232,168,0,0.35)", boxShadow: "0 8px 32px rgba(0,0,0,0.35)" }}
+            />
+          ))}
         </div>
       </div>
     </section>
@@ -571,9 +545,7 @@ const GOVERNMENT_LINKS: { label: string; href: string }[] = [
   { label: "Office of the Vice President", href: "https://ovp.gov.ph/" },
   { label: "Senate of the Philippines", href: "https://www.senate.gov.ph/" },
   { label: "House of Representatives", href: "https://www.congress.gov.ph/" },
-  { label: "Supreme Court",           href: "https://sc.judiciary.gov.ph/" },
-  { label: "Court of Appeals",        href: "https://ca.judiciary.gov.ph/" },
-  { label: "Sandiganbayan",           href: "https://sb.judiciary.gov.ph/" },
+  { label: "Province of Capiz",        href: "https://capiz.gov.ph/" },
 ];
 
 // ── Footer ────────────────────────────────────────────────────────────────────
@@ -655,7 +627,7 @@ export default function PesoLanding() {
       <MarqueeBar />
       <MandateVisionMission />
       <Services />
-      <TriviaSection />
+      <HistorySection />
       <FeaturedVideos />
       <Programs />
       <Footer />

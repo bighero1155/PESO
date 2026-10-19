@@ -1369,7 +1369,7 @@ interface Step1CardProps {
 
 function Step1Card({
   form, jobs, step1Issues,
-  onUpdateForm, onToggleLanguage, onNext, onNavigateHome,
+  onUpdateForm, onToggleLanguage, onNext,
   onEmailVerified, onChangeEmail,
 }: Step1CardProps) {
   const [emailWidgetKey, setEmailWidgetKey] = useState(0);
@@ -1590,12 +1590,6 @@ function Step1Card({
             onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}>
             Next: Job Matching
             <span style={{ fontSize: "1rem" }}>→</span>
-          </button>
-          <button type="button" onClick={onNavigateHome}
-            style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "flex", alignItems: "center", gap: 6, padding: "13px 20px", borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s" }}
-            onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
-            onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}>
-            🏠 Back to Home
           </button>
         </div>
       </div>
@@ -1850,12 +1844,6 @@ function Step2Card({
                   <p style={{ color: COLORS.greenText, fontSize: "0.9rem", fontWeight: 700, lineHeight: 1.6, margin: "12px 0 10px" }}>
                     ✅ Your application has been submitted! Please check your email for confirmation.
                   </p>
-                  <button type="button" onClick={onNavigateHome}
-                    style={{ background: COLORS.navy, color: "white", border: "none", padding: "12px 22px", minHeight: 44, borderRadius: 8, fontWeight: 700, fontSize: "0.88rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.2s", letterSpacing: 0.3 }}
-                    onMouseEnter={e => { e.currentTarget.style.background = "#12154a"; }}
-                    onMouseLeave={e => { e.currentTarget.style.background = COLORS.navy; }}>
-                    🏠 Back to Home
-                  </button>
                 </>
               )}
               {submitError && <p style={{ color: COLORS.red, fontSize: "0.88rem", lineHeight: 1.6, margin: "12px 0 0" }}>⚠️ We couldn't submit your application ({submitError}). Please try again.</p>}

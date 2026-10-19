@@ -259,7 +259,7 @@ function Hero() {
   // hero's height) — it is kept below the corner logos. CRAWL_SECONDS is the
   // time for one full pass: raise it for slower, lower it for faster.
   const CRAWL_TOP = 46;      // %
-  const CRAWL_SECONDS = 50;  // s — one full loop
+  const CRAWL_SECONDS = 64;  // s — one full loop
   const crawlH = `calc(max(calc(100vh - 56px), 480px) * ${(100 - CRAWL_TOP) / 100})`;
 
   const historyText = (
@@ -365,14 +365,11 @@ function Hero() {
                   left: 0,
                   right: 0,
                   top: 0,
+                  paddingTop: "var(--crawl-h)",
                   animation: `crawlUp ${CRAWL_SECONDS}s linear infinite`,
                 }}
               >
-                {/* Two identical copies back to back: when the first has scrolled
-                    away the second is exactly where it started, so it loops
-                    with no gap or jump. */}
-                <div style={{ paddingBottom: 80 }}>{historyText}</div>
-                <div style={{ paddingBottom: 80 }} aria-hidden="true">{historyText}</div>
+                {historyText}
               </div>
             </div>
           </div>
@@ -687,8 +684,10 @@ export default function PesoLanding() {
           50%       { filter: drop-shadow(0 0 40px rgba(255,255,255,0.55)) drop-shadow(0 4px 20px rgba(0,0,0,0.6)); }
         }
         @keyframes crawlUp {
-          from { transform: translateY(var(--crawl-h)); }
-          to   { transform: translateY(calc(var(--crawl-h) - 50%)); }
+          0%   { transform: translateY(0);     opacity: 0; }
+          4%   { opacity: 1; }
+          86%  { opacity: 1; }
+          100% { transform: translateY(-100%); opacity: 0; }
         }
         @keyframes marquee {
           from { transform: translateX(0); }

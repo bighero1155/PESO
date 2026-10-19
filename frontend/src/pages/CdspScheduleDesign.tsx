@@ -104,7 +104,9 @@ function ActivitiesBreakdown({ isMobile, events }: { isMobile: boolean; events: 
 function ParticipantsBreakdown({ isMobile, events }: { isMobile: boolean; events: CdspEvent[] }) {
   const groupRows = getParticipantGroupBreakdown(events);
   const institutionRows = [...getInstitutionBreakdown(events)].sort((a, b) => b.totalParticipants - a.totalParticipants);
-  const grandTotal = groupRows.reduce((s, g) => s + g.female + g.male, 0);
+  const totalFemale = groupRows.reduce((s, g) => s + g.female, 0);
+  const totalMale = groupRows.reduce((s, g) => s + g.male, 0);
+  const grandTotal = totalFemale + totalMale;
   const th = getThStyle(isMobile), thR = getThStyleRight(isMobile), td = getTdStyle(isMobile), tdR = getTdStyleRight(isMobile);
   return (
     <>
@@ -123,7 +125,9 @@ function ParticipantsBreakdown({ isMobile, events }: { isMobile: boolean; events
               </tr>
             ))}
             <tr style={{ borderTop: "1.5px solid rgba(26,29,94,0.12)", background: "#fff1f2" }}>
-              <td colSpan={3} style={{ ...td, color: PESO_RED, fontWeight: 700, whiteSpace: "nowrap" }}>Grand Total</td>
+              <td style={{ ...td, color: PESO_RED, fontWeight: 700, whiteSpace: "nowrap" }}>Grand Total</td>
+              <td style={{ ...tdR, color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{totalFemale}</td>
+              <td style={{ ...tdR, color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{totalMale}</td>
               <td style={{ ...tdR, color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{grandTotal}</td>
             </tr>
           </tbody>
@@ -208,7 +212,10 @@ function DayModal({ day, month, year, events, onClose, onOpenLightbox, isMobile 
             <button onClick={onClose} aria-label="Close" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "50%", width: 32, height: 32, color: "white", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
           </div>
           <div style={{ overflowY: "auto", flex: 1, padding: isMobile ? "16px 14px" : "20px 24px" }}>
-            {events.map((ev, i) => (
+            {events.map((ev, i) => {
+              const evFemale = ev.participants.reduce((sum, g) => sum + g.female, 0);
+              const evMale = ev.participants.reduce((sum, g) => sum + g.male, 0);
+              return (
               <div key={i} style={{ paddingBottom: i === events.length - 1 ? 0 : 20, marginBottom: i === events.length - 1 ? 0 : 20, borderBottom: i === events.length - 1 ? "none" : "1.5px solid rgba(26,29,94,0.08)" }}>
                 <h3 style={{ fontFamily: "'Playfair Display', serif", color: PESO_NAVY, fontSize: "1.1rem", margin: "0 0 14px", lineHeight: 1.3 }}>{ev.institution}</h3>
                 <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 16 }}>
@@ -233,8 +240,10 @@ function DayModal({ day, month, year, events, onClose, onOpenLightbox, isMobile 
                         </tr>
                       ))}
                       <tr style={{ borderTop: "1.5px solid rgba(26,29,94,0.12)", background: "#fff1f2" }}>
-                        <td colSpan={3} style={{ ...getTdStyle(isMobile), color: PESO_RED, fontWeight: 700, whiteSpace: "nowrap" }}>Grand Total</td>
-                        <td style={{ ...getTdStyleRight(isMobile), color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{ev.participants.reduce((sum, g) => sum + g.female + g.male, 0)}</td>
+                        <td style={{ ...getTdStyle(isMobile), color: PESO_RED, fontWeight: 700, whiteSpace: "nowrap" }}>Grand Total</td>
+                        <td style={{ ...getTdStyleRight(isMobile), color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{evFemale}</td>
+                        <td style={{ ...getTdStyleRight(isMobile), color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{evMale}</td>
+                        <td style={{ ...getTdStyleRight(isMobile), color: PESO_RED, fontWeight: 800, whiteSpace: "nowrap" }}>{evFemale + evMale}</td>
                       </tr>
                     </tbody>
                   </ScrollableTable>
@@ -263,7 +272,8 @@ function DayModal({ day, month, year, events, onClose, onOpenLightbox, isMobile 
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
           <div style={{ padding: isMobile ? "12px 16px" : "14px 24px", borderTop: "1px solid #f0f0f4", display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
             <button onClick={onClose} style={{ background: PESO_NAVY, color: "white", border: "none", borderRadius: 8, padding: "10px 24px", fontWeight: 700, fontSize: "0.88rem", cursor: "pointer" }}>Close</button>

@@ -254,14 +254,12 @@ function Hero() {
   const OUTLINE = "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 8px rgba(0,0,0,0.9), 0 2px 10px rgba(0,0,0,0.8)";
   const OUTLINE_HEAD = "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 -2px 0 #000, 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 0 12px rgba(0,0,0,0.9)";
 
-  // Desktop: the text scrolls upward like the Star Wars opening crawl, in the
-  // lower part of the hero. CRAWL_TOP is where that area starts (share of the
+  // Desktop: the text scrolls upward on its own, flat (no tilt), like an
+  // opening crawl, in the lower part of the hero. CRAWL_TOP is where that area starts (share of the
   // hero's height) — it is kept below the corner logos. CRAWL_SECONDS is the
   // time for one full pass: raise it for slower, lower it for faster.
-  const [crawlPaused, setCrawlPaused] = useState(false);
   const CRAWL_TOP = 42;      // %
   const CRAWL_SECONDS = 110; // s
-  const CRAWL_TILT = 16;     // deg — how far the text leans back
   const crawlH = `calc(max(calc(100vh - 56px), 480px) * ${(100 - CRAWL_TOP) / 100})`;
 
   const historyText = (
@@ -344,8 +342,6 @@ function Hero() {
             {pesoLogoBox}
           </div>
           <div
-            onMouseEnter={() => setCrawlPaused(true)}
-            onMouseLeave={() => setCrawlPaused(false)}
             className="crawl-stage"
             style={{
               position: "absolute",
@@ -355,15 +351,13 @@ function Hero() {
               bottom: 0,
               zIndex: 3,
               overflow: "hidden",
-              perspective: 700,
-              perspectiveOrigin: "50% 100%",
               // Text fades out as it recedes into the distance.
               WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 38%)",
               maskImage: "linear-gradient(to bottom, transparent 0%, #000 38%)",
               ["--crawl-h" as string]: crawlH,
             }}
           >
-            <div style={{ position: "absolute", inset: 0, transformOrigin: "50% 100%", transform: `rotateX(${CRAWL_TILT}deg)` }}>
+            <div style={{ position: "absolute", inset: 0 }}>
               <div
                 className="crawl-inner"
                 style={{
@@ -374,7 +368,6 @@ function Hero() {
                   paddingTop: "var(--crawl-h)",
                   paddingBottom: 40,
                   animation: `crawlUp ${CRAWL_SECONDS}s linear infinite`,
-                  animationPlayState: crawlPaused ? "paused" : "running",
                 }}
               >
                 {historyText}
@@ -694,10 +687,6 @@ export default function PesoLanding() {
         @keyframes crawlUp {
           from { transform: translateY(0); }
           to   { transform: translateY(-100%); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .crawl-stage { overflow-y: auto !important; -webkit-mask-image: none !important; mask-image: none !important; }
-          .crawl-inner { animation: none !important; padding-top: 24px !important; position: relative !important; }
         }
         @keyframes marquee {
           from { transform: translateX(0); }

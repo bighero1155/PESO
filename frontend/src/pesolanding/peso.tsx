@@ -650,7 +650,6 @@ function Footer() {
       </div>
       <div style={{ maxWidth: 1100, margin: "0 auto", borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 24, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
         <p style={{ fontSize: "0.82rem" }}>© 2026 Public Employment Service Office Capiz. All rights reserved.</p>
-        <p style={{ fontSize: "0.82rem" }}>Department of Labor and Employment</p>
       </div>
     </footer>
   );

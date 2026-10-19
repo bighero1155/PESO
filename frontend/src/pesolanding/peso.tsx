@@ -260,9 +260,13 @@ function Hero() {
         position: "relative",
         zIndex: 3,
         width: "100%",
+        maxWidth: isMobile ? undefined : 1000,
+        margin: "0 auto",
         boxSizing: "border-box",
-        // Desktop: keep the text clear of the two corner logos.
-        padding: isMobile ? "0" : `56px calc(${SEAL_SIZE} + ${EDGE}px + 28px)`,
+        // Desktop: the text starts at the vertical middle of the hero (the top
+        // half stays free for the logos and the photo) and runs downward from
+        // there. The hero grows to fit it.
+        padding: isMobile ? "0" : "calc(max(calc(100vh - 56px), 480px) / 2) 24px 64px",
         animation: "fadeUp 0.9s ease both",
       }}
     >

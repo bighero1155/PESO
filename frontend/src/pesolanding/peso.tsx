@@ -613,11 +613,11 @@ function ProgramItem({ num, title, description }: Program) {
 
 // Footer "Government Links" — edit the label / href here.
 const GOVERNMENT_LINKS: { label: string; href: string }[] = [
-  { label: "Office of the President", href: "https://op-proper.gov.ph/" },
-  { label: "Office of the Vice President", href: "https://ovp.gov.ph/" },
-  { label: "Senate of the Philippines", href: "https://www.senate.gov.ph/" },
-  { label: "House of Representatives", href: "https://www.congress.gov.ph/" },
   { label: "Province of Capiz", href: "https://capiz.gov.ph/" },
+  { label: "Department of Labor and Employment", href: "https://dole.gov.ph/" },
+  { label: "TESDA", href: "https://www.tesda.gov.ph/" },
+  { label: "Department of Migrant Workers", href: "https://dmw.gov.ph/" },
+  { label: "Overseas Workers Welfare Administration", href: "https://owwa.gov.ph/" },
 ];
 
 // ── Footer ────────────────────────────────────────────────────────────────────

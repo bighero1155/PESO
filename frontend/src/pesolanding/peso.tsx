@@ -58,7 +58,7 @@ const SERVICE_IMAGES: Record<string, string> = {
 };
 
 // History text shown in the hero (under the heading).
-const HISTORY_TITLE = "PUBLIC EMPLOYMENT SERVICE OFFICE";
+//const HISTORY_TITLE = "PUBLIC EMPLOYMENT SERVICE OFFICE";
 const HISTORY_PARAGRAPHS: string[] = [
   "Since its inception in 2011 by virtue of Ordinance No. 028, Series of 2011 entitled “An Ordinance Establishing the Public Employment Service Office (PESO) of the Provincial Government of Capiz and Enumerating its Objectives, Functions and Services,” then Governor Victor A. Tanco designated then Vice Governor Esteban Evan B. Contreras as PESO Manager. PESO back then implemented only two notable programs, a Job Fair during the annual Capiztahan and the Special Program for Employment of Students or SPES. Budget allocation then was included in the Gender and Development (GAD) Plan and Budget of the Office of the Vice Governor.",
   "In 2016, upon the assumption to office of then Governor Antonio A. Del Rosario, he placed PESO under the Office of the Governor and designated, as PESO Manager, John Leo Marco D. Beldia who is now the Provincial Government Department Head (PESO Manager) whose appointment took effect last March, 2024.",
@@ -75,9 +75,9 @@ const PROGRAMS: Program[] = [
 ];
 
 const MARQUEE_ITEMS = [
-  "Job Placement Assistance", "Livelihood Programs", "Overseas Employment",
-  "Skills Training", "Job Fairs", "Makakahanap Ng Trabaho",
-  "Special Hiring", "Career Counseling",
+  "Job Placement Assistance", "Livelihood Programs", 
+  "Skills Training", "Job Fairs",
+  "Overseas Employment", "Career Counseling",
 ];
 
 const FEATURED_VIDEOS = [
@@ -141,35 +141,14 @@ function Hero() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // Small vertical-nudge knobs, kept around in case the source art ever
-  // needs a manual correction — 0 means no nudge, since alignItems: "center"
-  // on the row already keeps both boxes' centers level with each other.
   const PESO_LOGO_OFFSET_Y = 0;
   const CAPIZ_SEAL_OFFSET_Y = 0;
-
   const SEAL_SIZE = "clamp(142px, 26.8vw, 310px)";
   const PESO_SIZE = "clamp(180px, 34vw, 393px)";
-
-  // ── Desktop placement ──────────────────────────────────────────────────────
-  // On desktop the two logos sit in the top corners of the hero (Province seal
-  // top-left, PESO logo top-right). Each one is centred on its target point,
-  // given as a share of the hero's width / height, but is never allowed to
-  // leave the hero: EDGE is the minimum gap to the hero's edges. Because the
-  // logos are big, that keeps them as close to the target as they can get
-  // while staying fully visible. Mobile keeps its original stacked layout.
   const EDGE = 16; // px
   const SEAL_AT = { x: 9.61, y: 12.4 }; // % of hero width / height
   const PESO_AT_X = 89.55;
-
-  // The PESO logo is vertically aligned to the Province seal: its visible circle
-  // is centred level with the seal's. The PESO artwork has a little transparent
-  // padding, so its visible circle sits about PESO_ART_PAD (a share of the logo's
-  // size) above its box centre; that is corrected for here. PESO_NUDGE is an
-  // extra manual adjustment in px (negative = up / left); 0 = none.
   const PESO_ART_PAD = 0.0254;
-  // Same idea sideways: the artwork has transparent space on its right, so the
-  // box is pushed right by this share of the logo's size. That puts the visible
-  // circle the same distance from the right edge as the seal is from the left.
   const PESO_ART_PAD_X = 0.104;
   const PESO_NUDGE = { x: 0, y: 0 };
 
@@ -288,7 +267,6 @@ function Hero() {
           textShadow: OUTLINE_HEAD,
         }}
       >
-        {HISTORY_TITLE}
       </h1>
       {HISTORY_PARAGRAPHS.map((para, i) => (
         <p

@@ -49,16 +49,16 @@ const SERVICES: ServiceCard[] = [
 ];
 
 const SERVICE_IMAGES: Record<string, string> = {
-  "Job Placement":       "/assets/Job_Placement.png",
+  "Job Placement": "/assets/Job_Placement.png",
   "Overseas Employment": "/assets/Overseas_Employment.png",
-  "Job Fairs":           "/assets/Job_Fairs.png",
-  "Skills Training":     "/assets/Skills_Training.png",
-  "Career Counseling":   "/assets/Career_Counseling.png",
-  "Labor Market Info":   "/assets/Labor_Market_Info.png",
+  "Job Fairs": "/assets/Job_Fairs.png",
+  "Skills Training": "/assets/Skills_Training.png",
+  "Career Counseling": "/assets/Career_Counseling.png",
+  "Labor Market Info": "/assets/Labor_Market_Info.png",
 };
 
 // History text shown in the hero (under the heading).
-const HISTORY_TITLE = "The PUBLIC EMPLOYMENT SERVICE OFFICE";
+const HISTORY_TITLE = "PUBLIC EMPLOYMENT SERVICE OFFICE";
 const HISTORY_PARAGRAPHS: string[] = [
   "Since its inception in 2011 by virtue of Ordinance No. 028, Series of 2011 entitled “An Ordinance Establishing the Public Employment Service Office (PESO) of the Provincial Government of Capiz and Enumerating its Objectives, Functions and Services,” then Governor Victor A. Tanco designated then Vice Governor Esteban Evan B. Contreras as PESO Manager. PESO back then implemented only two notable programs, a Job Fair during the annual Capiztahan and the Special Program for Employment of Students or SPES. Budget allocation then was included in the Gender and Development (GAD) Plan and Budget of the Office of the Vice Governor.",
   "In 2016, upon the assumption to office of then Governor Antonio A. Del Rosario, he placed PESO under the Office of the Governor and designated, as PESO Manager, John Leo Marco D. Beldia who is now the Provincial Government Department Head (PESO Manager) whose appointment took effect last March, 2024.",
@@ -158,7 +158,7 @@ function Hero() {
   // logos are big, that keeps them as close to the target as they can get
   // while staying fully visible. Mobile keeps its original stacked layout.
   const EDGE = 16; // px
-  const SEAL_AT = { x: 9.61,  y: 12.4 }; // % of hero width / height
+  const SEAL_AT = { x: 9.61, y: 12.4 }; // % of hero width / height
   const PESO_AT_X = 89.55;
 
   // The PESO logo is vertically aligned to the Province seal: its visible circle
@@ -178,12 +178,12 @@ function Hero() {
   const sealPos: React.CSSProperties = isMobile ? {} : {
     position: "absolute",
     left: `max(${EDGE}px, calc(${SEAL_AT.x}% - ${SEAL_SIZE} / 2))`,
-    top:  sealTop,
+    top: sealTop,
   };
   const pesoPos: React.CSSProperties = isMobile ? {} : {
     position: "absolute",
     left: `calc(min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT_X}% - ${PESO_SIZE} / 2)) + ${PESO_SIZE} * ${PESO_ART_PAD_X} + ${PESO_NUDGE.x}px)`,
-    top:  `calc(${sealTop} + ${SEAL_SIZE} / 2 - ${PESO_SIZE} / 2 + ${PESO_SIZE} * ${PESO_ART_PAD} + ${PESO_NUDGE.y}px)`,
+    top: `calc(${sealTop} + ${SEAL_SIZE} / 2 - ${PESO_SIZE} / 2 + ${PESO_SIZE} * ${PESO_ART_PAD} + ${PESO_NUDGE.y}px)`,
   };
 
   const capizSealLogo = (
@@ -509,7 +509,7 @@ function Services() {
     <section id="services" style={{ padding: "90px 24px", background: "white" }}>
       <div style={container}>
         <span style={sectionLabel}>What We Offer</span>
-        <h2 style={sectionTitle}>Our Core Services</h2>
+        <h2 style={sectionTitle}>Our Program and Services</h2>
         <p style={sectionSub}>We provide a comprehensive range of employment facilitation services to help every Filipino find decent and productive work.</p>
 
         <div style={{ marginTop: 52, position: "relative" }}>
@@ -617,7 +617,7 @@ const GOVERNMENT_LINKS: { label: string; href: string }[] = [
   { label: "Office of the Vice President", href: "https://ovp.gov.ph/" },
   { label: "Senate of the Philippines", href: "https://www.senate.gov.ph/" },
   { label: "House of Representatives", href: "https://www.congress.gov.ph/" },
-  { label: "Province of Capiz",        href: "https://capiz.gov.ph/" },
+  { label: "Province of Capiz", href: "https://capiz.gov.ph/" },
 ];
 
 // ── Footer ────────────────────────────────────────────────────────────────────
@@ -699,7 +699,7 @@ export default function PesoLanding() {
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
       `}</style>
 
-      <PesoNavbar/>
+      <PesoNavbar />
       <Hero />
       <MarqueeBar />
       <MandateVisionMission />

@@ -738,7 +738,6 @@ function ContactFooter() {
             © 2026 PESO · Capiz
           </span>
         </div>
-        <p style={{ fontSize: "0.82rem" }}>Department of Labor and Employment</p>
       </div>
     </footer>
   );

@@ -582,11 +582,6 @@ export function getJobIssues(job: JobListing, form: FormState): string[] {
     issues.push(JOB_EXPIRED_ISSUE);
   }
 
-  const age = calculateAge(form.birthday);
-  if (age !== null && (age < job.minAge || age > job.maxAge)) {
-    issues.push(`This position requires applicants aged ${job.minAge}–${job.maxAge}.`);
-  }
-
   if (form.education === 0) {
     issues.push("Educational attainment is required.");
   } else if (form.education < job.minEducationRank) {

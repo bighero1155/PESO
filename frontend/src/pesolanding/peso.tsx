@@ -37,6 +37,28 @@ interface TrustBadge {
   text: string;
 }
 
+// ── Shared hook ──────────────────────────────────────────────────────────────
+
+/**
+ * Tracks a media query. The initial value is read synchronously so mobile
+ * visitors don't get a flash of the desktop layout on first paint.
+ */
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia(query).matches : false
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const update = () => setMatches(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [query]);
+
+  return matches;
+}
+
 // ── Data ─────────────────────────────────────────────────────────────────────
 
 const SERVICES: ServiceCard[] = [
@@ -58,7 +80,6 @@ const SERVICE_IMAGES: Record<string, string> = {
 };
 
 // History text shown in the hero (under the heading).
-//const HISTORY_TITLE = "PUBLIC EMPLOYMENT SERVICE OFFICE";
 const HISTORY_PARAGRAPHS: string[] = [
   "Since its inception in 2011 by virtue of Ordinance No. 028, Series of 2011 entitled “An Ordinance Establishing the Public Employment Service Office (PESO) of the Provincial Government of Capiz and Enumerating its Objectives, Functions and Services,” then Governor Victor A. Tanco designated then Vice Governor Esteban Evan B. Contreras as PESO Manager. PESO back then implemented only two notable programs, a Job Fair during the annual Capiztahan and the Special Program for Employment of Students or SPES. Budget allocation then was included in the Gender and Development (GAD) Plan and Budget of the Office of the Vice Governor.",
   "In 2016, upon the assumption to office of then Governor Antonio A. Del Rosario, he placed PESO under the Office of the Governor and designated, as PESO Manager, John Leo Marco D. Beldia who is now the Provincial Government Department Head (PESO Manager) whose appointment took effect last March, 2024.",
@@ -75,7 +96,7 @@ const PROGRAMS: Program[] = [
 ];
 
 const MARQUEE_ITEMS = [
-  "Job Placement Assistance", "Livelihood Programs", 
+  "Job Placement Assistance", "Livelihood Programs",
   "Skills Training", "Job Fairs",
   "Overseas Employment", "Career Counseling",
 ];
@@ -108,14 +129,6 @@ const MVM_CARDS: MVMCard[] = [
 ];
 
 // Trust badges shown above Mandate/Vision/Mission.
-//
-// The first slot used to show the Capiz Seal + a short blurb — that logo has
-// moved up into the Hero (next to the PESO logo), so this slot now carries
-// the official PESO Act description instead (text-only, no image).
-//
-// The second slot is unchanged: the DPO/DPS mark signals Data Privacy Act
-// compliance for applicants submitting personal information through this
-// portal.
 const TRUST_BADGES: TrustBadge[] = [
   {
     text: "The Public Employment Service Office (PESO) is a non-fee charging multi-employment service facility or entity established or accredited pursuant to Republic Act No. 8759, otherwise known as the PESO Act of 1999. The Act provides that in order to carry out full employment and equality of employment opportunities for all, and to strengthen and expand the existing employment facilitation service machinery of the government particularly at the local levels, there shall be established in all capital towns of provinces, key cities, and other strategic areas a Public Employment Service Office.",
@@ -131,20 +144,13 @@ const TRUST_BADGES: TrustBadge[] = [
 // ── Hero ──────────────────────────────────────────────────────────────────────
 
 function Hero() {
-  const [isMobile, setIsMobile] = useState(false);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 768px)");
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
+  const isMobile = useMediaQuery("(max-width: 768px)");
 
   const PESO_LOGO_OFFSET_Y = 0;
   const CAPIZ_SEAL_OFFSET_Y = 0;
-  const SEAL_SIZE = "clamp(142px, 26.8vw, 310px)";
-  const PESO_SIZE = "clamp(180px, 34vw, 393px)";
+  // On phones the two logos sit side by side in one row, so they're smaller.
+  const SEAL_SIZE = isMobile ? "clamp(96px, 30vw, 150px)" : "clamp(142px, 26.8vw, 310px)";
+  const PESO_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 34vw, 393px)";
   const EDGE = 16; // px
   const SEAL_AT = { x: 9.61, y: 12.4 }; // % of hero width / height
   const PESO_AT_X = 89.55;
@@ -165,6 +171,17 @@ function Hero() {
     top: `calc(${sealTop} + ${SEAL_SIZE} / 2 - ${PESO_SIZE} / 2 + ${PESO_SIZE} * ${PESO_ART_PAD} + ${PESO_NUDGE.y}px)`,
   };
 
+  const logoImgStyle: React.CSSProperties = {
+    maxWidth: "100%",
+    maxHeight: "100%",
+    width: "auto",
+    height: "auto",
+    objectFit: "contain",
+    display: "block",
+    filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
+    animation: "pulseGlow 4s ease-in-out infinite",
+  };
+
   const capizSealLogo = (
     <div
       style={{
@@ -180,20 +197,7 @@ function Hero() {
         ...sealPos,
       }}
     >
-      <img
-        src={capizSeal}
-        alt="PESO Official Seal"
-        style={{
-          maxWidth: "100%",
-          maxHeight: "100%",
-          width: "auto",
-          height: "auto",
-          objectFit: "contain",
-          display: "block",
-          filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
-          animation: "pulseGlow 4s ease-in-out infinite",
-        }}
-      />
+      <img src={capizSeal} alt="Seal of Capiz" style={logoImgStyle} />
     </div>
   );
 
@@ -212,31 +216,19 @@ function Hero() {
         ...pesoPos,
       }}
     >
-      <img
-        src={pesoLogo}
-        alt="PESO Official Seal"
-        style={{
-          maxWidth: "100%",
-          maxHeight: "100%",
-          width: "auto",
-          height: "auto",
-          objectFit: "contain",
-          display: "block",
-          filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
-          animation: "pulseGlow 4s ease-in-out infinite",
-        }}
-      />
+      <img src={pesoLogo} alt="PESO Official Seal" style={logoImgStyle} />
     </div>
   );
 
   // Outlined text so it stays readable over the busy background photo.
-  const OUTLINE = "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 8px rgba(0,0,0,0.9), 0 2px 10px rgba(0,0,0,0.8)";
-  const OUTLINE_HEAD = "-2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000, 2px 2px 0 #000, 0 -2px 0 #000, 0 2px 0 #000, -2px 0 0 #000, 2px 0 0 #000, 0 0 12px rgba(0,0,0,0.9)";
+  // Phones get a lighter outline (the text sits on a dark panel instead).
+  const OUTLINE = isMobile
+    ? "0 1px 3px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.7)"
+    : "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 8px rgba(0,0,0,0.9), 0 2px 10px rgba(0,0,0,0.8)";
 
-  // Desktop: the text scrolls upward on its own, flat (no tilt), like an
-  // opening crawl, in the lower part of the hero. CRAWL_TOP is where that area starts (share of the
-  // hero's height) — it is kept below the corner logos. CRAWL_SECONDS is the
-  // time for one full pass: raise it for slower, lower it for faster.
+  // Desktop: the text scrolls upward on its own like an opening crawl.
+  // CRAWL_TOP is where that area starts (share of the hero's height).
+  // CRAWL_SECONDS is the time for one full pass.
   const CRAWL_TOP = 46;      // %
   const CRAWL_SECONDS = 64;  // s — one full loop
   const crawlH = `calc(max(calc(100vh - 56px), 480px) * ${(100 - CRAWL_TOP) / 100})`;
@@ -250,33 +242,24 @@ function Hero() {
         maxWidth: isMobile ? undefined : 1000,
         margin: "0 auto",
         boxSizing: "border-box",
-        padding: isMobile ? "0" : "0 24px",
+        padding: isMobile ? "18px 16px 6px" : "0 24px",
+        background: isMobile ? "rgba(0,0,0,0.38)" : undefined,
+        borderRadius: isMobile ? 14 : undefined,
         animation: isMobile ? "fadeUp 0.9s ease both" : undefined,
       }}
     >
-      <h1
-        style={{
-          fontFamily: "'Playfair Display', serif",
-          fontWeight: 900,
-          color: "#f5c842",
-          fontSize: isMobile ? "1.5rem" : "clamp(1.5rem, 2.6vw, 2.5rem)",
-          lineHeight: 1.2,
-          letterSpacing: 1,
-          textAlign: "center",
-          margin: "0 0 24px",
-          textShadow: OUTLINE_HEAD,
-        }}
-      >
-      </h1>
       {HISTORY_PARAGRAPHS.map((para, i) => (
         <p
           key={i}
           style={{
             color: "white",
-            fontSize: isMobile ? "0.95rem" : "clamp(0.92rem, 1.05vw, 1.05rem)",
-            fontWeight: 600,
-            lineHeight: 1.75,
-            textAlign: "justify",
+            fontSize: isMobile ? "0.92rem" : "clamp(0.92rem, 1.05vw, 1.05rem)",
+            fontWeight: isMobile ? 500 : 600,
+            lineHeight: isMobile ? 1.65 : 1.75,
+            // Justified text makes ugly gaps on narrow screens.
+            textAlign: isMobile ? "left" : "justify",
+            hyphens: isMobile ? "auto" : undefined,
+            overflowWrap: "break-word",
             margin: "0 0 16px",
             textShadow: OUTLINE,
           }}
@@ -288,9 +271,18 @@ function Hero() {
   );
 
   return (
-    <section style={{ marginTop: 58, minHeight: isMobile ? "auto" : "max(calc(100vh - 56px), 480px)", position: "relative", overflow: "hidden", display: "flex", alignItems: "center" }}>
+    <section
+      style={{
+        marginTop: 58,
+        minHeight: isMobile ? "auto" : "max(calc(100vh - 56px), 480px)",
+        position: "relative",
+        overflow: "hidden",
+        display: "flex",
+        alignItems: "center",
+      }}
+    >
       <img src={heroBg} alt="PESO Office" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", zIndex: 0 }} />
-      <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.52)", zIndex: 2 }} />
+      <div style={{ position: "absolute", inset: 0, background: isMobile ? "rgba(0,0,0,0.62)" : "rgba(0,0,0,0.52)", zIndex: 2 }} />
       {isMobile ? (
         <div
           style={{
@@ -298,18 +290,19 @@ function Hero() {
             zIndex: 3,
             maxWidth: 1100,
             margin: "0 auto",
-            padding: "56px 24px",
+            padding: "32px 16px 40px",
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
             flexDirection: "column",
-            flexWrap: "wrap",
-            gap: 28,
+            gap: 20,
             width: "100%",
+            boxSizing: "border-box",
           }}
         >
-          {capizSealLogo}
-          {pesoLogoBox}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, width: "100%" }}>
+            {capizSealLogo}
+            {pesoLogoBox}
+          </div>
           {historyText}
         </div>
       ) : (
@@ -363,7 +356,7 @@ function MarqueeBar() {
   const doubled = [...MARQUEE_ITEMS, ...MARQUEE_ITEMS];
   return (
     <div style={{ background: "#e8a800", padding: "12px 0", overflow: "hidden", whiteSpace: "nowrap" }}>
-      <div style={{ display: "inline-block", animation: "marquee 30s linear infinite" }}>
+      <div className="marquee-track" style={{ display: "inline-block", animation: "marquee 30s linear infinite" }}>
         {doubled.map((item, i) => (
           <span key={i} style={{ fontSize: "0.82rem", fontWeight: 600, color: "#1a1d5e", letterSpacing: 1, textTransform: "uppercase", padding: "0 32px" }}>★&nbsp;&nbsp;{item}</span>
         ))}
@@ -373,22 +366,30 @@ function MarqueeBar() {
 }
 
 // ── Trust Badges (PESO Act description + DPO/DPS) ─────────────────────────────
-// Sits at the very top of the Mandate/Vision/Mission section, above the MVM
-// cards. The first slot is text-only (the official PESO Act description);
-// the second still carries the DPO/DPS logo and blurb.
 
 function TrustBadges() {
+  const isMobile = useMediaQuery("(max-width: 640px)");
+
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", gap: 24, marginBottom: 44 }}>
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))",
+        gap: isMobile ? 8 : 24,
+        marginBottom: isMobile ? 28 : 44,
+      }}
+    >
       {TRUST_BADGES.map((badge, i) => (
         <div
           key={badge.label ?? `badge-${i}`}
           style={{
             display: "flex",
-            alignItems: "center",
-            gap: 22,
+            // Stack the logo above the text on phones instead of squeezing both side by side.
+            flexDirection: isMobile ? "column" : "row",
+            alignItems: isMobile ? "flex-start" : "center",
+            gap: isMobile ? 14 : 22,
             borderRadius: 14,
-            padding: "22px 26px",
+            padding: isMobile ? "14px 4px" : "22px 26px",
           }}
         >
           {badge.image && (
@@ -396,11 +397,12 @@ function TrustBadges() {
               src={badge.image}
               alt={badge.alt}
               style={{
-                width: 200,
-                height: 200,
+                width: isMobile ? "min(160px, 50vw)" : 200,
+                height: isMobile ? "min(160px, 50vw)" : 200,
                 objectFit: "contain",
                 flexShrink: 0,
                 borderRadius: 8,
+                alignSelf: isMobile ? "center" : undefined,
               }}
             />
           )}
@@ -421,13 +423,14 @@ function TrustBadges() {
 // ── Mandate / Vision / Mission ─────────────────────────────────────────────────
 
 function MandateVisionMission() {
+  const isMobile = useMediaQuery("(max-width: 640px)");
   return (
-    <section style={{ padding: "70px 24px 0", background: "white" }}>
+    <section style={{ padding: isMobile ? "44px 16px 0" : "70px 24px 0", background: "white" }}>
       <div style={container}>
         <TrustBadges />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 20 }}>
           {MVM_CARDS.map((c) => (
-            <div key={c.label} style={{ background: "white", borderRadius: 12, padding: "26px 24px", border: "1px solid rgba(26,29,94,0.08)", borderTop: "4px solid #c0151a", boxShadow: "0 4px 20px rgba(26,29,94,0.06)", textAlign: "left" }}>
+            <div key={c.label} style={{ background: "white", borderRadius: 12, padding: isMobile ? "20px 18px" : "26px 24px", border: "1px solid rgba(26,29,94,0.08)", borderTop: "4px solid #c0151a", boxShadow: "0 4px 20px rgba(26,29,94,0.06)", textAlign: "left" }}>
               <div style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(192,21,26,0.08)", border: "2px solid rgba(192,21,26,0.2)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.3rem", marginBottom: 14 }}>{c.icon}</div>
               <h4 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.05rem", color: "#1a1d5e", marginBottom: 8, letterSpacing: 0.3 }}>{c.label}</h4>
               <p style={{ fontSize: "0.86rem", color: "#5a5a7a", lineHeight: 1.65, margin: 0 }}>{c.text}</p>
@@ -444,17 +447,10 @@ function MandateVisionMission() {
 function Services() {
   const [current, setCurrent] = useState(0);
   const [fade, setFade] = useState<"visible" | "fading">("visible");
-  const [isMobile, setIsMobile] = useState(false);
+  const isMobile = useMediaQuery("(max-width: 640px)");
   const total = SERVICES.length;
   const pendingIndex = useRef<number | null>(null);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 640px)");
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
+  const touchStartX = useRef<number | null>(null);
 
   const goTo = useCallback((index: number) => {
     if (index === current) return;
@@ -480,26 +476,61 @@ function Services() {
   const prev = () => goTo((current - 1 + total) % total);
   const next = () => goTo((current + 1) % total);
 
+  // Swipe left/right on touch screens.
+  const onTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX;
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartX.current === null) return;
+    const dx = e.changedTouches[0].clientX - touchStartX.current;
+    touchStartX.current = null;
+    if (Math.abs(dx) < 40) return;
+    if (dx < 0) next(); else prev();
+  };
+
   const service = SERVICES[current];
   const imgSrc = SERVICE_IMAGES[service.title];
 
+  const arrowBase: React.CSSProperties = {
+    position: "absolute",
+    top: "50%",
+    transform: "translateY(-50%)",
+    width: isMobile ? 40 : 48,
+    height: isMobile ? 40 : 48,
+    borderRadius: "50%",
+    background: "#c0151a",
+    border: "none",
+    color: "white",
+    fontSize: isMobile ? "1.2rem" : "1.6rem",
+    cursor: "pointer",
+    boxShadow: "0 4px 16px rgba(192,21,26,0.45)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    transition: "background 0.2s, transform 0.15s",
+    zIndex: 10,
+  };
+
   return (
-    <section id="services" style={{ padding: "90px 24px", background: "white" }}>
+    <section id="services" style={{ padding: isMobile ? "56px 16px" : "90px 24px", background: "white" }}>
       <div style={container}>
         <span style={sectionLabel}>What We Offer</span>
         <h2 style={sectionTitle}>Our Program and Services</h2>
         <p style={sectionSub}>We provide a comprehensive range of employment facilitation services to help every Filipino find decent and productive work.</p>
 
-        <div style={{ marginTop: 52, position: "relative" }}>
+        <div style={{ marginTop: isMobile ? 32 : 52, position: "relative" }}>
           <div
             onTransitionEnd={handleTransitionEnd}
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd}
             style={{
-              position: "relative", borderRadius: 16, overflow: "hidden",
+              position: "relative", borderRadius: isMobile ? 12 : 16, overflow: "hidden",
               boxShadow: "0 8px 40px rgba(26,29,94,0.18)",
               maxWidth: isMobile ? "100%" : 800,
               margin: "0 auto", background: "#1a1d5e",
               opacity: fade === "visible" ? 1 : 0,
               transition: "opacity 0.45s ease",
+              touchAction: "pan-y",
             }}
           >
             <img
@@ -509,13 +540,21 @@ function Services() {
             />
           </div>
 
-          <button onClick={prev} aria-label="Previous service" style={{ position: "absolute", top: "50%", left: isMobile ? 4 : -20, transform: "translateY(-50%)", width: isMobile ? 36 : 48, height: isMobile ? 36 : 48, borderRadius: "50%", background: "#c0151a", border: "none", color: "white", fontSize: isMobile ? "1.2rem" : "1.6rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.45)", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s, transform 0.15s", zIndex: 10 }} onMouseEnter={e => { e.currentTarget.style.background = "#a01015"; e.currentTarget.style.transform = "translateY(-50%) scale(1.1)"; }} onMouseLeave={e => { e.currentTarget.style.background = "#c0151a"; e.currentTarget.style.transform = "translateY(-50%) scale(1)"; }}>‹</button>
+          <button onClick={prev} aria-label="Previous service" style={{ ...arrowBase, left: isMobile ? 6 : -20 }} onMouseEnter={e => { e.currentTarget.style.background = "#a01015"; e.currentTarget.style.transform = "translateY(-50%) scale(1.1)"; }} onMouseLeave={e => { e.currentTarget.style.background = "#c0151a"; e.currentTarget.style.transform = "translateY(-50%) scale(1)"; }}>‹</button>
 
-          <button onClick={next} aria-label="Next service" style={{ position: "absolute", top: "50%", right: isMobile ? 4 : -20, transform: "translateY(-50%)", width: isMobile ? 36 : 48, height: isMobile ? 36 : 48, borderRadius: "50%", background: "#c0151a", border: "none", color: "white", fontSize: isMobile ? "1.2rem" : "1.6rem", cursor: "pointer", boxShadow: "0 4px 16px rgba(192,21,26,0.45)", display: "flex", alignItems: "center", justifyContent: "center", transition: "background 0.2s, transform 0.15s", zIndex: 10 }} onMouseEnter={e => { e.currentTarget.style.background = "#a01015"; e.currentTarget.style.transform = "translateY(-50%) scale(1.1)"; }} onMouseLeave={e => { e.currentTarget.style.background = "#c0151a"; e.currentTarget.style.transform = "translateY(-50%) scale(1)"; }}>›</button>
+          <button onClick={next} aria-label="Next service" style={{ ...arrowBase, right: isMobile ? 6 : -20 }} onMouseEnter={e => { e.currentTarget.style.background = "#a01015"; e.currentTarget.style.transform = "translateY(-50%) scale(1.1)"; }} onMouseLeave={e => { e.currentTarget.style.background = "#c0151a"; e.currentTarget.style.transform = "translateY(-50%) scale(1)"; }}>›</button>
 
           <div style={{ display: "flex", justifyContent: "center", gap: 8, marginTop: 20 }}>
             {SERVICES.map((_, i) => (
-              <button key={i} onClick={() => goTo(i)} aria-label={`Go to slide ${i + 1}`} style={{ width: i === current ? 28 : 10, height: 10, borderRadius: 5, border: "none", background: i === current ? "#c0151a" : "rgba(26,29,94,0.18)", cursor: "pointer", padding: 0, transition: "width 0.35s ease, background 0.25s" }} />
+              // The visible dot stays small; the padding gives a comfortable tap target.
+              <button
+                key={i}
+                onClick={() => goTo(i)}
+                aria-label={`Go to slide ${i + 1}`}
+                style={{ background: "none", border: "none", padding: isMobile ? "10px 3px" : "0", cursor: "pointer", display: "flex", alignItems: "center" }}
+              >
+                <span style={{ display: "block", width: i === current ? 28 : 10, height: 10, borderRadius: 5, background: i === current ? "#c0151a" : "rgba(26,29,94,0.18)", transition: "width 0.35s ease, background 0.25s" }} />
+              </button>
             ))}
           </div>
         </div>
@@ -527,20 +566,46 @@ function Services() {
 // ── Featured Videos ───────────────────────────────────────────────────────────
 
 function FeaturedVideos() {
+  const isMobile = useMediaQuery("(max-width: 640px)");
   return (
-    <section id="videos" style={{ padding: "90px 24px", background: "#f4f4f6" }}>
+    <section id="videos" style={{ padding: isMobile ? "56px 16px" : "90px 24px", background: "#f4f4f6" }}>
       <div style={container}>
         <span style={sectionLabel}>On Social Media</span>
         <h2 style={sectionTitle}>Featured Videos</h2>
         <p style={sectionSub}>Watch our latest reels directly from our Facebook page — no redirect needed.</p>
-        <div style={{ display: "flex", gap: 28, marginTop: 48, justifyContent: "center", flexWrap: "wrap", alignItems: "flex-start" }}>
+        <div style={{ display: "flex", gap: isMobile ? 20 : 28, marginTop: isMobile ? 32 : 48, justifyContent: "center", flexWrap: "wrap", alignItems: "flex-start" }}>
           {FEATURED_VIDEOS.map((video, i) => (
-            <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", background: "white", borderRadius: 16, overflow: "hidden", boxShadow: "0 4px 24px rgba(26,29,94,0.10)", width: 267, flexShrink: 0 }}>
-              <iframe src={video.embedSrc} width="267" height="476" style={{ border: "none", overflow: "hidden", display: "block" }} scrolling="no" frameBorder={0} allowFullScreen allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" />
+            <div
+              key={i}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                background: "white",
+                borderRadius: 16,
+                overflow: "hidden",
+                boxShadow: "0 4px 24px rgba(26,29,94,0.10)",
+                // Never wider than the screen; still 267px on larger displays.
+                width: "min(267px, 100%)",
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ position: "relative", width: "100%", aspectRatio: "267 / 476" }}>
+                <iframe
+                  src={video.embedSrc}
+                  title={video.title}
+                  loading="lazy"
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: "none", overflow: "hidden", display: "block" }}
+                  scrolling="no"
+                  frameBorder={0}
+                  allowFullScreen
+                  allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                />
+              </div>
               <div style={{ padding: "14px 16px 16px", width: "100%" }}>
                 <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "0.98rem", color: "#1a1d5e", marginBottom: 4 }}>{video.title}</h3>
                 <p style={{ color: "#5a5a7a", fontSize: "0.82rem", lineHeight: 1.55, margin: "0 0 10px" }}>{video.description}</p>
-                <a href={video.url} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#1877f2", fontSize: "0.78rem", fontWeight: 700, textDecoration: "none" }}>
+                <a href={video.url} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#1877f2", fontSize: "0.78rem", fontWeight: 700, textDecoration: "none", padding: "6px 0" }}>
                   <span style={{ width: 16, height: 16, borderRadius: "50%", background: "#1877f2", color: "white", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "0.62rem", fontWeight: 900, flexShrink: 0 }}>f</span>
                   Open on Facebook ↗
                 </a>
@@ -562,27 +627,42 @@ function FeaturedVideos() {
 // ── Programs ──────────────────────────────────────────────────────────────────
 
 function Programs() {
+  const isMobile = useMediaQuery("(max-width: 640px)");
   return (
-    <section id="programs" style={{ padding: "90px 24px", background: "#f4f4f6" }}>
+    <section id="programs" style={{ padding: isMobile ? "56px 16px" : "90px 24px", background: "#f4f4f6" }}>
       <div style={container}>
         <span style={sectionLabel}>Government Programs</span>
         <h2 style={sectionTitle}>Special Employment Programs</h2>
         <p style={sectionSub}>We implement various DOLE programs designed to address specific employment needs across different sectors.</p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 20, marginTop: 52 }}>
-          {PROGRAMS.map((p) => (<ProgramItem key={p.num} {...p} />))}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: isMobile ? 14 : 20, marginTop: isMobile ? 32 : 52 }}>
+          {PROGRAMS.map((p) => (<ProgramItem key={p.num} {...p} compact={isMobile} />))}
         </div>
       </div>
     </section>
   );
 }
 
-function ProgramItem({ num, title, description }: Program) {
+function ProgramItem({ num, title, description, compact }: Program & { compact?: boolean }) {
   const [hovered, setHovered] = useState(false);
   return (
-    <div onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} style={{ display: "flex", alignItems: "flex-start", gap: 18, background: "white", borderRadius: 10, padding: 24, borderLeft: "4px solid #c0151a", boxShadow: hovered ? "0 8px 28px rgba(0,0,0,0.08)" : "none", transition: "box-shadow 0.25s" }}>
-      <span style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.8rem", fontWeight: 900, color: "rgba(192,21,26,0.15)", lineHeight: 1, minWidth: 42 }}>{num}</span>
-      <div>
-        <h4 style={{ fontSize: "1rem", fontWeight: 600, color: "#1a1d5e", marginBottom: 6 }}>{title}</h4>
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: compact ? 12 : 18,
+        background: "white",
+        borderRadius: 10,
+        padding: compact ? 16 : 24,
+        borderLeft: "4px solid #c0151a",
+        boxShadow: hovered ? "0 8px 28px rgba(0,0,0,0.08)" : "none",
+        transition: "box-shadow 0.25s",
+      }}
+    >
+      <span style={{ fontFamily: "'Playfair Display', serif", fontSize: compact ? "1.5rem" : "1.8rem", fontWeight: 900, color: "rgba(192,21,26,0.15)", lineHeight: 1, minWidth: compact ? 34 : 42 }}>{num}</span>
+      <div style={{ minWidth: 0 }}>
+        <h4 style={{ fontSize: "1rem", fontWeight: 600, color: "#1a1d5e", marginBottom: 6, overflowWrap: "anywhere" }}>{title}</h4>
         <p style={{ fontSize: "0.88rem", color: "#5a5a7a", lineHeight: 1.6, margin: 0 }}>{description}</p>
       </div>
     </div>
@@ -601,28 +681,43 @@ const GOVERNMENT_LINKS: { label: string; href: string }[] = [
 // ── Footer ────────────────────────────────────────────────────────────────────
 
 function Footer() {
+  const isMobile = useMediaQuery("(max-width: 640px)");
   return (
-    <footer id="about" style={{ background: "#1a1d5e", color: "rgba(255,255,255,0.6)", padding: "48px 24px 28px" }}>
-      <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: 40, marginBottom: 40 }}>
+    <footer id="about" style={{ background: "#1a1d5e", color: "rgba(255,255,255,0.6)", padding: isMobile ? "40px 16px 24px" : "48px 24px 28px" }}>
+      <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: isMobile ? 32 : 40, marginBottom: isMobile ? 28 : 40 }}>
         <div>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 14 }}>
-            <img src={pesoLogo} alt="PESO" style={{ width: 120, height: 120, objectFit: "contain", display: "block", flexShrink: 0 }} />
+          <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: isMobile ? "center" : "flex-start", gap: 14 }}>
+            <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 80 : 120, height: isMobile ? 80 : 120, objectFit: "contain", display: "block", flexShrink: 0 }} />
             <div style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1.1rem", lineHeight: 1.3 }}>Public Employment<br />Service Office</div>
           </div>
         </div>
         <div>
           <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Government Links</h5>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: isMobile ? 4 : 8 }}>
             {GOVERNMENT_LINKS.map(link => (
-              <li key={link.label}><a href={link.href} target="_blank" rel="noopener noreferrer" style={{ color: "rgba(255,255,255,0.55)", textDecoration: "none", fontSize: "0.9rem" }} onMouseEnter={e => (e.currentTarget.style.color = "white")} onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.55)")}>{link.label}</a></li>
+              <li key={link.label}>
+                <a
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  // Taller hit area on phones so links are easy to tap.
+                  style={{ display: "inline-block", padding: isMobile ? "6px 0" : 0, color: "rgba(255,255,255,0.55)", textDecoration: "none", fontSize: "0.9rem" }}
+                  onMouseEnter={e => (e.currentTarget.style.color = "white")}
+                  onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.55)")}
+                >
+                  {link.label}
+                </a>
+              </li>
             ))}
           </ul>
         </div>
         <div>
           <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Contact</h5>
-          <p style={{ fontSize: "0.9rem", lineHeight: 1.8 }}>
+          <p style={{ fontSize: "0.9rem", lineHeight: 1.8, overflowWrap: "anywhere" }}>
             Room 208, 2nd Floor, Provincial Capitol, Taft St., Brgy. III, Roxas City, Capiz.<br />Philippines 5800<br /><br />
-            📞 (036) 620 3550<br />✉️ pesocapiz@gmail.com<br />🕐 Mon–Fri, 8:00 AM – 5:00 PM
+            📞 <a href="tel:+63366203550" style={{ color: "inherit", textDecoration: "none" }}>(036) 620 3550</a><br />
+            ✉️ <a href="mailto:pesocapiz@gmail.com" style={{ color: "inherit", textDecoration: "none" }}>pesocapiz@gmail.com</a><br />
+            🕐 Mon–Fri, 8:00 AM – 5:00 PM
           </p>
         </div>
       </div>
@@ -637,8 +732,8 @@ function Footer() {
 
 const container: React.CSSProperties = { maxWidth: 1100, margin: "0 auto" };
 const sectionLabel: React.CSSProperties = { display: "inline-block", fontSize: "0.72rem", fontWeight: 700, letterSpacing: 4, textTransform: "uppercase", color: "#c0151a", marginBottom: 12 };
-const sectionTitle: React.CSSProperties = { fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.8rem, 3.5vw, 2.8rem)", color: "#1a1d5e", lineHeight: 1.2, marginBottom: 16 };
-const sectionSub: React.CSSProperties = { color: "#5a5a7a", fontSize: "1.05rem", lineHeight: 1.7, maxWidth: 560, fontWeight: 300, margin: 0 };
+const sectionTitle: React.CSSProperties = { fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.6rem, 6vw, 2.8rem)", color: "#1a1d5e", lineHeight: 1.2, marginBottom: 16 };
+const sectionSub: React.CSSProperties = { color: "#5a5a7a", fontSize: "clamp(0.95rem, 2.6vw, 1.05rem)", lineHeight: 1.7, maxWidth: 560, fontWeight: 300, margin: 0 };
 
 // ── Root ──────────────────────────────────────────────────────────────────────
 
@@ -671,10 +766,27 @@ export default function PesoLanding() {
           to   { transform: translateX(-50%); }
         }
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: 'Source Sans 3', sans-serif; background: #fdf8f0; }
+        html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        body {
+          font-family: 'Source Sans 3', sans-serif;
+          background: #fdf8f0;
+          overflow-x: hidden; /* guards against any stray horizontal scroll on phones */
+        }
+        img { max-width: 100%; }
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: #f1f1f1; }
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
+
+        /* Respect "reduce motion" — important for readability of the history text and battery on phones. */
+        @media (prefers-reduced-motion: reduce) {
+          .crawl-inner { animation: none !important; padding-top: 0 !important; opacity: 1 !important; }
+          .marquee-track { animation: none !important; }
+        }
+
+        /* Slightly slower marquee on small screens so it stays readable. */
+        @media (max-width: 640px) {
+          .marquee-track { animation-duration: 40s !important; }
+        }
       `}</style>
 
       <PesoNavbar />

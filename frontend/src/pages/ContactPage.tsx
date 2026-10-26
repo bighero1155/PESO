@@ -122,15 +122,11 @@ const FAQ = [
   },
   {
     q: "How do I register as a job seeker?",
-    a: "You can register online through this portal by clicking 'Register', or visit our office at Room 208, Provincial Capitol, Roxas City in person during office hours.",
+    a: "You can register as a job seeker through our Job Matching and Referral service. Fill out the pre-application form with your personal information, then match your qualifications against the available vacancies. Once you submit, PESO Capiz can refer you to the positions you choose. You can also visit our office at Room 208, 2nd Floor, Provincial Capitol, Roxas City, Mon-Fri, 8:00 AM to 5:00 PM.",
   },
   {
     q: "Does PESO assist with overseas employment?",
-    a: "Yes. PESO facilitates pre-departure orientations and coordinates with POEA for Filipinos seeking legal overseas employment opportunities.",
-  },
-  {
-    q: "How can employers post job vacancies?",
-    a: "Employers can register on this portal and post job listings, or visit our office directly. We will help match your vacancies with qualified applicants from our database.",
+    a: "Yes. PESO facilitates pre-departure orientations and coordinates with OWWA for Filipinos seeking legal overseas employment opportunities.",
   },
 ];
 

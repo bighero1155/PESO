@@ -37,6 +37,14 @@ interface TrustBadge {
   text: string;
 }
 
+// ── Motion setting ───────────────────────────────────────────────────────────
+// true  = respect the visitor's "reduce motion" setting. The crawl stops, but
+//         the history text becomes a normal scrollable box so nothing is lost.
+// false = the crawl and marquee always move, even if the device asks for less
+//         motion. (Many Windows PCs report "reduce motion" without the owner
+//         knowing, e.g. when animation effects or battery saver are off.)
+const RESPECT_REDUCED_MOTION = true;
+
 // ── Shared hook ──────────────────────────────────────────────────────────────
 
 /**
@@ -735,6 +743,32 @@ const sectionLabel: React.CSSProperties = { display: "inline-block", fontSize: "
 const sectionTitle: React.CSSProperties = { fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.6rem, 6vw, 2.8rem)", color: "#1a1d5e", lineHeight: 1.2, marginBottom: 16 };
 const sectionSub: React.CSSProperties = { color: "#5a5a7a", fontSize: "clamp(0.95rem, 2.6vw, 1.05rem)", lineHeight: 1.7, maxWidth: 560, fontWeight: 300, margin: 0 };
 
+// ── Reduced-motion CSS ────────────────────────────────────────────────────────
+// Only emitted when RESPECT_REDUCED_MOTION is true. Instead of just freezing the
+// crawl (which hid most of the history text), the text box becomes scrollable.
+
+const REDUCED_MOTION_CSS = RESPECT_REDUCED_MOTION
+  ? `
+        /* Respect "reduce motion": no auto-crawl, but keep ALL the text readable
+           by turning the crawl area into a normal scrollable box. */
+        @media (prefers-reduced-motion: reduce) {
+          .crawl-stage {
+            overflow-y: auto !important;
+            -webkit-mask-image: none !important;
+            mask-image: none !important;
+            overscroll-behavior: contain;
+          }
+          .crawl-inner {
+            position: static !important;
+            animation: none !important;
+            padding-top: 0 !important;
+            opacity: 1 !important;
+          }
+          .marquee-track { animation: none !important; }
+        }
+  `
+  : "";
+
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function PesoLanding() {
@@ -777,11 +811,7 @@ export default function PesoLanding() {
         ::-webkit-scrollbar-track { background: #f1f1f1; }
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
 
-        /* Respect "reduce motion" — important for readability of the history text and battery on phones. */
-        @media (prefers-reduced-motion: reduce) {
-          .crawl-inner { animation: none !important; padding-top: 0 !important; opacity: 1 !important; }
-          .marquee-track { animation: none !important; }
-        }
+        ${REDUCED_MOTION_CSS}
 
         /* Slightly slower marquee on small screens so it stays readable. */
         @media (max-width: 640px) {

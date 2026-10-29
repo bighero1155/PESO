@@ -1,6 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import isEmail from "validator/lib/isEmail";
+import disposableDomains from "disposable-email-domains";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import pesoLogo from "/assets/peso-logo.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import { useEmailVerification } from "../../email/Emailverification";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -9,6 +13,77 @@ interface FormState {
   email: string;
   subject: string;
   message: string;
+}
+
+// ── Limits & rules ─────────────────────────────────────────────────────────────
+// Mirror the checks in ContactPage.gs. The server enforces all of them again;
+// these only give people quick feedback. If you change a number here, change
+// it in ContactPage.gs too.
+
+const LIMITS = {
+  name: 60,
+  email: 254,
+  messageMin: 10,
+  message: 2000,
+} as const;
+
+const NAME_RE = /^[^0-9<>=@#$%^&*()[\]{}|\\~"`;:?!+_]+$/;
+
+const SUBJECT_OPTIONS = [
+  "Job Placement Inquiry",
+  "TUPAD Program",
+  "SPES Program",
+  "Overseas Employment",
+  "Job Fair Schedule",
+  "Skills Training / TESDA",
+  "Employer Registration",
+  "General Inquiry",
+  "Other",
+];
+
+const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
+
+function isDisposableEmail(value: string): boolean {
+  const domain = value.trim().split("@")[1]?.toLowerCase();
+  return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
+}
+
+function getContactIssues(form: FormState, emailVerified: boolean): string[] {
+  const issues: string[] = [];
+
+  const name = form.name.trim();
+  if (!name) issues.push("Full name is required.");
+  else if (name.length > LIMITS.name) issues.push(`Name is too long (maximum ${LIMITS.name} characters).`);
+  else if (!NAME_RE.test(name)) issues.push("Name contains invalid characters.");
+
+  if (!emailVerified) issues.push("Please verify your email before sending.");
+
+  if (!form.subject) issues.push("Please select a subject.");
+
+  const message = form.message.trim();
+  if (!message) issues.push("Message is required.");
+  else if (message.length < LIMITS.messageMin) issues.push(`Message is too short (minimum ${LIMITS.messageMin} characters).`);
+  else if (message.length > LIMITS.message) issues.push(`Message is too long (maximum ${LIMITS.message} characters).`);
+
+  return issues;
+}
+
+// ── Send cooldown (browser side) ────────────────────────────────────────────────
+// A courtesy only: it stops accidental double sends. The real limits (per email
+// per hour, whole site per hour) live on the server.
+
+const COOLDOWN_SECONDS = 60;
+const LS_LAST_SENT = "peso_contact_last_sent";
+
+function cooldownRemaining(): number {
+  try {
+    const last = Number(localStorage.getItem(LS_LAST_SENT) || 0);
+    if (!last) return 0;
+    return Math.max(0, Math.ceil((last + COOLDOWN_SECONDS * 1000 - Date.now()) / 1000));
+  } catch { return 0; }
+}
+function markSent(): void {
+  try { localStorage.setItem(LS_LAST_SENT, String(Date.now())); } catch { /* silent */ }
 }
 
 // ── Responsive hook ────────────────────────────────────────────────────────────
@@ -30,14 +105,16 @@ function useIsMobile(breakpoint = 768) {
 }
 
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
-// Standalone Web App — see ContactPage.gs. Handles sheet write + confirmation
-// email to sender + notification email to staff, all in one request.
+// Standalone Web App — see ContactPage.gs. One URL handles: sendOtp, verifyOtp,
+// and the final submission (token check, rate limits, sheet write, emails).
 
 const CONTACT_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbz7sj_I98XjVgLuPuiJAJhnyuZt8lASGVpTAFZyM-I7xZYFPnrTLgXwQ2zZnS4YOIdY/exec";
 
 async function submitContactForm(
-  form: FormState
+  form: FormState,
+  verificationToken: string,
+  honeypot: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const res = await fetch(CONTACT_SUBMIT_URL, {
@@ -48,6 +125,8 @@ async function submitContactForm(
         email:   form.email.trim(),
         subject: form.subject.trim(),
         message: form.message.trim(),
+        verificationToken,
+        website: honeypot,
       }),
     });
     const data = await res.json();
@@ -57,6 +136,206 @@ async function submitContactForm(
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }
+}
+
+// ── Inline email verification (Turnstile + 6-digit code) ──────────────────────────
+// Same flow as the Jobs form. Turnstile protects the "Send Code" step.
+
+const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
+
+const verifyInputStyle: React.CSSProperties = {
+  width: "100%", padding: "12px 16px",
+  border: "1.5px solid rgba(26,29,94,0.15)",
+  borderRadius: 8, fontSize: "1rem",
+  color: "#1a1d5e", background: "white",
+  fontFamily: "'Source Sans 3', sans-serif",
+  outline: "none", boxSizing: "border-box",
+};
+
+interface InlineEmailVerificationProps {
+  formLabel: string;
+  otpUrl: string;
+  onVerified: (email: string, token: string) => void;
+  onChangeEmail: () => void;
+}
+
+function InlineEmailVerification({ formLabel, otpUrl, onVerified, onChangeEmail }: InlineEmailVerificationProps) {
+  const [email, setEmail]     = useState("");
+  const [code, setCode]       = useState("");
+  const [cfToken, setCfToken] = useState("");
+  const tsRef = useRef<TurnstileInstance>(null);
+  const { status, error, token, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
+
+  const trimmed       = email.trim();
+  const basicValid    = !!trimmed && trimmed.length <= LIMITS.email && isEmail(trimmed);
+  const disposable    = basicValid && isDisposableEmail(trimmed);
+  const emailValid    = basicValid && !disposable;
+  const editingEmail  = status === "idle" || status === "sending" || status === "error";
+  const showCodeEntry = status === "sent" || status === "verifying";
+
+  const canSend = emailValid && !!cfToken && status !== "sending";
+
+  useEffect(() => {
+    if (status === "verified" && token) {
+      onVerified(trimmed, token);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, token]);
+
+  const handleSend = () => {
+    if (!canSend) return;
+    sendCode(trimmed, formLabel, cfToken);
+    setCfToken("");
+    tsRef.current?.reset();
+  };
+
+  const handleVerify = () => {
+    if (code.length === 6 && status !== "verifying") verifyCode(trimmed, code.trim());
+  };
+
+  if (status === "verified") {
+    return (
+      <div style={{
+        display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
+        padding: "10px 14px", borderRadius: 8,
+        border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)",
+        boxSizing: "border-box", minHeight: 44,
+      }}>
+        <span style={{ color: "#2f8a48", fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, fontFamily: "'Source Sans 3', sans-serif" }}>
+          ✓ {trimmed}
+        </span>
+        <button
+          type="button"
+          onClick={onChangeEmail}
+          style={{ background: "transparent", border: "none", color: "#c0151a", fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input
+          type="email"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="email"
+          maxLength={LIMITS.email}
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && editingEmail) { e.preventDefault(); handleSend(); } }}
+          placeholder="juan@example.com"
+          disabled={!editingEmail}
+          style={{ ...verifyInputStyle, flex: "1 1 180px", minWidth: 0, opacity: editingEmail ? 1 : 0.7 }}
+        />
+        {editingEmail && (
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={!canSend}
+            style={{
+              flex: "1 1 auto", minHeight: 44,
+              background: !canSend ? "#ccc" : "#c0151a",
+              color: "white", border: "none", padding: "0 18px",
+              borderRadius: 8, fontWeight: 700, fontSize: "0.85rem",
+              cursor: !canSend ? "not-allowed" : "pointer",
+              fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.15s",
+            }}
+          >
+            {status === "sending" ? "Sending…" : "Send Code"}
+          </button>
+        )}
+      </div>
+
+      {disposable && (
+        <p style={{ color: "#c0151a", fontSize: "0.78rem", margin: "6px 0 0", fontFamily: "'Source Sans 3', sans-serif" }}>
+          Temporary/disposable email addresses are not allowed. Please use a permanent email.
+        </p>
+      )}
+
+      <div style={{ marginTop: 10, maxWidth: "100%", overflow: "hidden" }}>
+        {TURNSTILE_SITE_KEY ? (
+          <Turnstile
+            ref={tsRef}
+            siteKey={TURNSTILE_SITE_KEY}
+            options={TURNSTILE_OPTIONS}
+            onSuccess={setCfToken}
+            onExpire={() => setCfToken("")}
+            onError={() => setCfToken("")}
+          />
+        ) : (
+          <p style={{ color: "#c0151a", fontSize: "0.78rem", margin: 0, fontFamily: "'Source Sans 3', sans-serif" }}>
+            ⚠️ Security check is not configured. Please contact PESO Capiz.
+          </p>
+        )}
+        {TURNSTILE_SITE_KEY && emailValid && !cfToken && editingEmail && (
+          <p style={{ color: "#9a9ab0", fontSize: "0.76rem", margin: "6px 0 0", fontFamily: "'Source Sans 3', sans-serif" }}>
+            Running security check…
+          </p>
+        )}
+      </div>
+
+      {showCodeEntry && (
+        <div style={{ marginTop: 10 }}>
+          <p style={{ color: "#5a5a7a", fontSize: "0.8rem", margin: "0 0 8px", wordBreak: "break-word", fontFamily: "'Source Sans 3', sans-serif" }}>
+            Code sent to <strong style={{ color: "#1a1d5e" }}>{trimmed}</strong>. Check your inbox (and spam folder).
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input
+              value={code}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleVerify(); } }}
+              placeholder="6-digit code"
+              autoFocus
+              style={{ ...verifyInputStyle, flex: "1 1 140px", minWidth: 0, letterSpacing: 4, fontWeight: 700, textAlign: "center" }}
+            />
+            <button
+              type="button"
+              onClick={handleVerify}
+              disabled={code.length !== 6 || status === "verifying"}
+              style={{
+                flex: "1 1 auto", minHeight: 44,
+                background: code.length !== 6 ? "#ccc" : "#1a1d5e",
+                color: "white", border: "none", padding: "0 18px",
+                borderRadius: 8, fontWeight: 700, fontSize: "0.85rem",
+                cursor: code.length !== 6 ? "not-allowed" : "pointer",
+                fontFamily: "'Source Sans 3', sans-serif", transition: "background 0.15s",
+              }}
+            >
+              {status === "verifying" ? "Verifying…" : "Verify"}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={cooldown > 0 || status === "verifying" || !cfToken}
+            style={{
+              background: "transparent", border: "none",
+              color: cooldown > 0 || !cfToken ? "#9a9ab0" : "#c0151a",
+              fontSize: "0.82rem", fontWeight: 700,
+              cursor: cooldown > 0 || !cfToken ? "default" : "pointer",
+              fontFamily: "'Source Sans 3', sans-serif", padding: "10px 0 4px",
+            }}
+          >
+            {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <p style={{ color: "#c0151a", fontSize: "0.78rem", marginTop: 8, marginBottom: 0, lineHeight: 1.5, fontFamily: "'Source Sans 3', sans-serif" }}>
+          ⚠️ {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 // ── Data ──────────────────────────────────────────────────────────────────────
@@ -273,28 +552,76 @@ function InfoCard({ icon, label, lines, href, cta }: typeof INFO_CARDS[0]) {
 function MapAndForm() {
   const isMobile = useIsMobile();
   const [form, setForm] = useState<FormState>({ name: "", email: "", subject: "", message: "" });
+  const [honeypot, setHoneypot] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const [cooldown, setCooldown] = useState<number>(() => cooldownRemaining());
+
+  // Email verification state — intentionally NOT persisted.
+  const [emailVerified, setEmailVerified]         = useState(false);
+  const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [emailWidgetKey, setEmailWidgetKey]       = useState(0);
+
+  // Count the cooldown down once a second while it is running.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = setInterval(() => setCooldown(cooldownRemaining()), 1000);
+    return () => clearInterval(id);
+  }, [cooldown]);
+
+  const issues = attempted ? getContactIssues(form, emailVerified) : [];
+  const submitDisabled = submitting || !emailVerified || !verificationToken || cooldown > 0;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
     setSubmitError(null);
   };
 
+  const handleEmailVerified = (email: string, token: string) => {
+    setForm(prev => ({ ...prev, email }));
+    setVerificationToken(token);
+    setEmailVerified(true);
+    setSubmitError(null);
+  };
+
+  const handleChangeEmail = () => {
+    setEmailVerified(false);
+    setVerificationToken(null);
+    setForm(prev => ({ ...prev, email: "" }));
+    setEmailWidgetKey(k => k + 1);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || cooldown > 0) return;
+
+    setAttempted(true);
+    if (getContactIssues(form, emailVerified).length > 0 || !verificationToken) return;
+
     setSubmitting(true);
     setSubmitError(null);
 
-    const result = await submitContactForm(form);
+    const result = await submitContactForm(form, verificationToken, honeypot);
     setSubmitting(false);
 
     if (result.success) {
+      markSent();
+      setCooldown(cooldownRemaining());
       setSubmitted(true);
+      setAttempted(false);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
     }
+  };
+
+  const resetForNewMessage = () => {
+    setSubmitted(false);
+    setForm({ name: "", email: "", subject: "", message: "" });
+    setEmailVerified(false);
+    setVerificationToken(null);
+    setEmailWidgetKey(k => k + 1);
   };
 
   const inputStyle: React.CSSProperties = {
@@ -306,6 +633,19 @@ function MapAndForm() {
     outline: "none", transition: "border-color 0.2s",
     boxSizing: "border-box",
   };
+
+  const labelStyle: React.CSSProperties = {
+    display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#1a1d5e",
+    marginBottom: 6, fontFamily: "'Source Sans 3', sans-serif", letterSpacing: 0.5,
+  };
+
+  const buttonLabel = submitting
+    ? "Sending..."
+    : cooldown > 0
+      ? `Please wait ${cooldown}s`
+      : !emailVerified
+        ? "Verify your email to send"
+        : "Send Message →";
 
   return (
     <section style={{ background: "#f4f4f6", padding: isMobile ? "0 16px 56px" : "0 24px 80px" }}>
@@ -480,7 +820,7 @@ function MapAndForm() {
                     A confirmation has also been sent to your email.
                   </p>
                   <button
-                    onClick={() => { setSubmitted(false); setForm({ name: "", email: "", subject: "", message: "" }); }}
+                    onClick={resetForNewMessage}
                     style={{
                       marginTop: 24, background: "#c0151a", color: "white",
                       border: "none", borderRadius: 8, padding: "10px 24px",
@@ -492,7 +832,7 @@ function MapAndForm() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: isMobile ? 14 : 18 }}>
+                <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: isMobile ? 14 : 18 }}>
                   {submitError && (
                     <div style={{
                       background: "rgba(192,21,26,0.08)",
@@ -505,76 +845,75 @@ function MapAndForm() {
                     </div>
                   )}
 
-                  <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: isMobile ? 14 : 16 }}>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#1a1d5e", marginBottom: 6, fontFamily: "'Source Sans 3', sans-serif", letterSpacing: 0.5 }}>
-                        Full Name *
-                      </label>
+                  {/* Honeypot: hidden from people and screen readers, bots fill it in. */}
+                  <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+                    <label>
+                      Website
                       <input
                         type="text"
-                        name="name"
-                        value={form.name}
-                        onChange={handleChange}
-                        required
-                        placeholder="Juan dela Cruz"
-                        style={inputStyle}
-                        onFocus={e => (e.target.style.borderColor = "#c0151a")}
-                        onBlur={e => (e.target.style.borderColor = "rgba(26,29,94,0.15)")}
+                        name="website"
+                        tabIndex={-1}
+                        autoComplete="off"
+                        value={honeypot}
+                        onChange={e => setHoneypot(e.target.value)}
                       />
-                    </div>
-                    <div>
-                      <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#1a1d5e", marginBottom: 6, fontFamily: "'Source Sans 3', sans-serif", letterSpacing: 0.5 }}>
-                        Email Address *
-                      </label>
-                      <input
-                        type="email"
-                        name="email"
-                        value={form.email}
-                        onChange={handleChange}
-                        required
-                        placeholder="juan@example.com"
-                        style={inputStyle}
-                        onFocus={e => (e.target.style.borderColor = "#c0151a")}
-                        onBlur={e => (e.target.style.borderColor = "rgba(26,29,94,0.15)")}
-                      />
-                    </div>
+                    </label>
                   </div>
 
                   <div>
-                    <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#1a1d5e", marginBottom: 6, fontFamily: "'Source Sans 3', sans-serif", letterSpacing: 0.5 }}>
-                      Subject *
-                    </label>
+                    <label style={labelStyle}>Full Name *</label>
+                    <input
+                      type="text"
+                      name="name"
+                      value={form.name}
+                      onChange={handleChange}
+                      maxLength={LIMITS.name}
+                      autoComplete="name"
+                      placeholder="Juan dela Cruz"
+                      style={inputStyle}
+                      onFocus={e => (e.target.style.borderColor = "#c0151a")}
+                      onBlur={e => (e.target.style.borderColor = "rgba(26,29,94,0.15)")}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Email Address *</label>
+                    <InlineEmailVerification
+                      key={emailWidgetKey}
+                      formLabel="Contact Form"
+                      otpUrl={CONTACT_SUBMIT_URL}
+                      onVerified={handleEmailVerified}
+                      onChangeEmail={handleChangeEmail}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={labelStyle}>Subject *</label>
                     <select
                       name="subject"
                       value={form.subject}
                       onChange={handleChange}
-                      required
                       style={{ ...inputStyle, appearance: "none" }}
                       onFocus={e => (e.target.style.borderColor = "#c0151a")}
                       onBlur={e => (e.target.style.borderColor = "rgba(26,29,94,0.15)")}
                     >
                       <option value="">Select a subject...</option>
-                      <option>Job Placement Inquiry</option>
-                      <option>TUPAD Program</option>
-                      <option>SPES Program</option>
-                      <option>Overseas Employment</option>
-                      <option>Job Fair Schedule</option>
-                      <option>Skills Training / TESDA</option>
-                      <option>Employer Registration</option>
-                      <option>General Inquiry</option>
-                      <option>Other</option>
+                      {SUBJECT_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
 
                   <div>
-                    <label style={{ display: "block", fontSize: "0.78rem", fontWeight: 700, color: "#1a1d5e", marginBottom: 6, fontFamily: "'Source Sans 3', sans-serif", letterSpacing: 0.5 }}>
-                      Message *
+                    <label style={{ ...labelStyle, display: "flex", justifyContent: "space-between" }}>
+                      <span>Message *</span>
+                      <span style={{ color: form.message.length > LIMITS.message ? "#c0151a" : "#9a9ab0", fontWeight: 600 }}>
+                        {form.message.length}/{LIMITS.message}
+                      </span>
                     </label>
                     <textarea
                       name="message"
                       value={form.message}
                       onChange={handleChange}
-                      required
+                      maxLength={LIMITS.message}
                       rows={isMobile ? 5 : 6}
                       placeholder="How can we help you? Please describe your concern in detail..."
                       style={{ ...inputStyle, resize: "vertical", lineHeight: 1.6 }}
@@ -583,15 +922,33 @@ function MapAndForm() {
                     />
                   </div>
 
+                  {issues.length > 0 && (
+                    <div style={{
+                      background: "rgba(192,21,26,0.05)",
+                      border: "1.5px solid rgba(192,21,26,0.2)",
+                      borderRadius: 8, padding: "12px 16px",
+                      fontFamily: "'Source Sans 3', sans-serif",
+                    }}>
+                      <p style={{ color: "#c0151a", fontWeight: 700, fontSize: "0.82rem", margin: "0 0 6px" }}>
+                        Please fix the following:
+                      </p>
+                      <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 3 }}>
+                        {issues.map((issue, i) => (
+                          <li key={i} style={{ color: "#5a5a7a", fontSize: "0.82rem", lineHeight: 1.5 }}>{issue}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitDisabled}
                     style={{
-                      background: submitting ? "#aaa" : "#c0151a",
+                      background: submitDisabled ? "#aaa" : "#c0151a",
                       color: "white", border: "none",
                       borderRadius: 8, padding: isMobile ? "13px 24px" : "14px 28px",
                       fontSize: "0.95rem", fontWeight: 700,
-                      cursor: submitting ? "not-allowed" : "pointer",
+                      cursor: submitDisabled ? "not-allowed" : "pointer",
                       fontFamily: "'Source Sans 3', sans-serif",
                       letterSpacing: 0.3,
                       transition: "background 0.2s",
@@ -599,7 +956,7 @@ function MapAndForm() {
                       width: "100%",
                     }}
                   >
-                    {submitting ? "Sending..." : "Send Message →"}
+                    {buttonLabel}
                   </button>
 
                   <p style={{

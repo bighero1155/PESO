@@ -610,10 +610,25 @@ export function getMatchPercent(job: JobListing, form: FormState): number {
 }
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
+//
+// What is stored in the browser:
+//   peso_applied_job_ids  → which positions this browser already applied to
+//                           (only drives the "✓ Applied" marker; kept on purpose)
+//   peso_form_draft       → the unfinished form (sensitive fields left out)
+//   peso_form_step        → which step the applicant was on
+//   peso_form_saved_at    → timestamp of the last draft save, used for the
+//                           24-hour auto-delete
+//
+// Nothing here ever talks to the server or the Google Sheet. It only touches
+// this device's localStorage.
 
-const LS_APPLIED = "peso_applied_job_ids";
-const LS_FORM    = "peso_form_draft";
-const LS_STEP    = "peso_form_step";
+const LS_APPLIED  = "peso_applied_job_ids";
+const LS_FORM     = "peso_form_draft";
+const LS_STEP     = "peso_form_step";
+const LS_SAVED_AT = "peso_form_saved_at";
+
+/** A saved draft is deleted when it is older than this (24 hours). */
+const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
 
 function loadAppliedIds(): string[] {
   try {
@@ -625,9 +640,41 @@ function saveAppliedIds(ids: string[]): void {
   try { localStorage.setItem(LS_APPLIED, JSON.stringify(ids)); } catch { /* silent */ }
 }
 
-const SENSITIVE_FIELDS: (keyof FormState)[] = ["email", "contact", "address"];
+/** Remembers when the draft was last saved (restarts the 24h window on every save). */
+function stampDraft(): void {
+  try { localStorage.setItem(LS_SAVED_AT, String(Date.now())); } catch { /* silent */ }
+}
+
+/**
+ * Deletes the saved draft if it is older than 24 hours, or has no timestamp
+ * (drafts saved before this feature existed). Browsers cannot delete
+ * localStorage by themselves, so this runs whenever the page is opened.
+ * It never touches LS_APPLIED.
+ */
+function purgeExpiredDraft(): void {
+  try {
+    const savedAt = Number(localStorage.getItem(LS_SAVED_AT));
+    if (!savedAt || Date.now() - savedAt > DRAFT_TTL_MS) {
+      localStorage.removeItem(LS_FORM);
+      localStorage.removeItem(LS_STEP);
+      localStorage.removeItem(LS_SAVED_AT);
+    }
+  } catch { /* silent */ }
+}
+
+// Fields that are never written to localStorage, so a shared computer does not
+// keep the previous applicant's personal details.
+const SENSITIVE_FIELDS: (keyof FormState)[] = [
+  "email",
+  "contact",
+  "address",
+  "birthday",
+  "disabilityDetails",
+  "resumeLink",
+];
 
 function loadForm(): FormState {
+  purgeExpiredDraft();
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
@@ -639,22 +686,31 @@ function saveForm(form: FormState): void {
     const safeToStore: Partial<FormState> = { ...form };
     for (const field of SENSITIVE_FIELDS) delete safeToStore[field];
     localStorage.setItem(LS_FORM, JSON.stringify(safeToStore));
+    stampDraft();
   } catch { /* silent */ }
 }
 
 function loadStep(): 1 | 2 {
+  purgeExpiredDraft();
   try { return localStorage.getItem(LS_STEP) === "2" ? 2 : 1; }
   catch { return 1; }
 }
 function saveStep(step: 1 | 2): void {
-  try { localStorage.setItem(LS_STEP, String(step)); } catch { /* silent */ }
+  try {
+    localStorage.setItem(LS_STEP, String(step));
+    stampDraft();
+  } catch { /* silent */ }
 }
 
-function clearAllDraft(): void {
+/**
+ * Removes the saved draft only. LS_APPLIED is kept on purpose so the
+ * "✓ Applied" marker survives, even after "Back to Home".
+ */
+function clearDraft(): void {
   try {
-    localStorage.removeItem(LS_APPLIED);
     localStorage.removeItem(LS_FORM);
     localStorage.removeItem(LS_STEP);
+    localStorage.removeItem(LS_SAVED_AT);
   } catch { /* silent */ }
 }
 
@@ -880,9 +936,16 @@ export default function Jobs() {
     if (result.success) {
       const newApplied = Array.from(new Set([...appliedJobIds, ...newJobIds]));
       setAppliedJobIds(newApplied);
-      saveAppliedIds(newApplied);
+      saveAppliedIds(newApplied); // kept: only drives the "✓ Applied" marker
       setSubmitSuccess(true);
       setChosenJobIds(prev => prev.filter(id => !newApplied.includes(id)));
+
+      // The application is saved on the server now, so wipe the applicant's
+      // personal data from this browser and from the screen (shared computers).
+      clearDraft();
+      setForm(EMPTY_FORM);
+      setEmailVerified(false);
+      setVerificationToken(null);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
       // The server may have refused because a position was deactivated or expired
@@ -922,7 +985,7 @@ export default function Jobs() {
       onBack={handleBack}
       onSubmit={handleSubmit}
       onNavigateHome={() => {
-        clearAllDraft();
+        clearDraft();
         navigate("/");
       }}
       appliedJobIds={appliedJobIds}

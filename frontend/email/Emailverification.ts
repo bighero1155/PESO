@@ -10,10 +10,29 @@ export type EmailVerificationStatus =
   | "verified"
   | "error";
 
+/**
+ * Summary of an earlier application, sent by the Jobs form's server only when
+ * the verified email is already in its sheet. Other forms never send it, so it
+ * stays null for them. (Same shape as ReturningApplicant in Jobs.tsx; it is
+ * repeated here so this shared hook doesn't import from a page file.)
+ */
+export interface ReturningApplicantSummary {
+  name: string;
+  appliedOn: string;
+  contactMasked: string;
+  resumeLink: string;
+  education: string;
+  preferredOccupation: string;
+  positions: { label: string; status: "sent" | "failed" | "no-employer" | "" }[];
+  appliedJobIds: string[];
+}
+
 export interface UseEmailVerificationResult {
   status: EmailVerificationStatus;
   error: string | null;
   token: string | null;
+  // Only the Jobs form's server sends this. null for every other form.
+  returningApplicant: ReturningApplicantSummary | null;
   cooldown: number;
   // turnstileToken is optional so forms that don't use Cloudflare Turnstile
   // (LRA, SRA, etc.) keep working unchanged.
@@ -34,6 +53,8 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
   const [status, setStatus]     = useState<EmailVerificationStatus>("idle");
   const [error, setError]       = useState<string | null>(null);
   const [token, setToken]       = useState<string | null>(null);
+  const [returningApplicant, setReturningApplicant] =
+    useState<ReturningApplicantSummary | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const cooldownTimer           = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -54,6 +75,7 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
   const sendCode = useCallback(async (email: string, formLabel: string, turnstileToken?: string) => {
     setStatus("sending");
     setError(null);
+    setReturningApplicant(null);
     try {
       const res = await fetch(otpUrl, {
         method:  "POST",
@@ -88,6 +110,13 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
       const data = await res.json();
 
       if (data.success && data.token) {
+        // Set the summary before the status, so whoever reacts to "verified"
+        // already has it. Anything that isn't an object counts as "new applicant".
+        setReturningApplicant(
+          data.returningApplicant && typeof data.returningApplicant === "object"
+            ? (data.returningApplicant as ReturningApplicantSummary)
+            : null
+        );
         setStatus("verified");
         setToken(data.token as string);
         return data.token as string;
@@ -107,9 +136,10 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
     setStatus("idle");
     setError(null);
     setToken(null);
+    setReturningApplicant(null);
     setCooldown(0);
     if (cooldownTimer.current) clearInterval(cooldownTimer.current);
   }, []);
 
-  return { status, error, token, cooldown, sendCode, verifyCode, reset };
+  return { status, error, token, returningApplicant, cooldown, sendCode, verifyCode, reset };
 }

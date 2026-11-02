@@ -939,13 +939,8 @@ export default function Jobs() {
       saveAppliedIds(newApplied); // kept: only drives the "✓ Applied" marker
       setSubmitSuccess(true);
       setChosenJobIds(prev => prev.filter(id => !newApplied.includes(id)));
-
-      // The application is saved on the server now, so wipe the applicant's
-      // personal data from this browser and from the screen (shared computers).
-      clearDraft();
-      setForm(EMPTY_FORM);
-      setEmailVerified(false);
-      setVerificationToken(null);
+      // The form is NOT cleared here: the saved draft is deleted automatically
+      // after 24 hours (see purgeExpiredDraft).
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
       // The server may have refused because a position was deactivated or expired

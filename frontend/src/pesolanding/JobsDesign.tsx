@@ -1202,6 +1202,33 @@ function ReturningApplicantView({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 18 : 24 }}>
 
+      <div>
+        <button
+          type="button"
+          onClick={onNavigateHome}
+          style={{
+            background: "transparent",
+            border: "1.5px solid rgba(26,29,94,0.15)",
+            color: COLORS.navy,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "10px 14px",
+            minHeight: 40,
+            borderRadius: 7,
+            fontWeight: 700,
+            fontSize: "0.82rem",
+            fontFamily: "'Source Sans 3', sans-serif",
+            transition: "all 0.15s",
+          }}
+          onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
+          onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
+        >
+          ← Back to Home
+        </button>
+      </div>
+
       <ApplicantSummaryCard
         applicant={applicant}
         email={email}

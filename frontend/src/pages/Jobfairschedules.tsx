@@ -80,6 +80,32 @@ export interface JobFairSchedulesFormState {
   consentGiven: boolean;
 }
 
+/** One earlier registration shown on the "Welcome back" card. */
+export interface JobFairRegistration {
+  fairName: string;
+  date: string;
+  time: string;
+  venue: string;
+}
+
+/**
+ * What the server sends back after a verified email that is ALREADY in the
+ * sheet (see buildApplicantSummary_ in Jobfairschedules.gs). The contact number
+ * is masked; the address is shown in full because the email's owner just
+ * proved they own the inbox.
+ */
+export interface JobFairReturningApplicant {
+  name: string;
+  contactMasked: string;
+  address: string;
+  education: string;
+  preferredOccupation: string;
+  /** Every fair this email has registered for, oldest first. */
+  registrations: JobFairRegistration[];
+  /** IDs of fairs (open or not) this email is already registered for. */
+  registeredFairIds: string[];
+}
+
 // ── Data ─────────────────────────────────────────────────────────────────────
 
 export const JOBFAIR_SCHEDULES_EDUCATION_LEVELS = [
@@ -319,8 +345,10 @@ export function toggleListItem(value: string, item: string): string {
 
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
 // This one URL handles the job fair list ("getJobFairs"), the OTP send/verify
-// actions, AND the final registration submission — see Jobfairschedules.gs.
-// It's also passed to the inline email verification widget as `otpUrl`.
+// actions, the returning-applicant actions ("registerReturning",
+// "updateDetails"), AND the final registration submission — see
+// Jobfairschedules.gs. It's also passed to the inline email verification
+// widget as `otpUrl`.
 
 export const JOBFAIR_SCHEDULES_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbzKUt2OyWmN8YIqYi0D7p-HUkIqoQnV7Y-zROGsPVYj-XkZslI2PH3AImWZii5xE3pq/exec";
@@ -406,6 +434,45 @@ export async function fetchJobFairs(): Promise<{
   }
 }
 
+// ── Returning applicant: parse the server summary ────────────────────────────
+// The summary arrives from the server (verifyOtp, registerReturning,
+// updateDetails). This turns anything unexpected into safe values so the
+// "Welcome back" view never crashes. Anything that is not an object counts as
+// "new applicant" (null).
+
+export function normalizeReturningApplicant(raw: unknown): JobFairReturningApplicant | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  const registrations: JobFairRegistration[] = Array.isArray(r.registrations)
+    ? r.registrations
+        .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+        .map(p => ({
+          fairName: str(p.fairName),
+          date:     str(p.date),
+          time:     str(p.time),
+          venue:    str(p.venue),
+        }))
+        .filter(p => p.fairName)
+    : [];
+
+  const registeredFairIds = Array.isArray(r.registeredFairIds)
+    ? r.registeredFairIds.filter((id): id is string => typeof id === "string")
+    : [];
+
+  return {
+    name:                str(r.name),
+    contactMasked:       str(r.contactMasked),
+    address:             str(r.address),
+    education:           str(r.education),
+    preferredOccupation: str(r.preferredOccupation),
+    registrations,
+    registeredFairIds,
+  };
+}
+
 // ── Payload builder ───────────────────────────────────────────────────────────
 // verificationToken is the signed HMAC token issued by Jobfairschedules.gs
 // after a successful OTP check. doPost rejects the submission outright if
@@ -452,7 +519,7 @@ export function buildJobFairSchedulesPayload(
   };
 }
 
-// ── Submission ────────────────────────────────────────────────────────────────
+// ── Submission (new applicant) ────────────────────────────────────────────────
 // No longer uses mode: "no-cors" — a rejected/invalid verification token (or a
 // closed job fair) needs to come back as a real, readable error message
 // instead of silently failing as if it succeeded.
@@ -474,6 +541,64 @@ export async function submitJobFairSchedules(
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }
+}
+
+// ── Returning applicant: register for a fair / update details ────────────────
+// Both calls need the email-verification token. Neither one re-sends the whole
+// form: the server reuses the details already in the applicant's latest row.
+
+export interface ReturningResult {
+  success: boolean;
+  error?: string;
+  returningApplicant?: JobFairReturningApplicant | null;
+}
+
+async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
+  try {
+    const res = await fetch(JOBFAIR_SCHEDULES_SUBMIT_URL, {
+      method:  "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body:    JSON.stringify(body),
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
+    }
+    return { success: false, error: data.error || "Something went wrong. Please try again." };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/** Registers an existing applicant for ONE more job fair. Only the fair ID is sent. */
+export function registerReturningRequest(
+  email: string,
+  verificationToken: string,
+  jobFairId: string
+): Promise<ReturningResult> {
+  return postReturning({
+    action: "registerReturning",
+    email: email.trim(),
+    verificationToken,
+    jobFairId,
+  });
+}
+
+/** Changes only the contact number and/or the address on the applicant's rows. */
+export function updateDetailsRequest(
+  email: string,
+  verificationToken: string,
+  patch: { contact?: string; address?: string }
+): Promise<ReturningResult> {
+  const body: Record<string, unknown> = {
+    action: "updateDetails",
+    email: email.trim(),
+    verificationToken,
+  };
+  if (patch.contact) body.contact = patch.contact.trim();
+  if (patch.address) body.address = patch.address.trim();
+  return postReturning(body);
 }
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -640,6 +765,9 @@ function checkText(issues: string[], label: string, value: string, max: number):
  * NOTE: the "… is required." messages below are matched by exact text in
  * Jobfairschedulesdesign.tsx (hasIssue) to highlight fields, so don't reword
  * them. The newer format/length messages only appear in the summary list.
+ *
+ * Only used for NEW applicants. A returning applicant's details already live
+ * on the server, so nothing here runs for them.
  */
 export function getJobFairSchedulesIssues(
   form: JobFairSchedulesFormState,
@@ -783,6 +911,9 @@ export function getJobFairSchedulesIssues(
 }
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
+// Only NEW applicants use these. A returning applicant's registration is
+// recorded on the server (by email), so nothing about it is saved in the
+// browser: reloading the page simply asks them to verify again.
 
 const LS_FORM      = "peso_jobfair_schedules_draft";
 const LS_SUBMITTED = "peso_jobfair_schedules_submitted";
@@ -876,6 +1007,11 @@ export default function JobFairSchedules() {
   const [emailVerified, setEmailVerified]           = useState(false);
   const [verificationToken, setVerificationToken]   = useState<string | null>(null);
 
+  // Set when the verified email already has a registration. While this is not
+  // null, the design shows the "Welcome back" view instead of the form. Not
+  // persisted either.
+  const [returningApplicant, setReturningApplicant] = useState<JobFairReturningApplicant | null>(null);
+
   const loadFairs = useCallback(async () => {
     setFairsStatus("loading");
     const result = await fetchJobFairs();
@@ -943,6 +1079,15 @@ export default function JobFairSchedules() {
     }
   }, [submitSuccess]);
 
+  // Scroll to the top of the form when the "Welcome back" view appears.
+  useEffect(() => {
+    if (returningApplicant) {
+      formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // Only when it switches between null and a value, not on every refresh of the summary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!returningApplicant]);
+
   const issues = attempted
     ? getJobFairSchedulesIssues(form, emailVerified)
     : [];
@@ -990,6 +1135,8 @@ export default function JobFairSchedules() {
       jobFairDate:  "",
       jobFairTime:  "",
       jobFairVenue: "",
+      // A returning applicant consents again for each fair they register for.
+      ...(returningApplicant ? { consentGiven: false } : {}),
     }));
     setAttempted(false);
     setSubmitError(null);
@@ -997,13 +1144,25 @@ export default function JobFairSchedules() {
   };
 
   // Called by the inline email-verification widget once the OTP is
-  // confirmed. Fills the form's email field and flips emailVerified — it no
-  // longer unmounts/replaces anything, since the widget stays mounted inside
-  // the always-visible form now.
-  const handleEmailVerified = (email: string, token: string) => {
-    setForm(prev => ({ ...prev, email }));
+  // confirmed. Fills the form's email field and flips emailVerified. When the
+  // server says this email already has a registration, it also sends a summary:
+  // that switches the page to the "Welcome back" view, and consent starts
+  // unticked so it is given again for the new registration.
+  const handleEmailVerified = (
+    email: string,
+    token: string,
+    returning: JobFairReturningApplicant | null
+  ) => {
+    const summary = normalizeReturningApplicant(returning);
+
+    setForm(prev => ({
+      ...prev,
+      email,
+      ...(summary ? { consentGiven: false } : {}),
+    }));
     setVerificationToken(token);
     setEmailVerified(true);
+    setReturningApplicant(summary);
     setSubmitError(null);
   };
 
@@ -1012,7 +1171,9 @@ export default function JobFairSchedules() {
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setForm(prev => ({ ...prev, email: "" }));
+    setReturningApplicant(null);
+    setSubmitError(null);
+    setForm(prev => ({ ...prev, email: "", consentGiven: false }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1048,7 +1209,88 @@ export default function JobFairSchedules() {
     }
   };
 
+  // ── Returning applicant: register for the selected fair ───────────────────
+  // Only the fair ID is sent; the server copies everything else from the
+  // applicant's latest row. The success page is NOT remembered in
+  // localStorage (saveSubmitted is for new applicants only).
+  const handleSubmitReturning = async () => {
+    setSubmitError(null);
+
+    if (!returningApplicant || !emailVerified || !verificationToken) {
+      setSubmitError("Your email verification has expired. Please verify your email again.");
+      return;
+    }
+
+    if (!form.jobFairId) {
+      setSubmitError("Please choose a job fair first.");
+      return;
+    }
+
+    if (returningApplicant.registeredFairIds.includes(form.jobFairId)) {
+      setSubmitError("You're already registered for this job fair.");
+      return;
+    }
+
+    const fair = fairs.find(f => f.id === form.jobFairId);
+    if (fair && isDeadlinePassed(fair.deadline)) {
+      setSubmitError("Registration for this job fair has closed.");
+      return;
+    }
+
+    if (!form.consentGiven) {
+      setSubmitError("You must agree to the data privacy consent before registering.");
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await registerReturningRequest(form.email, verificationToken, form.jobFairId);
+    setSubmitting(false);
+
+    if (result.success) {
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSubmitSuccess(true);
+    } else {
+      setSubmitError(result.error || "Something went wrong. Please try again.");
+      // The fair may have been closed or removed meanwhile: reload the list.
+      void loadFairs();
+    }
+  };
+
+  // ── Returning applicant: update contact number / address ──────────────────
+  const handleUpdateDetails = async (
+    patch: { contact?: string; address?: string }
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!emailVerified || !verificationToken) {
+      return { success: false, error: "Your email verification has expired. Please verify your email again." };
+    }
+
+    const result = await updateDetailsRequest(form.email, verificationToken, patch);
+    if (result.success && result.returningApplicant) {
+      setReturningApplicant(result.returningApplicant);
+    }
+    return { success: result.success, error: result.error };
+  };
+
   const handleRegisterAnother = () => {
+    // A returning applicant stays verified: only the fair choice and the
+    // success screen are reset, so they can pick another fair right away.
+    if (returningApplicant && emailVerified && verificationToken) {
+      setForm(prev => ({
+        ...prev,
+        jobFairId:    "",
+        jobFairName:  "",
+        jobFairDate:  "",
+        jobFairTime:  "",
+        jobFairVenue: "",
+        consentGiven: false,
+      }));
+      setAttempted(false);
+      setSubmitError(null);
+      setSubmitSuccess(false);
+      void loadFairs();
+      return;
+    }
+
     clearDraft();
     setForm(EMPTY_FORM);
     setAttempted(false);
@@ -1056,6 +1298,7 @@ export default function JobFairSchedules() {
     setSubmitSuccess(false);
     setEmailVerified(false);
     setVerificationToken(null);
+    setReturningApplicant(null);
   };
 
   return (
@@ -1071,6 +1314,7 @@ export default function JobFairSchedules() {
       isMobile={isMobile}
       formTopRef={formTopRef}
       emailVerified={emailVerified}
+      returningApplicant={returningApplicant}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectFair={handleSelectFair}
@@ -1081,6 +1325,8 @@ export default function JobFairSchedules() {
       onSubmit={handleSubmit}
       onNavigateHome={() => navigate("/")}
       onRegisterAnother={handleRegisterAnother}
+      onSubmitReturning={handleSubmitReturning}
+      onUpdateDetails={handleUpdateDetails}
     />
   );
 }

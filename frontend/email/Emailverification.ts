@@ -12,9 +12,10 @@ export type EmailVerificationStatus =
 
 /**
  * Summary of an earlier application, sent by the Jobs form's server only when
- * the verified email is already in its sheet. Other forms never send it, so it
- * stays null for them. (Same shape as ReturningApplicant in Jobs.tsx; it is
- * repeated here so this shared hook doesn't import from a page file.)
+ * the verified email is already in its sheet. This is the DEFAULT summary type
+ * (the Jobs form). Other forms pass their own type to useEmailVerification, for
+ * example the Job Fair form's JobFairReturningApplicant. Forms whose server
+ * never sends a summary just get null.
  */
 export interface ReturningApplicantSummary {
   name: string;
@@ -27,12 +28,13 @@ export interface ReturningApplicantSummary {
   appliedJobIds: string[];
 }
 
-export interface UseEmailVerificationResult {
+export interface UseEmailVerificationResult<TSummary = ReturningApplicantSummary> {
   status: EmailVerificationStatus;
   error: string | null;
   token: string | null;
-  // Only the Jobs form's server sends this. null for every other form.
-  returningApplicant: ReturningApplicantSummary | null;
+  // Only forms whose server sends a summary after verifyOtp fill this in. null otherwise.
+  // The hook does not check its shape: the form's own code normalizes it.
+  returningApplicant: TSummary | null;
   cooldown: number;
   // turnstileToken is optional so forms that don't use Cloudflare Turnstile
   // (LRA, SRA, etc.) keep working unchanged.
@@ -43,18 +45,22 @@ export interface UseEmailVerificationResult {
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
 // otpUrl: the Apps Script Web App URL that handles the sendOtp / verifyOtp
-// actions for THIS form. Each form now runs its own self-contained OTP logic
-// in its own .gs file (no shared OTP-Service.gs), so the endpoint is passed
-// in rather than hardcoded — e.g. JOBFAIR_SCHEDULES_SUBMIT_URL for this form,
-// LRA_SCHEDULES_SUBMIT_URL for LRA, etc. Each form's token is only valid
-// against that form's own signing secret.
+// actions for THIS form. Each form runs its own self-contained OTP logic in its
+// own .gs file (no shared OTP-Service.gs), so the endpoint is passed in rather
+// than hardcoded. Each form's token is only valid against that form's own
+// signing secret.
+//
+// TSummary is the shape of the returning-applicant summary the form's server
+// sends. It defaults to the Jobs summary, so existing calls such as
+// useEmailVerification(JOBS_SUBMIT_URL) keep compiling unchanged.
 
-export function useEmailVerification(otpUrl: string): UseEmailVerificationResult {
+export function useEmailVerification<TSummary = ReturningApplicantSummary>(
+  otpUrl: string
+): UseEmailVerificationResult<TSummary> {
   const [status, setStatus]     = useState<EmailVerificationStatus>("idle");
   const [error, setError]       = useState<string | null>(null);
   const [token, setToken]       = useState<string | null>(null);
-  const [returningApplicant, setReturningApplicant] =
-    useState<ReturningApplicantSummary | null>(null);
+  const [returningApplicant, setReturningApplicant] = useState<TSummary | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const cooldownTimer           = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -114,7 +120,7 @@ export function useEmailVerification(otpUrl: string): UseEmailVerificationResult
         // already has it. Anything that isn't an object counts as "new applicant".
         setReturningApplicant(
           data.returningApplicant && typeof data.returningApplicant === "object"
-            ? (data.returningApplicant as ReturningApplicantSummary)
+            ? (data.returningApplicant as TSummary)
             : null
         );
         setStatus("verified");

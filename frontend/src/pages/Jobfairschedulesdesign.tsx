@@ -25,6 +25,7 @@ import {
   type JobFairSchedulesJobFair,
   type JobFairPosition,
   type JobFairsStatus,
+  type JobFairReturningApplicant,
 } from "./Jobfairschedules";
 
 export interface JobFairSchedulesDesignProps {
@@ -39,16 +40,19 @@ export interface JobFairSchedulesDesignProps {
   isMobile: boolean;
   formTopRef: React.RefObject<HTMLDivElement | null>;
   emailVerified: boolean;
+  returningApplicant: JobFairReturningApplicant | null;
   onUpdateForm: (patch: Partial<JobFairSchedulesFormState>) => void;
   onToggleLanguage: (lang: string) => void;
   onSelectFair: (fair: JobFairSchedulesJobFair) => void;
   onBackToFairs: () => void;
   onReloadFairs: () => void;
-  onEmailVerified: (email: string, token: string) => void;
+  onEmailVerified: (email: string, token: string, returningApplicant: JobFairReturningApplicant | null) => void;
   onChangeEmail: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onNavigateHome: () => void;
   onRegisterAnother: () => void;
+  onSubmitReturning: () => void;
+  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
 }
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -110,6 +114,15 @@ const pageSubtext: React.CSSProperties = {
   maxWidth:     520,
 };
 
+const microLabel: React.CSSProperties = {
+  color:         COLORS.navy,
+  fontSize:      "0.7rem",
+  letterSpacing: 1.5,
+  textTransform: "uppercase",
+  fontWeight:    800,
+  marginBottom:  10,
+};
+
 const primaryBtn = (disabled: boolean): React.CSSProperties => ({
   marginTop:     8,
   alignSelf:     "flex-start",
@@ -131,9 +144,6 @@ const primaryBtn = (disabled: boolean): React.CSSProperties => ({
 });
 
 // ── Responsive CSS ────────────────────────────────────────────────────────────
-// Inline styles can't use media queries, so the small-screen tweaks live here
-// and attach through className hooks (peso-*). Same rules as the Jobs form so
-// both pages behave the same on phones.
 
 const RESPONSIVE_CSS = `
   html, body { -webkit-text-size-adjust: 100%; }
@@ -162,7 +172,8 @@ const RESPONSIVE_CSS = `
     .peso-root select { min-height: 44px; }
     .peso-root input[type="date"] { min-width: 0; max-width: 100%; display: block; }
 
-    .peso-btn-row > button { min-height: 46px; }
+    .peso-btn-row { flex-direction: column !important; align-items: stretch !important; }
+    .peso-btn-row > button { width: 100%; justify-content: center; align-self: stretch !important; min-height: 46px; }
   }
 `;
 
@@ -170,6 +181,25 @@ const RESPONSIVE_CSS = `
 
 function fieldInputStyle(hasError: boolean): React.CSSProperties {
   return { ...inputStyle, border: hasError ? "1.5px solid #c0151a" : inputBorder };
+}
+
+// Same rule the server uses for contact numbers (checkContact_ in Jobfairschedules.gs).
+function contactProblem(value: string): string | null {
+  const v = value.trim();
+  const digits = v.replace(/\D/g, "").length;
+  if (!/^[0-9+()\-.\s]+$/.test(v) || digits < 7 || digits > 15) {
+    return "Please enter a valid contact number.";
+  }
+  return null;
+}
+
+function addressProblem(value: string): string | null {
+  const v = value.trim();
+  if (v.length > JOBFAIR_SCHEDULES_LIMITS.address) {
+    return `Address is too long (maximum ${JOBFAIR_SCHEDULES_LIMITS.address} characters).`;
+  }
+  if (/[<>]/.test(v)) return "Address contains characters that are not allowed.";
+  return null;
 }
 
 function Field({
@@ -594,6 +624,11 @@ function HoverOption({ label, isSelected, style, onClick }: {
 // token. Tokens are single-use, so the widget is reset after every send. The
 // token is forwarded to Apps Script (sendOtp), which verifies it server-side
 // BEFORE rate-limiting or sending any email.
+//
+// When the code is verified, the server may also send back a summary of the
+// applicant's earlier registrations (returningApplicant). It is passed up to
+// the page together with the token. NOTE: useEmailVerification must be the
+// generic version (it returns `returningApplicant` typed by the type argument).
 
 // Kept outside the component so the widget doesn't re-render on every keystroke.
 const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
@@ -602,7 +637,7 @@ const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | u
 interface InlineEmailVerificationProps {
   formLabel: string;
   otpUrl: string;
-  onVerified: (email: string, token: string) => void;
+  onVerified: (email: string, token: string, returningApplicant: JobFairReturningApplicant | null) => void;
   onChangeEmail: () => void;
 }
 
@@ -613,7 +648,8 @@ function InlineEmailVerification({
   const [code, setCode]       = useState("");
   const [cfToken, setCfToken] = useState("");
   const tsRef = useRef<TurnstileInstance>(null);
-  const { status, error, token, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
+  const { status, error, token, returningApplicant, cooldown, sendCode, verifyCode } =
+    useEmailVerification<JobFairReturningApplicant>(otpUrl);
 
   const emailValid    = isEmail(email.trim());
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
@@ -624,7 +660,7 @@ function InlineEmailVerification({
 
   useEffect(() => {
     if (status === "verified" && token) {
-      onVerified(email.trim(), token);
+      onVerified(email.trim(), token, returningApplicant ?? null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, token]);
@@ -1505,10 +1541,15 @@ function JobFairCard({ fair, index, isMobile, onSelect, onViewImage }: {
 }
 
 // ── Success page ──────────────────────────────────────────────────────────────
+// Used for both new and returning applicants. A returning applicant also gets
+// a "Register for another job fair" button.
 
-function SuccessPage({ form, isMobile }: {
-  form: JobFairSchedulesFormState; isMobile: boolean;
-  onNavigateHome: () => void;
+function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegisterAnother }: {
+  form: JobFairSchedulesFormState;
+  firstName: string;
+  isMobile: boolean;
+  canRegisterAnother: boolean;
+  onRegisterAnother: () => void;
 }) {
 
   return (
@@ -1519,7 +1560,7 @@ function SuccessPage({ form, isMobile }: {
           {/* Left: logo + greeting */}
           <div style={{ flex: isMobile ? "none" : "0 0 360px", textAlign: isMobile ? "center" : "left", display: "flex", flexDirection: "column", alignItems: isMobile ? "center" : "flex-start", maxWidth: "100%" }}>
             <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 120 : 300, height: isMobile ? 120 : 300, objectFit: "contain", marginBottom: isMobile ? 16 : 24 }} />
-            <h1 style={{ ...pageHeading, fontSize: isMobile ? "1.6rem" : "2.4rem", marginBottom: 16, wordBreak: "break-word" }}>You're registered, {form.firstName.trim()}!</h1>
+            <h1 style={{ ...pageHeading, fontSize: isMobile ? "1.6rem" : "2.4rem", marginBottom: 16, wordBreak: "break-word" }}>You're registered, {firstName}!</h1>
             <p style={{ color: COLORS.bodyText, fontSize: isMobile ? "0.92rem" : "1.05rem", lineHeight: 1.7, margin: 0, wordBreak: "break-word" }}>
               Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.
             </p>
@@ -1560,11 +1601,416 @@ function SuccessPage({ form, isMobile }: {
               </ul>
             </div>
 
-            <div>
-            </div>
+            {canRegisterAnother && (
+              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={onRegisterAnother}
+                  style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
+                >
+                  Register for another job fair
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Fair header block (shared by the new-applicant form and the returning view) ──
+// Back button, "Registering for" badge, event details strip, and the "closed"
+// notice. Renders the same in both modes.
+
+function FairHeader({ isMobile, form, closedDeadline, onBackToFairs }: {
+  isMobile: boolean;
+  form: JobFairSchedulesFormState;
+  closedDeadline: string | null;
+  onBackToFairs: () => void;
+}) {
+  return (
+    <>
+      {/* Back to fair selection */}
+      <button
+        onClick={onBackToFairs}
+        style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 14px", minHeight: 40, borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", marginBottom: 20 }}
+        onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
+        onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
+      >
+        ← Change Job Fair
+      </button>
+
+      {/* Selected fair badge */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(26,29,94,0.05)", border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 99, padding: "5px 14px", marginBottom: 18, maxWidth: "100%", width: "fit-content" }}>
+        <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.red, flexShrink: 0 }}>Registering for</span>
+        <span style={{ fontSize: "0.88rem", fontWeight: 700, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{form.jobFairName}</span>
+      </div>
+
+      {/* Event details strip */}
+      <div style={{ display: "flex", gap: isMobile ? "6px 14px" : 20, flexWrap: "wrap", marginBottom: 14, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
+        <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.jobFairDate}</strong></span>
+        <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.jobFairTime}</strong></span>
+        <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText, minWidth: 0, wordBreak: "break-word" }}>📍 <strong style={{ color: COLORS.navy }}>{form.jobFairVenue}</strong></span>
+      </div>
+
+      {/* Closed while the form was open */}
+      {closedDeadline && (
+        <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", marginBottom: 20 }}>
+          <p style={{ color: COLORS.red, fontSize: "0.88rem", fontWeight: 700, margin: 0 }}>
+            Registration for this job fair closed on {formatDeadline(closedDeadline)}.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── Returning applicant: "Welcome back" view ─────────────────────────────────
+// Shown instead of the personal-information form once the server says the
+// verified email already has a registration. Three cards: the summary (with
+// editable contact number and address), the list of fairs already registered
+// for, and the action for the fair that is currently selected.
+
+interface ReturningApplicantViewProps {
+  applicant: JobFairReturningApplicant;
+  email: string;
+  isMobile: boolean;
+  form: JobFairSchedulesFormState;
+  closedDeadline: string | null;
+  selectedClosed: boolean;
+  submitting: boolean;
+  submitError: string | null;
+  onUpdateForm: (patch: Partial<JobFairSchedulesFormState>) => void;
+  onBackToFairs: () => void;
+  onChangeEmail: () => void;
+  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
+  onSubmitReturning: () => void;
+}
+
+function ReturningApplicantView({
+  applicant, email, isMobile, form, closedDeadline, selectedClosed, submitting, submitError,
+  onUpdateForm, onBackToFairs, onChangeEmail, onUpdateDetails, onSubmitReturning,
+}: ReturningApplicantViewProps) {
+
+  const alreadyRegistered = applicant.registeredFairIds.includes(form.jobFairId);
+  const submitDisabled    = submitting || !form.consentGiven || selectedClosed || alreadyRegistered;
+
+  const cardStyle: React.CSSProperties = {
+    background:   "white",
+    borderRadius: isMobile ? 12 : 14,
+    boxShadow:    "0 8px 32px rgba(26,29,94,0.08)",
+    padding:      isMobile ? "18px 16px" : "32px 36px",
+    animation:    "slideIn 0.3s ease both",
+  };
+
+  const subHeading: React.CSSProperties = { ...pageHeading, fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)" };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 18 : 24 }}>
+
+      <div className="peso-card" style={cardStyle}>
+        <FairHeader isMobile={isMobile} form={form} closedDeadline={closedDeadline} onBackToFairs={onBackToFairs} />
+      </div>
+
+      <ApplicantSummaryCard
+        applicant={applicant}
+        email={email}
+        isMobile={isMobile}
+        onChangeEmail={onChangeEmail}
+        onUpdateDetails={onUpdateDetails}
+      />
+
+      <div className="peso-card" style={cardStyle}>
+        <span style={labelCaps}>Your Registrations</span>
+        <h2 style={subHeading}>Job fairs you've registered for</h2>
+        {applicant.registrations.length === 0 ? (
+          <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>No registrations recorded yet.</p>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
+            {applicant.registrations.map((r, i) => (
+              <RegistrationRow key={`${r.fairName}-${i}`} fairName={r.fairName} date={r.date} time={r.time} venue={r.venue} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="peso-card" style={cardStyle}>
+        <span style={labelCaps}>{alreadyRegistered ? "Registration Status" : "Register Now"}</span>
+        <h2 style={subHeading}>{form.jobFairName}</h2>
+
+        {alreadyRegistered ? (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ background: "rgba(63,174,90,0.07)", border: "1.5px solid rgba(63,174,90,0.3)", borderRadius: 10, padding: "16px 18px", animation: "fadeUp 0.25s ease both" }}>
+              <p style={{ color: COLORS.greenText, fontWeight: 800, fontSize: "0.95rem", margin: "0 0 6px" }}>
+                ✅ You're already registered for this job fair.
+              </p>
+              <p style={{ color: COLORS.bodyText, fontSize: "0.88rem", lineHeight: 1.6, margin: 0 }}>
+                Your confirmation was sent to your email. Please take a screenshot of it and present it at the
+                registration area on the day of the job fair.
+              </p>
+            </div>
+            <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
+              <button
+                type="button"
+                onClick={onBackToFairs}
+                style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
+              >
+                ← Choose another job fair
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p style={{ ...pageSubtext, marginBottom: 20 }}>
+              You don't need to fill out the form again. We'll use the details already on file.
+              Review your contact number and address above, then confirm below.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+              <SectionDivider title="Data Privacy Consent" />
+
+              <ConsentBox
+                checked={form.consentGiven}
+                onChange={checked => onUpdateForm({ consentGiven: checked })}
+                highlightError={false}
+              />
+
+              {submitError && (
+                <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", animation: "fadeUp 0.25s ease both" }}>
+                  <p style={{ color: COLORS.red, fontSize: "0.85rem", margin: 0, wordBreak: "break-word" }}>⚠️ {submitError}</p>
+                </div>
+              )}
+
+              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  onClick={onSubmitReturning}
+                  disabled={submitDisabled}
+                  style={{ ...primaryBtn(submitDisabled), justifyContent: "center" }}
+                  onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
+                  onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
+                >
+                  {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
+                  {submitting ? "Registering…" : "Register for this job fair"}
+                </button>
+              </div>
+
+              {!form.consentGiven && !selectedClosed && (
+                <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", marginTop: -4, marginBottom: 0 }}>
+                  Please agree to the Data Privacy Consent above to enable registration.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── Returning applicant: summary card with inline contact/address editor ──────
+
+function ApplicantSummaryCard({
+  applicant, email, isMobile, onChangeEmail, onUpdateDetails,
+}: {
+  applicant: JobFairReturningApplicant;
+  email: string;
+  isMobile: boolean;
+  onChangeEmail: () => void;
+  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
+}) {
+  const [editing, setEditing]     = useState(false);
+  const [contact, setContact]     = useState("");
+  const [address, setAddress]     = useState("");
+  const [saving, setSaving]       = useState(false);
+  const [err, setErr]             = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState(false);
+
+  const contactTrimmed = contact.trim();
+  const addressTrimmed = address.trim();
+  const contactBad = contactTrimmed ? contactProblem(contactTrimmed) : null;
+  const addressBad = addressTrimmed ? addressProblem(addressTrimmed) : null;
+
+  const startEdit = () => {
+    setEditing(true);
+    setErr(null);
+    setSavedNote(false);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+    setContact("");
+    setAddress("");
+    setErr(null);
+  };
+
+  const save = async () => {
+    if (saving) return;
+    if (!contactTrimmed && !addressTrimmed) {
+      setErr("Enter a new contact number or address to update.");
+      return;
+    }
+    if (contactBad) { setErr(contactBad); return; }
+    if (addressBad) { setErr(addressBad); return; }
+
+    setSaving(true);
+    setErr(null);
+    try {
+      const patch: { contact?: string; address?: string } = {};
+      if (contactTrimmed) patch.contact = contactTrimmed;
+      if (addressTrimmed) patch.address = addressTrimmed;
+      const res = await onUpdateDetails(patch);
+      if (res.success) {
+        setEditing(false);
+        setContact("");
+        setAddress("");
+        setSavedNote(true);
+      } else {
+        setErr(res.error || "We couldn't update your details. Please try again.");
+      }
+    } catch {
+      setErr("We couldn't update your details. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const smallBtn = (primary: boolean, disabled = false): React.CSSProperties => ({
+    background:   disabled ? "#ccc" : primary ? COLORS.red : "transparent",
+    color:        primary ? "white" : COLORS.navy,
+    border:       primary ? "none" : "1.5px solid rgba(26,29,94,0.15)",
+    padding:      "0 18px",
+    minHeight:    40,
+    borderRadius: 7,
+    fontWeight:   700,
+    fontSize:     "0.82rem",
+    cursor:       disabled ? "not-allowed" : "pointer",
+    fontFamily:   "'Source Sans 3', sans-serif",
+  });
+
+  return (
+    <div style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", overflow: "hidden", animation: "slideIn 0.3s ease both" }}>
+      <div style={{ background: COLORS.navy, padding: isMobile ? "20px 20px 18px" : "26px 36px 22px" }}>
+        <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
+          Welcome Back
+        </span>
+        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.4rem, 4vw, 1.9rem)", color: "white", lineHeight: 1.2, margin: "0 0 10px", wordBreak: "break-word" }}>
+          {applicant.name || "Applicant"}
+        </h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600, wordBreak: "break-all", minWidth: 0 }}>
+            ✓ {email}
+          </span>
+          <button
+            type="button"
+            onClick={onChangeEmail}
+            style={{ background: "transparent", border: "none", color: COLORS.gold, fontWeight: 700, fontSize: "0.8rem", cursor: "pointer", padding: "6px 2px", fontFamily: "'Source Sans 3', sans-serif" }}
+          >
+            Use a different email
+          </button>
+        </div>
+      </div>
+
+      <div style={{ padding: isMobile ? "20px 20px 24px" : "26px 36px 30px" }}>
+        <p style={{ color: COLORS.bodyText, fontSize: "0.9rem", lineHeight: 1.65, margin: "0 0 20px" }}>
+          We found your earlier registration. Here's what we have on file.
+        </p>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px 24px" }}>
+          <SummaryItem label="Preferred occupation" value={applicant.preferredOccupation || "—"} />
+          <SummaryItem label="Highest education" value={applicant.education || "—"} />
+          <SummaryItem label="Contact number" value={applicant.contactMasked || "—"} />
+          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
+            <SummaryItem label="Address" value={applicant.address || "—"} />
+          </div>
+        </div>
+
+        <div style={{ borderTop: "1px solid rgba(26,29,94,0.08)", marginTop: 22, paddingTop: 18 }}>
+          {!editing ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <button type="button" onClick={startEdit} style={{ ...smallBtn(false), display: "flex", alignItems: "center", gap: 6 }}>
+                ✏️ Update contact number or address
+              </button>
+              {savedNote && (
+                <span style={{ color: COLORS.greenText, fontSize: "0.82rem", fontWeight: 700 }}>
+                  ✓ Details updated. Future registrations will use the new details.
+                </span>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14, animation: "expandDown 0.18s ease both" }}>
+              <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", margin: 0, lineHeight: 1.55 }}>
+                Fill in only what you want to change.
+              </p>
+              <Field label="New contact number" hint="Leave blank to keep the current one" error={contactBad ?? undefined}>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={JOBFAIR_SCHEDULES_LIMITS.contact}
+                  style={fieldInputStyle(!!contactBad)}
+                  value={contact}
+                  onChange={e => setContact(e.target.value)}
+                  placeholder="09XXXXXXXXX"
+                />
+              </Field>
+              <Field
+                label="New address"
+                hint="Leave blank to keep the current one"
+                error={addressBad ?? undefined}
+              >
+                <input
+                  autoComplete="street-address"
+                  maxLength={JOBFAIR_SCHEDULES_LIMITS.address}
+                  style={fieldInputStyle(!!addressBad)}
+                  value={address}
+                  onChange={e => setAddress(e.target.value.toUpperCase())}
+                  placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
+                />
+              </Field>
+
+              {err && <p style={{ color: COLORS.red, fontSize: "0.82rem", fontWeight: 600, margin: 0 }}>⚠️ {err}</p>}
+
+              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button type="button" onClick={save} disabled={saving} style={smallBtn(true, saving)}>
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+                <button type="button" onClick={cancelEdit} disabled={saving} style={smallBtn(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <p style={{ ...microLabel, color: COLORS.mutedText, marginBottom: 4 }}>{label}</p>
+      <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", margin: 0, wordBreak: "break-word" }}>{value}</p>
+    </div>
+  );
+}
+
+function RegistrationRow({ fairName, date, time, venue }: { fairName: string; date: string; time: string; venue: string }) {
+  const subline = [date, time, venue].filter(Boolean).join(" • ");
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 8, padding: "12px 14px", background: "rgba(26,29,94,0.02)" }}>
+      <span style={{ flex: "1 1 200px", minWidth: 0 }}>
+        <span style={{ display: "block", color: COLORS.navy, fontWeight: 700, fontSize: "0.9rem", wordBreak: "break-word" }}>{fairName}</span>
+        {subline && (
+          <span style={{ display: "block", color: COLORS.bodyText, fontSize: "0.8rem", marginTop: 2, wordBreak: "break-word" }}>{subline}</span>
+        )}
+      </span>
+      <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", padding: "3px 10px", borderRadius: 99, color: COLORS.greenText, background: "rgba(63,174,90,0.12)", flexShrink: 0 }}>
+        ✓ Registered
+      </span>
     </div>
   );
 }
@@ -1573,8 +2019,9 @@ function SuccessPage({ form, isMobile }: {
 
 export default function JobFairSchedulesDesign({
   form, fairs, fairsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, onUpdateForm, onToggleLanguage,
-  onSelectFair, onBackToFairs, onReloadFairs, onEmailVerified, onChangeEmail, onSubmit, onNavigateHome,
+  isMobile, formTopRef, emailVerified, returningApplicant, onUpdateForm, onToggleLanguage,
+  onSelectFair, onBackToFairs, onReloadFairs, onEmailVerified, onChangeEmail, onSubmit, 
+  onRegisterAnother, onSubmitReturning, onUpdateDetails,
 }: JobFairSchedulesDesignProps) {
 
   // Bumped whenever "Change email" is clicked, to force a fresh
@@ -1594,6 +2041,7 @@ export default function JobFairSchedulesDesign({
   const selectedFair  = fairs.find(f => f.id === form.jobFairId);
   const selectedClosed = !!selectedFair && isDeadlinePassed(selectedFair.deadline);
   const fairHasPositions = !!selectedFair && selectedFair.positions.length > 0;
+  const closedDeadline = selectedClosed && selectedFair?.deadline ? selectedFair.deadline : null;
 
   const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
   const consentError   = attempted && !form.consentGiven;
@@ -1603,6 +2051,10 @@ export default function JobFairSchedulesDesign({
     value: lvl.label,
     label: lvl.label,
   }));
+
+  const successFirstName = returningApplicant
+    ? (returningApplicant.name.trim().split(/\s+/)[0] || "Applicant")
+    : form.firstName.trim();
 
   return (
     <>
@@ -1646,6 +2098,11 @@ export default function JobFairSchedulesDesign({
                 Job Fair Pre-Registration{fairSelected ? ` · ${form.jobFairName}` : ""}
               </span>
             )}
+            {fairSelected && returningApplicant && !submitSuccess && (
+              <span style={{ marginLeft: isMobile ? 0 : "auto", fontSize: "0.75rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: COLORS.navy, background: COLORS.gold, padding: "4px 12px", borderRadius: 99, whiteSpace: "nowrap" }}>
+                Returning Applicant
+              </span>
+            )}
           </div>
           {/* Each fair has its own deadline, so the countdown only shows once one is picked */}
           {fairSelected && !submitSuccess && selectedFair?.deadline && (
@@ -1657,7 +2114,13 @@ export default function JobFairSchedulesDesign({
 
         {/* ── Body ── */}
         {submitSuccess ? (
-          <SuccessPage form={form} isMobile={isMobile} onNavigateHome={onNavigateHome} />
+          <SuccessPage
+            form={form}
+            firstName={successFirstName}
+            isMobile={isMobile}
+            canRegisterAnother={!!returningApplicant}
+            onRegisterAnother={onRegisterAnother}
+          />
         ) : !fairSelected ? (
           <JobFairSelectionScreen
             fairs={fairs}
@@ -1669,45 +2132,32 @@ export default function JobFairSchedulesDesign({
         ) : (
           <div style={{ maxWidth: fairHasPositions ? 1180 : 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
-            {/* ── Form ── */}
+            {/* ── Form (new applicant) or Welcome-back view (returning applicant) ── */}
             <div
               ref={formTopRef}
               style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start", scrollMarginTop: 80 }}
             >
               <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
+              {returningApplicant ? (
+                <ReturningApplicantView
+                  applicant={returningApplicant}
+                  email={form.email}
+                  isMobile={isMobile}
+                  form={form}
+                  closedDeadline={closedDeadline}
+                  selectedClosed={selectedClosed}
+                  submitting={submitting}
+                  submitError={submitError}
+                  onUpdateForm={onUpdateForm}
+                  onBackToFairs={onBackToFairs}
+                  onChangeEmail={handleEmailChangeClick}
+                  onUpdateDetails={onUpdateDetails}
+                  onSubmitReturning={onSubmitReturning}
+                />
+              ) : (
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
-                {/* Back to fair selection */}
-                <button
-                  onClick={onBackToFairs}
-                  style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 14px", minHeight: 40, borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", marginBottom: 20 }}
-                  onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
-                  onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
-                >
-                  ← Change Job Fair
-                </button>
-
-                {/* Selected fair badge */}
-                <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(26,29,94,0.05)", border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 99, padding: "5px 14px", marginBottom: 18, maxWidth: "100%", width: "fit-content" }}>
-                  <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.red, flexShrink: 0 }}>Registering for</span>
-                  <span style={{ fontSize: "0.88rem", fontWeight: 700, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{form.jobFairName}</span>
-                </div>
-
-                {/* Event details strip */}
-                <div style={{ display: "flex", gap: isMobile ? "6px 14px" : 20, flexWrap: "wrap", marginBottom: 14, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
-                  <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.jobFairDate}</strong></span>
-                  <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.jobFairTime}</strong></span>
-                  <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText, minWidth: 0, wordBreak: "break-word" }}>📍 <strong style={{ color: COLORS.navy }}>{form.jobFairVenue}</strong></span>
-                </div>
-
-                {/* Closed while the form was open */}
-                {selectedClosed && selectedFair?.deadline && (
-                  <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", marginBottom: 20 }}>
-                    <p style={{ color: COLORS.red, fontSize: "0.88rem", fontWeight: 700, margin: 0 }}>
-                      Registration for this job fair closed on {formatDeadline(selectedFair.deadline)}.
-                    </p>
-                  </div>
-                )}
+                <FairHeader isMobile={isMobile} form={form} closedDeadline={closedDeadline} onBackToFairs={onBackToFairs} />
 
                 <span style={labelCaps}>Job Fair Pre-Registration</span>
                 <h1 style={pageHeading}>Personal Information</h1>
@@ -1929,6 +2379,7 @@ export default function JobFairSchedulesDesign({
 
                 </div>
               </div>
+              )}
               </div>
 
               {/* Blue card: lists the positions offered at this fair (read-only) */}

@@ -30,6 +30,7 @@ import JobStartPage from "./pages/jobstart";
 import TupadPage from "./pages/tupad";
 import OjtPage from "./pages/ojt";
 import TurnstileGate from './services/turnstilegate';
+import QuarterlyReportPage from "./pages/Quarterlyreport";
 
 // ---------------------------
 // PESO LOGO LOADING SCREEN
@@ -162,6 +163,7 @@ const router = createBrowserRouter([
   { path: "/jobstart", element: <RouteLoader><JobStartPage /></RouteLoader> },
   { path: "/tupad", element: <RouteLoader><TupadPage /></RouteLoader> },
   { path: "/ojt", element: <RouteLoader><OjtPage /></RouteLoader> },
+  { path: "/quarterlyreport", element: <RouteLoader><QuarterlyReportPage /></RouteLoader> },
 
   {
     path: "/users",

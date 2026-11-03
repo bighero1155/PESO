@@ -64,7 +64,7 @@ const CORE_SERVICES_MENU: MenuSection[] = [
     label: "Labor Market Information",
     href: null,
     children: [
-      { label: "Quarterly Report", href: "#quarterly-report" },
+      { label: "Quarterly Report", href: "/quarterlyreport" },
     ],
   },
   {

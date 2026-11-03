@@ -7,41 +7,25 @@ import LraSchedulesDesign from "./LraSchedulesDesign";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-/**
- * One position offered at an LRA event. Entered by the admin in the Master
- * Dashboard and shown on the public page so applicants know which employers
- * and vacancies to expect.
- *
- * NOTE: the admin also stores a PRIVATE employer email per position. The server
- * never sends it to this page, so it is intentionally not part of this type.
- */
+/** One position offered at an LRA event, entered by the admin. The private employer email is never sent to this page. */
 export interface LraPosition {
   company: string;
   position: string;
-  /** Minimum education label, e.g. "College Graduate". Empty string when not set. */
   minEducation: string;
-  /** Skills/requirements, one entry per item. May be empty. */
   requiredSkills: string[];
-  /** Optional short description. Empty string when none. */
   description: string;
 }
 
-/**
- * An LRA event as returned by LraSchedules.gs ("getLraEvents"). Events are
- * managed by the admin in the Master Dashboard — nothing is hardcoded here.
- */
+/** An LRA event as returned by LraSchedules.gs ("getLraEvents"). */
 export interface LraEvent {
   id: string;
   name: string;
-  /** Public Google Drive thumbnail URL, or null when the admin added no image. */
   image: string | null;
-  /** Display date, e.g. "July 12, 2026". */
   date: string;
   time: string;
   venue: string;
   /** "YYYY-MM-DD". Registration closes at the end of this day (Philippine time). null = no deadline. */
   deadline: string | null;
-  /** Positions the admin listed for this event. Empty array when none were added. */
   positions: LraPosition[];
 }
 
@@ -75,6 +59,32 @@ export interface LraFormState {
   languages: string[];
   otherLanguage: string;
   consentGiven: boolean;
+}
+
+/** One earlier registration shown on the "Welcome back" card. */
+export interface LraRegistration {
+  eventName: string;
+  date: string;
+  time: string;
+  venue: string;
+}
+
+/**
+ * What the server sends after a verified email that is ALREADY in the sheet
+ * (see buildApplicantSummary_ in LraSchedules.gs). The contact number is
+ * masked; the address is shown in full because the email's owner just proved
+ * they own the inbox.
+ */
+export interface LraReturningApplicant {
+  name: string;
+  contactMasked: string;
+  address: string;
+  education: string;
+  preferredOccupation: string;
+  /** Every event this email has registered for, oldest first. */
+  registrations: LraRegistration[];
+  /** IDs of events (open or not) this email is already registered for. */
+  registeredEventIds: string[];
 }
 
 // ── Data ──────────────────────────────────────────────────────────────────────
@@ -129,6 +139,7 @@ export const LRA_DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
+// These option lists must match the ALLOWED_... lists in LraSchedules.gs.
 export const LRA_GENDER_OPTIONS     = ["Male", "Female"];
 export const LRA_CIVIL_OPTIONS      = ["Single", "Married", "Widowed", "Separated", "Divorced"];
 export const LRA_DISABILITY_OPTIONS = ["None", "Yes"];
@@ -137,11 +148,13 @@ export const LRA_OFW_OPTIONS        = ["Yes", "No"];
 export const LRA_FOURPS_OPTIONS     = ["Yes", "No"];
 export const LRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
 
+/** Same numbers as the server. Used for maxLength and the returning-applicant editor. */
+export const LRA_ADDRESS_MAX = 300;
+export const LRA_CONTACT_MAX = 30;
+
 // ── Registration deadline (per event) ─────────────────────────────────────────
-// Each LRA event carries its own deadline, set by the admin in the Master
-// Dashboard. Registration closes at 23:59:59 (Philippine time) on that date.
-// The server (LraSchedules.gs) re-checks this on submit, so these helpers only
-// drive what the page SHOWS — they can't be used to bypass the deadline.
+// Registration closes at 23:59:59 (Philippine time) on the event's deadline
+// date. The server re-checks this, so these helpers only drive what the page SHOWS.
 
 function deadlineEndMs(deadline: string | null): number | null {
   if (!deadline) return null;
@@ -173,10 +186,7 @@ export interface TimeRemaining {
   expired: boolean;
 }
 
-/**
- * Live countdown to an event's deadline (23:59:59 on the deadline date).
- * Call this fresh (e.g. inside a setInterval tick) to get updated values.
- */
+/** Live countdown to an event's deadline. Call it fresh on each timer tick. */
 export function getTimeRemaining(deadline: string): TimeRemaining {
   const end     = deadlineEndMs(deadline) ?? 0;
   const totalMs = Math.max(0, end - Date.now());
@@ -213,28 +223,19 @@ export function groupPositionsByCompany(positions: LraPosition[]): PositionGroup
   return groups;
 }
 
-/**
- * Stable identifier for a position within one LRA event: "company||position",
- * lowercased and trimmed. This is the SAME key the Master Dashboard uses to
- * reject duplicate positions, so it is unique per event. (Position selection
- * was removed from the registration form, so nothing in this form uses it any
- * more.)
- */
+/** Stable "company||position" key, lowercased. Same key the server and dashboard use. */
 export function positionKey(p: Pick<LraPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
 }
 
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
-// This one URL handles the event list ("getLraEvents"), the OTP send/verify
-// actions, AND the final registration submission — see LraSchedules.gs.
-// It's also passed to the inline email verification widget as `otpUrl`.
+// One URL handles the event list, OTP send/verify, the returning-applicant
+// actions ("registerReturning", "updateDetails") and the final registration.
 
 export const LRA_SUBMIT_URL =
   "https://script.google.com/macros/s/AKfycbzs-mNuyC5E5R1DGVfNgAnfs9jVFvjmZnBFrt_3-IxbWW3fjoqVTjdX1QBitbYIIxpFrQ/exec";
 
 // ── Fetch LRA events ──────────────────────────────────────────────────────────
-// Public, read-only. The server returns only ACTIVE events and nothing private
-// (employer emails are never included).
 
 interface RawLraPosition {
   company?: unknown;
@@ -313,11 +314,44 @@ export async function fetchLraEvents(): Promise<{
   }
 }
 
+// ── Returning applicant: parse the server summary ────────────────────────────
+// Turns anything unexpected into safe values so the "Welcome back" view never
+// crashes. Anything that is not an object counts as "new applicant" (null).
+
+export function normalizeReturningApplicant(raw: unknown): LraReturningApplicant | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  const registrations: LraRegistration[] = Array.isArray(r.registrations)
+    ? r.registrations
+        .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+        .map(p => ({
+          eventName: str(p.eventName),
+          date:      str(p.date),
+          time:      str(p.time),
+          venue:     str(p.venue),
+        }))
+        .filter(p => p.eventName)
+    : [];
+
+  const registeredEventIds = Array.isArray(r.registeredEventIds)
+    ? r.registeredEventIds.filter((id): id is string => typeof id === "string")
+    : [];
+
+  return {
+    name:                str(r.name),
+    contactMasked:       str(r.contactMasked),
+    address:             str(r.address),
+    education:           str(r.education),
+    preferredOccupation: str(r.preferredOccupation),
+    registrations,
+    registeredEventIds,
+  };
+}
+
 // ── Payload builder ───────────────────────────────────────────────────────────
-// verificationToken is the signed HMAC token issued by LraSchedules.gs after
-// a successful OTP check. doPost rejects the submission outright if this
-// doesn't verify, so it's required here.
-//
 // The server looks the event up by lraId and uses ITS OWN name/date/time/venue,
 // so the lra* text fields below are informational only.
 
@@ -340,7 +374,7 @@ export function buildLraPayload(form: LraFormState, verificationToken: string) {
     gender:                form.gender,
     civilStatus:           form.civilStatus,
     hasDisability:         form.hasDisability,
-    disabilityDetails:     form.disabilityDetails.trim(),
+    disabilityDetails:     form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
     employmentStatus:      form.employmentStatus,
     ofwStatus:             form.ofwStatus,
     fourPsBeneficiary:     form.fourPsBeneficiary,
@@ -350,14 +384,11 @@ export function buildLraPayload(form: LraFormState, verificationToken: string) {
     preferredOccupation:   form.preferredOccupation.trim(),
     preferredWorkLocation: form.preferredWorkLocation.trim(),
     languages:             form.languages,
-    otherLanguage:         form.otherLanguage.trim(),
+    otherLanguage:         form.languages.includes("Others") ? form.otherLanguage.trim() : "",
   };
 }
 
-// ── Submission ────────────────────────────────────────────────────────────────
-// No longer uses mode: "no-cors" — a rejected/invalid verification token (or a
-// closed event) needs to come back as a real, readable error message instead of
-// silently failing as if it succeeded.
+// ── Submission (new applicant) ────────────────────────────────────────────────
 
 export async function submitLra(
   form: LraFormState,
@@ -378,6 +409,64 @@ export async function submitLra(
   }
 }
 
+// ── Returning applicant: register for an event / update details ──────────────
+// Both calls need the email-verification token. Neither re-sends the whole
+// form: the server reuses the details already in the applicant's latest row.
+
+export interface ReturningResult {
+  success: boolean;
+  error?: string;
+  returningApplicant?: LraReturningApplicant | null;
+}
+
+async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
+  try {
+    const res = await fetch(LRA_SUBMIT_URL, {
+      method:  "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body:    JSON.stringify(body),
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
+    }
+    return { success: false, error: data.error || "Something went wrong. Please try again." };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/** Registers an existing applicant for ONE more event. Only the event ID is sent. */
+export function registerReturningRequest(
+  email: string,
+  verificationToken: string,
+  lraId: string
+): Promise<ReturningResult> {
+  return postReturning({
+    action: "registerReturning",
+    email: email.trim(),
+    verificationToken,
+    lraId,
+  });
+}
+
+/** Changes only the contact number and/or the address on the applicant's rows. */
+export function updateDetailsRequest(
+  email: string,
+  verificationToken: string,
+  patch: { contact?: string; address?: string }
+): Promise<ReturningResult> {
+  const body: Record<string, unknown> = {
+    action: "updateDetails",
+    email: email.trim(),
+    verificationToken,
+  };
+  if (patch.contact) body.contact = patch.contact.trim();
+  if (patch.address) body.address = patch.address.trim();
+  return postReturning(body);
+}
+
 // ── Validation ────────────────────────────────────────────────────────────────
 
 const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
@@ -387,10 +476,6 @@ export function isDisposableEmail(value: string): boolean {
   const domain = value.trim().split("@")[1]?.toLowerCase();
   return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
 }
-
-// ── Email typo detection ─────────────────────────────────────────────────────
-// Catches typo'd real domains (gmail.co, gmial.com, gmail.comm) that pass
-// isEmail()'s format check but are almost certainly mistakes.
 
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",
@@ -425,12 +510,7 @@ function levenshteinDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
-/**
- * Flags a likely typo of a popular email domain (e.g. gmail.co, gmial.com,
- * gmail.con) — 1-2 edits away from a known provider, but not an exact match.
- * Returns the corrected email (with the popular domain swapped in), or null
- * if no likely typo is found.
- */
+/** Flags a likely typo of a popular email domain and returns the corrected email, or null. */
 function findLikelyDomainTypo(email: string): string | null {
   const parts = email.trim().split("@");
   if (parts.length !== 2) return null;
@@ -449,7 +529,6 @@ function findLikelyDomainTypo(email: string): string | null {
 }
 
 // ── Field checks (mirror the rules in LraSchedules.gs) ────────────────────────
-// The server re-checks everything; these only give friendlier messages first.
 
 const LRA_MAX_EMAIL_LEN  = 200;
 const LRA_MIN_AGE        = 15;
@@ -463,13 +542,13 @@ function isValidPersonName(v: string): boolean {
 }
 
 /** Digits, spaces, + ( ) - only, with 7 to 15 digits. */
-function isValidContactNumber(v: string): boolean {
-  if (!/^[0-9 ()+-]+$/.test(v) || v.length > 30) return false;
+export function isValidContactNumber(v: string): boolean {
+  if (!/^[0-9 ()+-]+$/.test(v) || v.length > LRA_CONTACT_MAX) return false;
   const digits = v.replace(/\D/g, "").length;
   return digits >= 7 && digits <= 15;
 }
 
-/** Returns a message if the birthday is not a real date, is in the future, or gives an age outside 15–100. */
+/** Returns a message if the birthday is not a real date, is in the future, or gives an age outside 15 to 100. */
 function getBirthdayIssue(birthday: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday);
   if (!m) return "Birthday is not a valid date.";
@@ -478,7 +557,7 @@ function getBirthdayIssue(birthday: string): string | null {
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
     return "Birthday is not a valid date.";
   }
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }); // YYYY-MM-DD
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
   if (birthday > today) return "Birthday can't be in the future.";
   const ty = Number(today.slice(0, 4));
   const tail = today.slice(4);
@@ -488,10 +567,12 @@ function getBirthdayIssue(birthday: string): string | null {
 }
 
 /**
- * `emailVerified` is required (not optional) so every call site is forced to
- * think about whether verification has happened yet — see
- * LraSchedulesDesign.tsx's inline widget, which is the thing that actually
- * sets it to true.
+ * `emailVerified` is required so every call site must think about whether
+ * verification has happened. NOTE: the "... is required." messages are matched
+ * by exact text in LraSchedulesDesign.tsx (hasIssue), so don't reword them.
+ *
+ * Only used for NEW applicants. A returning applicant's details already live
+ * on the server, so nothing here runs for them.
  */
 export function getLraIssues(
   form: LraFormState,
@@ -528,7 +609,7 @@ export function getLraIssues(
   if (!form.contact.trim())           issues.push("Contact number is required.");
   else if (!isValidContactNumber(form.contact.trim())) issues.push("Please enter a valid contact number.");
   if (!form.address.trim())           issues.push("Address is required.");
-  else if (form.address.trim().length > 300) issues.push("Address is too long (maximum 300 characters).");
+  else if (form.address.trim().length > LRA_ADDRESS_MAX) issues.push("Address is too long (maximum 300 characters).");
   if (!form.birthday.trim())          issues.push("Birthday is required.");
   else {
     const birthdayIssue = getBirthdayIssue(form.birthday);
@@ -567,6 +648,9 @@ export function getLraIssues(
 }
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
+// Only NEW applicants use these. A returning applicant's registration is
+// recorded on the server (by email), so nothing about it is saved in the
+// browser: reloading the page simply asks them to verify again.
 
 const LS_FORM      = "peso_lra_draft";
 const LS_SUBMITTED = "peso_lra_submitted";
@@ -601,9 +685,7 @@ const EMPTY_FORM: LraFormState = {
   consentGiven:          false,
 };
 
-// PII fields stripped before writing the draft to localStorage — same
-// pattern as Jobs.tsx / JobFairSchedules.tsx. They reset on refresh;
-// everything else autosaves.
+// PII fields stripped before writing the draft to localStorage.
 const SENSITIVE_FIELDS: (keyof LraFormState)[] = ["email", "contact", "address"];
 
 function loadForm(): LraFormState {
@@ -652,14 +734,17 @@ export default function LraSchedules() {
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
 
-  // LRA events come from the admin-managed LRAEvents sheet (via Apps Script).
   const [events, setEvents]             = useState<LraEvent[]>([]);
   const [eventsStatus, setEventsStatus] = useState<LraEventsStatus>("loading");
 
-  // Email verification state — intentionally NOT persisted to localStorage.
-  // A page reload always requires re-verification, on purpose.
+  // Email verification state, intentionally NOT persisted. A reload always
+  // requires re-verification.
   const [emailVerified, setEmailVerified]         = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+
+  // Set when the verified email already has a registration. While not null,
+  // the design shows the "Welcome back" view instead of the form. Not persisted.
+  const [returningApplicant, setReturningApplicant] = useState<LraReturningApplicant | null>(null);
 
   const loadEvents = useCallback(async () => {
     setEventsStatus("loading");
@@ -676,9 +761,8 @@ export default function LraSchedules() {
     void loadEvents();
   }, [loadEvents]);
 
-  // Keep a saved draft honest: if the event it points at was removed/deactivated
-  // by the admin (or an old hardcoded ID is still in localStorage), clear the
-  // selection; otherwise refresh its date/time/venue from the latest data.
+  // Keep a saved draft honest: clear the selection if its event was removed or
+  // deactivated, otherwise refresh its date/time/venue from the latest data.
   useEffect(() => {
     if (eventsStatus !== "ready" || !form.lraId || submitSuccess) return;
     const match = events.find(e => e.id === form.lraId);
@@ -728,6 +812,15 @@ export default function LraSchedules() {
     }
   }, [submitSuccess]);
 
+  // Scroll to the top of the form when the "Welcome back" view appears.
+  useEffect(() => {
+    if (returningApplicant) {
+      formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // Only when it switches between null and a value, not on every summary refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!returningApplicant]);
+
   const issues = attempted
     ? getLraIssues(form, emailVerified)
     : [];
@@ -748,8 +841,7 @@ export default function LraSchedules() {
   };
 
   const handleSelectLra = (event: LraEvent) => {
-    // Registration for an event can close while the page is open — don't let a
-    // stale card start a registration the server would reject anyway.
+    // Registration can close while the page is open; don't start one the server would reject.
     if (isDeadlinePassed(event.deadline)) return;
 
     setForm(prev => ({
@@ -775,29 +867,43 @@ export default function LraSchedules() {
       lraDate:  "",
       lraTime:  "",
       lraVenue: "",
+      // A returning applicant consents again for each event they register for.
+      ...(returningApplicant ? { consentGiven: false } : {}),
     }));
     setAttempted(false);
     setSubmitError(null);
-    void loadEvents(); // pick up anything the admin changed meanwhile
+    void loadEvents();
   };
 
-  // Called by the inline email-verification widget once the OTP is
-  // confirmed. Fills the form's email field and flips emailVerified — it no
-  // longer unmounts/replaces anything, since the widget stays mounted inside
-  // the always-visible form now.
-  const handleEmailVerified = (email: string, token: string) => {
-    setForm(prev => ({ ...prev, email }));
+  // Called by the inline email-verification widget once the OTP is confirmed.
+  // When the server says this email already has a registration, it also sends
+  // a summary: that switches the page to the "Welcome back" view, and consent
+  // starts unticked so it is given again for the new registration.
+  const handleEmailVerified = (
+    email: string,
+    token: string,
+    returning: LraReturningApplicant | null
+  ) => {
+    const summary = normalizeReturningApplicant(returning);
+
+    setForm(prev => ({
+      ...prev,
+      email,
+      ...(summary ? { consentGiven: false } : {}),
+    }));
     setVerificationToken(token);
     setEmailVerified(true);
+    setReturningApplicant(summary);
     setSubmitError(null);
   };
 
-  // Lets someone back out of a completed verification to use a different
-  // address. Clears the stored token too, since it's bound to the old email.
+  // Backs out of a completed verification to use a different address.
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setForm(prev => ({ ...prev, email: "" }));
+    setReturningApplicant(null);
+    setSubmitError(null);
+    setForm(prev => ({ ...prev, email: "", consentGiven: false }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -805,8 +911,6 @@ export default function LraSchedules() {
     setAttempted(true);
     setSubmitError(null);
 
-    // Second guard on top of the UI blocking submit until verified — submit
-    // can't proceed without a verified token no matter how it's triggered.
     if (!emailVerified || !verificationToken) {
       setSubmitError("Please verify your email before submitting.");
       return;
@@ -833,7 +937,86 @@ export default function LraSchedules() {
     }
   };
 
+  // Returning applicant registers for the selected event. Only the event ID is
+  // sent; the server copies everything else from the latest row. The success
+  // page is NOT remembered in localStorage (saveSubmitted is for new applicants).
+  const handleSubmitReturning = async () => {
+    setSubmitError(null);
+
+    if (!returningApplicant || !emailVerified || !verificationToken) {
+      setSubmitError("Your email verification has expired. Please verify your email again.");
+      return;
+    }
+
+    if (!form.lraId) {
+      setSubmitError("Please choose a recruitment activity first.");
+      return;
+    }
+
+    if (returningApplicant.registeredEventIds.includes(form.lraId)) {
+      setSubmitError("You're already registered for this recruitment activity.");
+      return;
+    }
+
+    const event = events.find(ev => ev.id === form.lraId);
+    if (event && isDeadlinePassed(event.deadline)) {
+      setSubmitError("Registration for this recruitment activity has closed.");
+      return;
+    }
+
+    if (!form.consentGiven) {
+      setSubmitError("You must agree to the data privacy consent before registering.");
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await registerReturningRequest(form.email, verificationToken, form.lraId);
+    setSubmitting(false);
+
+    if (result.success) {
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSubmitSuccess(true);
+    } else {
+      setSubmitError(result.error || "Something went wrong. Please try again.");
+      void loadEvents();
+    }
+  };
+
+  // Returning applicant updates the contact number and/or address.
+  const handleUpdateDetails = async (
+    patch: { contact?: string; address?: string }
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!emailVerified || !verificationToken) {
+      return { success: false, error: "Your email verification has expired. Please verify your email again." };
+    }
+
+    const result = await updateDetailsRequest(form.email, verificationToken, patch);
+    if (result.success && result.returningApplicant) {
+      setReturningApplicant(result.returningApplicant);
+    }
+    return { success: result.success, error: result.error };
+  };
+
   const handleRegisterAnother = () => {
+    // A returning applicant stays verified: only the event choice and the
+    // success screen are reset, so they can pick another event right away.
+    if (returningApplicant && emailVerified && verificationToken) {
+      setForm(prev => ({
+        ...prev,
+        lraId:        "",
+        lraName:      "",
+        lraDate:      "",
+        lraTime:      "",
+        lraVenue:     "",
+        consentGiven: false,
+      }));
+      setAttempted(false);
+      setSubmitError(null);
+      setSubmitSuccess(false);
+      void loadEvents();
+      return;
+    }
+
     clearDraft();
     setForm(EMPTY_FORM);
     setAttempted(false);
@@ -841,6 +1024,7 @@ export default function LraSchedules() {
     setSubmitSuccess(false);
     setEmailVerified(false);
     setVerificationToken(null);
+    setReturningApplicant(null);
   };
 
   return (
@@ -856,6 +1040,7 @@ export default function LraSchedules() {
       isMobile={isMobile}
       formTopRef={formTopRef}
       emailVerified={emailVerified}
+      returningApplicant={returningApplicant}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectLra={handleSelectLra}
@@ -866,6 +1051,8 @@ export default function LraSchedules() {
       onSubmit={handleSubmit}
       onNavigateHome={() => navigate("/")}
       onRegisterAnother={handleRegisterAnother}
+      onSubmitReturning={handleSubmitReturning}
+      onUpdateDetails={handleUpdateDetails}
     />
   );
 }

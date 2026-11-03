@@ -1311,13 +1311,6 @@ function JobFairSelectionScreen({
   return (
     <div style={{ maxWidth: 1320, margin: "0 auto", padding: isMobile ? "28px 14px" : "52px 24px" }}>
 
-      {/* Heading */}
-      <div style={{ textAlign: "center", marginBottom: isMobile ? 28 : 48 }}>
-        <h1 style={{ ...pageHeading, fontSize: "clamp(1.8rem, 4vw, 2.6rem)", marginBottom: 12, textAlign: "center" }}>
-          Online Pre-Registration
-        </h1>
-      </div>
-
       {fairsStatus === "loading" && messageBox(
         <>
           <span style={{ display: "inline-block", width: 28, height: 28, border: "3px solid rgba(26,29,94,0.12)", borderTopColor: COLORS.navy, borderRadius: "50%", animation: "spin 0.7s linear infinite", marginBottom: 14 }} />

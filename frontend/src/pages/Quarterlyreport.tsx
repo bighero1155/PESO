@@ -18,9 +18,9 @@ interface GalleryItem {
  */
 const QUARTERLY_REPORTS: GalleryItem[] = [
   { image: "assets/QuarterlyReport/Q1.JPG", alt: "", caption: "" },
-  { image: "assets/LMI/QuarterlyReport/Q2.jpg", alt: "", caption: "" },
-  { image: "assets/LMI/QuarterlyReport/Q3.jpg", alt: "", caption: "" },
-  { image: "assets/LMI/QuarterlyReport/Q4.jpg", alt: "", caption: "" },
+  { image: "assets/LMI/QuarterlyReport/Q2.JPG", alt: "", caption: "" },
+  { image: "assets/LMI/Q3.jpg", alt: "", caption: "" },
+  { image: "assets/LMI/Q4.JPG", alt: "", caption: "" },
 ];
 
 // ── Hero ──────────────────────────────────────────────────────────────────────

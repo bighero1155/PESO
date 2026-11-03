@@ -17,10 +17,10 @@ interface GalleryItem {
  * add/edit an entry here — the grid sizes itself from this array.
  */
 const QUARTERLY_REPORTS: GalleryItem[] = [
-  { image: "assets/QuarterlyReport/Q1.JPG", alt: "", caption: "" },
-  { image: "assets/LMI/QuarterlyReport/Q2.JPG", alt: "", caption: "" },
+  { image: "assets/LMI/Q1.jpg", alt: "", caption: "" },
+  { image: "assets/LMI/Q2.jpg", alt: "", caption: "" },
   { image: "assets/LMI/Q3.jpg", alt: "", caption: "" },
-  { image: "assets/LMI/Q4.JPG", alt: "", caption: "" },
+  { image: "assets/LMI/Q4.jpg", alt: "", caption: "" },
 ];
 
 // ── Hero ──────────────────────────────────────────────────────────────────────

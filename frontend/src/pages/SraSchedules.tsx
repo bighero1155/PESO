@@ -28,7 +28,7 @@ export interface SraPosition {
 
 /**
  * An SRA event as returned by SraSchedules.gs ("getSraEvents"). Events are
- * managed by the admin in the Master Dashboard — nothing is hardcoded here.
+ * managed by the admin in the Master Dashboard, nothing is hardcoded here.
  */
 export interface SraEvent {
   id: string;
@@ -75,6 +75,32 @@ export interface SraFormState {
   languages: string[];
   otherLanguage: string;
   consentGiven: boolean;
+}
+
+/** One earlier registration shown on the "Welcome back" card. */
+export interface SraRegistration {
+  eventName: string;
+  date: string;
+  time: string;
+  venue: string;
+}
+
+/**
+ * What the server sends after a verified email that is ALREADY in the sheet
+ * (see buildApplicantSummary_ in SraSchedules.gs). The contact number is
+ * masked; the address is shown in full because the email's owner just proved
+ * they own the inbox.
+ */
+export interface SraReturningApplicant {
+  name: string;
+  contactMasked: string;
+  address: string;
+  education: string;
+  preferredOccupation: string;
+  /** Every event this email has registered for, oldest first. */
+  registrations: SraRegistration[];
+  /** IDs of events (open or not) this email is already registered for. */
+  registeredEventIds: string[];
 }
 
 // ── Data ──────────────────────────────────────────────────────────────────────
@@ -141,18 +167,19 @@ export const SRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilongg
 
 // ── Field limits (same numbers as cleanSraSubmission_ in SraSchedules.gs) ─────
 // The server enforces these for real; checking them here just lets the
-// applicant see the problem before submitting. The design file can also use
-// SRA_LIMITS for maxLength on the inputs.
+// applicant see the problem before submitting. The design file also uses
+// SRA_LIMITS for maxLength on the inputs and for the returning-applicant editor.
+// email is 200 because the server caps it at APPLICANT_EMAIL_MAX (200).
 
 export const SRA_LIMITS = {
   name:              100,
-  email:             254,
+  email:             200,
   contact:           40,
   address:           300,
   disabilityDetails: 300,
   school:            200,
   degree:            200,
-  occupation:        200,
+  occupation:        300,
   location:          200,
   otherLanguage:     100,
 } as const;
@@ -207,7 +234,7 @@ export function isValidContact(value: string): boolean {
 // Each SRA event carries its own deadline, set by the admin in the Master
 // Dashboard. Registration closes at 23:59:59 (Philippine time) on that date.
 // The server (SraSchedules.gs) re-checks this on submit, so these helpers only
-// drive what the page SHOWS — they can't be used to bypass the deadline.
+// drive what the page SHOWS, they can't be used to bypass the deadline.
 
 function deadlineEndMs(deadline: string | null): number | null {
   if (!deadline) return null;
@@ -292,7 +319,8 @@ export function positionKey(p: Pick<SraPosition, "company" | "position">): strin
 
 // ── Apps Script endpoint ──────────────────────────────────────────────────────
 // This one URL handles the event list ("getSraEvents"), the OTP send/verify
-// actions, AND the final registration submission — see SraSchedules.gs.
+// actions, the returning-applicant actions ("registerReturning", "updateDetails")
+// AND the final registration submission, see SraSchedules.gs.
 // It's also passed to the inline email verification widget as `otpUrl`.
 
 export const SRA_SUBMIT_URL =
@@ -379,6 +407,43 @@ export async function fetchSraEvents(): Promise<{
   }
 }
 
+// ── Returning applicant: parse the server summary ────────────────────────────
+// Turns anything unexpected into safe values so the "Welcome back" view never
+// crashes. Anything that is not an object counts as "new applicant" (null).
+
+export function normalizeReturningApplicant(raw: unknown): SraReturningApplicant | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  const registrations: SraRegistration[] = Array.isArray(r.registrations)
+    ? r.registrations
+        .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+        .map(p => ({
+          eventName: str(p.eventName),
+          date:      str(p.date),
+          time:      str(p.time),
+          venue:     str(p.venue),
+        }))
+        .filter(p => p.eventName)
+    : [];
+
+  const registeredEventIds = Array.isArray(r.registeredEventIds)
+    ? r.registeredEventIds.filter((id): id is string => typeof id === "string")
+    : [];
+
+  return {
+    name:                str(r.name),
+    contactMasked:       str(r.contactMasked),
+    address:             str(r.address),
+    education:           str(r.education),
+    preferredOccupation: str(r.preferredOccupation),
+    registrations,
+    registeredEventIds,
+  };
+}
+
 // ── Payload builder ───────────────────────────────────────────────────────────
 // verificationToken is the signed HMAC token issued by SraSchedules.gs after
 // a successful OTP check. doPost rejects the submission outright if this
@@ -406,7 +471,7 @@ export function buildSraPayload(form: SraFormState, verificationToken: string) {
     gender:                form.gender,
     civilStatus:           form.civilStatus,
     hasDisability:         form.hasDisability,
-    disabilityDetails:     form.disabilityDetails.trim(),
+    disabilityDetails:     form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
     employmentStatus:      form.employmentStatus,
     ofwStatus:             form.ofwStatus,
     fourPsBeneficiary:     form.fourPsBeneficiary,
@@ -416,14 +481,14 @@ export function buildSraPayload(form: SraFormState, verificationToken: string) {
     preferredOccupation:   form.preferredOccupation.trim(),
     preferredWorkLocation: form.preferredWorkLocation.trim(),
     languages:             form.languages,
-    otherLanguage:         form.otherLanguage.trim(),
+    otherLanguage:         form.languages.includes("Others") ? form.otherLanguage.trim() : "",
   };
 }
 
-// ── Submission ────────────────────────────────────────────────────────────────
-// No longer uses mode: "no-cors" — a rejected/invalid verification token (or a
-// closed event) needs to come back as a real, readable error message instead of
-// silently failing as if it succeeded.
+// ── Submission (new applicant) ────────────────────────────────────────────────
+// No longer uses mode: "no-cors": a rejected/invalid verification token (or a
+// closed event, or an email that already has a registration) needs to come
+// back as a real, readable error message instead of silently failing.
 
 export async function submitSra(
   form: SraFormState,
@@ -442,6 +507,64 @@ export async function submitSra(
   } catch (err) {
     return { success: false, error: (err as Error).message };
   }
+}
+
+// ── Returning applicant: register for an event / update details ──────────────
+// Both calls need the email-verification token. Neither re-sends the whole
+// form: the server reuses the details already in the applicant's latest row.
+
+export interface ReturningResult {
+  success: boolean;
+  error?: string;
+  returningApplicant?: SraReturningApplicant | null;
+}
+
+async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
+  try {
+    const res = await fetch(SRA_SUBMIT_URL, {
+      method:  "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body:    JSON.stringify(body),
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
+    }
+    return { success: false, error: data.error || "Something went wrong. Please try again." };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/** Registers an existing applicant for ONE more event. Only the event ID is sent. */
+export function registerReturningRequest(
+  email: string,
+  verificationToken: string,
+  sraId: string
+): Promise<ReturningResult> {
+  return postReturning({
+    action: "registerReturning",
+    email: email.trim(),
+    verificationToken,
+    sraId,
+  });
+}
+
+/** Changes only the contact number and/or the address on the applicant's rows. */
+export function updateDetailsRequest(
+  email: string,
+  verificationToken: string,
+  patch: { contact?: string; address?: string }
+): Promise<ReturningResult> {
+  const body: Record<string, unknown> = {
+    action: "updateDetails",
+    email: email.trim(),
+    verificationToken,
+  };
+  if (patch.contact) body.contact = patch.contact.trim();
+  if (patch.address) body.address = patch.address.trim();
+  return postReturning(body);
 }
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -493,7 +616,7 @@ function levenshteinDistance(a: string, b: string): number {
 
 /**
  * Flags a likely typo of a popular email domain (e.g. gmail.co, gmial.com,
- * gmail.con) — 1-2 edits away from a known provider, but not an exact match.
+ * gmail.con): 1-2 edits away from a known provider, but not an exact match.
  * Returns the corrected email (with the popular domain swapped in), or null
  * if no likely typo is found.
  */
@@ -516,9 +639,13 @@ function findLikelyDomainTypo(email: string): string | null {
 
 /**
  * `emailVerified` is required (not optional) so every call site is forced to
- * think about whether verification has happened yet — see
- * SraSchedulesDesign.tsx's inline widget, which is the thing that actually
- * sets it to true.
+ * think about whether verification has happened yet.
+ *
+ * NOTE: the exact message texts below are matched by SraSchedulesDesign.tsx
+ * (hasIssue), so don't reword them.
+ *
+ * Only used for NEW applicants. A returning applicant's details already live
+ * on the server, so nothing here runs for them.
  */
 export function getSraIssues(
   form: SraFormState,
@@ -625,6 +752,9 @@ export function getSraIssues(
 }
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
+// Only NEW applicants use these. A returning applicant's registration is
+// recorded on the server (by email), so nothing about it is saved in the
+// browser: reloading the page simply asks them to verify again.
 
 const LS_FORM      = "peso_sra_draft";
 const LS_SUBMITTED = "peso_sra_submitted";
@@ -659,7 +789,7 @@ const EMPTY_FORM: SraFormState = {
   consentGiven:          false,
 };
 
-// PII fields stripped before writing the draft to localStorage — same
+// PII fields stripped before writing the draft to localStorage, same
 // pattern as Jobs.tsx / JobFairSchedules.tsx / LraSchedules.tsx. They reset on
 // refresh; everything else autosaves.
 const SENSITIVE_FIELDS: (keyof SraFormState)[] = ["email", "contact", "address"];
@@ -738,10 +868,14 @@ export default function SraSchedules() {
   const [events, setEvents]             = useState<SraEvent[]>([]);
   const [eventsStatus, setEventsStatus] = useState<SraEventsStatus>("loading");
 
-  // Email verification state — intentionally NOT persisted to localStorage.
+  // Email verification state, intentionally NOT persisted to localStorage.
   // A page reload always requires re-verification, on purpose.
   const [emailVerified, setEmailVerified]         = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+
+  // Set when the verified email already has a registration. While not null,
+  // the design shows the "Welcome back" view instead of the form. Not persisted.
+  const [returningApplicant, setReturningApplicant] = useState<SraReturningApplicant | null>(null);
 
   const loadEvents = useCallback(async () => {
     setEventsStatus("loading");
@@ -810,6 +944,15 @@ export default function SraSchedules() {
     }
   }, [submitSuccess]);
 
+  // Scroll to the top of the form when the "Welcome back" view appears.
+  useEffect(() => {
+    if (returningApplicant) {
+      formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // Only when it switches between null and a value, not on every summary refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!returningApplicant]);
+
   const issues = attempted
     ? getSraIssues(form, emailVerified)
     : [];
@@ -830,7 +973,7 @@ export default function SraSchedules() {
   };
 
   const handleSelectSra = (event: SraEvent) => {
-    // Registration for an event can close while the page is open — don't let a
+    // Registration for an event can close while the page is open: don't let a
     // stale card start a registration the server would reject anyway.
     if (isDeadlinePassed(event.deadline)) return;
 
@@ -857,20 +1000,33 @@ export default function SraSchedules() {
       sraDate:  "",
       sraTime:  "",
       sraVenue: "",
+      // A returning applicant consents again for each event they register for.
+      ...(returningApplicant ? { consentGiven: false } : {}),
     }));
     setAttempted(false);
     setSubmitError(null);
     void loadEvents(); // pick up anything the admin changed meanwhile
   };
 
-  // Called by the inline email-verification widget once the OTP is
-  // confirmed. Fills the form's email field and flips emailVerified — it no
-  // longer unmounts/replaces anything, since the widget stays mounted inside
-  // the always-visible form now.
-  const handleEmailVerified = (email: string, token: string) => {
-    setForm(prev => ({ ...prev, email }));
+  // Called by the inline email-verification widget once the OTP is confirmed.
+  // When the server says this email already has a registration, it also sends
+  // a summary: that switches the page to the "Welcome back" view, and consent
+  // starts unticked so it is given again for the new registration.
+  const handleEmailVerified = (
+    email: string,
+    token: string,
+    returning: SraReturningApplicant | null
+  ) => {
+    const summary = normalizeReturningApplicant(returning);
+
+    setForm(prev => ({
+      ...prev,
+      email,
+      ...(summary ? { consentGiven: false } : {}),
+    }));
     setVerificationToken(token);
     setEmailVerified(true);
+    setReturningApplicant(summary);
     setSubmitError(null);
   };
 
@@ -879,7 +1035,9 @@ export default function SraSchedules() {
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setForm(prev => ({ ...prev, email: "" }));
+    setReturningApplicant(null);
+    setSubmitError(null);
+    setForm(prev => ({ ...prev, email: "", consentGiven: false }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -887,7 +1045,7 @@ export default function SraSchedules() {
     setAttempted(true);
     setSubmitError(null);
 
-    // Second guard on top of the UI blocking submit until verified — submit
+    // Second guard on top of the UI blocking submit until verified: submit
     // can't proceed without a verified token no matter how it's triggered.
     if (!emailVerified || !verificationToken) {
       setSubmitError("Please verify your email before submitting.");
@@ -915,7 +1073,86 @@ export default function SraSchedules() {
     }
   };
 
+  // Returning applicant registers for the selected event. Only the event ID is
+  // sent; the server copies everything else from the latest row. The success
+  // page is NOT remembered in localStorage (saveSubmitted is for new applicants).
+  const handleSubmitReturning = async () => {
+    setSubmitError(null);
+
+    if (!returningApplicant || !emailVerified || !verificationToken) {
+      setSubmitError("Your email verification has expired. Please verify your email again.");
+      return;
+    }
+
+    if (!form.sraId) {
+      setSubmitError("Please choose a recruitment activity first.");
+      return;
+    }
+
+    if (returningApplicant.registeredEventIds.includes(form.sraId)) {
+      setSubmitError("You're already registered for this recruitment activity.");
+      return;
+    }
+
+    const event = events.find(ev => ev.id === form.sraId);
+    if (event && isDeadlinePassed(event.deadline)) {
+      setSubmitError("Registration for this recruitment activity has closed.");
+      return;
+    }
+
+    if (!form.consentGiven) {
+      setSubmitError("You must agree to the data privacy consent before registering.");
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await registerReturningRequest(form.email, verificationToken, form.sraId);
+    setSubmitting(false);
+
+    if (result.success) {
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSubmitSuccess(true);
+    } else {
+      setSubmitError(result.error || "Something went wrong. Please try again.");
+      void loadEvents();
+    }
+  };
+
+  // Returning applicant updates the contact number and/or address.
+  const handleUpdateDetails = async (
+    patch: { contact?: string; address?: string }
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!emailVerified || !verificationToken) {
+      return { success: false, error: "Your email verification has expired. Please verify your email again." };
+    }
+
+    const result = await updateDetailsRequest(form.email, verificationToken, patch);
+    if (result.success && result.returningApplicant) {
+      setReturningApplicant(result.returningApplicant);
+    }
+    return { success: result.success, error: result.error };
+  };
+
   const handleRegisterAnother = () => {
+    // A returning applicant stays verified: only the event choice and the
+    // success screen are reset, so they can pick another event right away.
+    if (returningApplicant && emailVerified && verificationToken) {
+      setForm(prev => ({
+        ...prev,
+        sraId:        "",
+        sraName:      "",
+        sraDate:      "",
+        sraTime:      "",
+        sraVenue:     "",
+        consentGiven: false,
+      }));
+      setAttempted(false);
+      setSubmitError(null);
+      setSubmitSuccess(false);
+      void loadEvents();
+      return;
+    }
+
     clearDraft();
     setForm(EMPTY_FORM);
     setAttempted(false);
@@ -923,6 +1160,7 @@ export default function SraSchedules() {
     setSubmitSuccess(false);
     setEmailVerified(false);
     setVerificationToken(null);
+    setReturningApplicant(null);
   };
 
   return (
@@ -938,6 +1176,7 @@ export default function SraSchedules() {
       isMobile={isMobile}
       formTopRef={formTopRef}
       emailVerified={emailVerified}
+      returningApplicant={returningApplicant}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectSra={handleSelectSra}
@@ -948,6 +1187,8 @@ export default function SraSchedules() {
       onSubmit={handleSubmit}
       onNavigateHome={() => navigate("/")}
       onRegisterAnother={handleRegisterAnother}
+      onSubmitReturning={handleSubmitReturning}
+      onUpdateDetails={handleUpdateDetails}
     />
   );
 }

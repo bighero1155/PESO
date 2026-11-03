@@ -976,7 +976,7 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   const positionLabel = `${positions.length} position${positions.length !== 1 ? "s" : ""}`;
 
   return (
-    <div style={{ marginBottom: isMobile ? 16 : 20, border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, background: "rgba(26,29,94,0.02)", overflow: "hidden" }}>
+    <div style={{ marginBottom: 12, border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, background: "rgba(26,29,94,0.02)", overflow: "hidden" }}>
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
@@ -987,8 +987,8 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
           alignItems:     "center",
           justifyContent: "space-between",
           gap:            10,
-          padding:        isMobile ? "12px 14px" : "12px 16px",
-          minHeight:      48,
+          padding:        "10px 14px",
+          minHeight:      44,
           background:     "transparent",
           border:         "none",
           cursor:         "pointer",
@@ -997,10 +997,10 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
         }}
       >
         <span style={{ flex: 1, minWidth: 0 }}>
-          <span style={{ display: "block", color: COLORS.navy, fontWeight: 800, fontSize: isMobile ? "0.84rem" : "0.9rem" }}>
+          <span style={{ display: "block", color: COLORS.navy, fontWeight: 800, fontSize: isMobile ? "0.84rem" : "0.86rem" }}>
             💼 Participating employers &amp; positions
           </span>
-          <span style={{ display: "block", color: COLORS.mutedText, fontSize: "0.76rem", marginTop: 2 }}>
+          <span style={{ display: "block", color: COLORS.mutedText, fontSize: "0.74rem", marginTop: 2 }}>
             {companyLabel} · {positionLabel}
           </span>
         </span>
@@ -1008,7 +1008,7 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
       </button>
 
       {open && (
-        <div style={{ padding: isMobile ? "0 14px 12px" : "0 16px 14px", animation: "expandDown 0.18s ease both", maxHeight: isMobile ? "50vh" : 360, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
+        <div style={{ padding: "0 14px 12px", animation: "expandDown 0.18s ease both", maxHeight: isMobile ? "50vh" : 320, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
           {groups.map((g, gi) => (
             <div key={`${g.company}-${gi}`} style={{ marginTop: gi === 0 ? 2 : 14 }}>
               <p style={{ color: COLORS.red, fontWeight: 800, fontSize: "0.72rem", letterSpacing: 1.5, textTransform: "uppercase", margin: "0 0 2px" }}>
@@ -1289,7 +1289,7 @@ function LraSelectionScreen({
   );
 
   return (
-    <div style={{ maxWidth: 1320, margin: "0 auto", padding: isMobile ? "28px 14px" : "52px 24px" }}>
+    <div style={{ maxWidth: 1200, margin: "0 auto", padding: isMobile ? "28px 14px" : "40px 24px" }}>
 
       {eventsStatus === "loading" && messageBox(
         <>
@@ -1323,13 +1323,16 @@ function LraSelectionScreen({
         </>
       )}
 
-      {/* Cards grid */}
+      {/* Cards grid: ~340px cards, centered; a single event is centered and a bit larger */}
       {eventsStatus === "ready" && events.length > 0 && (
         <div style={{
           display:             "grid",
-          gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(auto-fit, minmax(min(380px, 100%), 1fr))",
-          gap:                 isMobile ? 22 : 32,
-          maxWidth:            1240,
+          gridTemplateColumns: isMobile
+            ? "minmax(0, 1fr)"
+            : `repeat(auto-fit, minmax(min(300px, 100%), ${events.length === 1 ? 420 : 340}px))`,
+          justifyContent:      "center",
+          gap:                 isMobile ? 18 : 24,
+          maxWidth:            1160,
           margin:              "0 auto",
           alignItems:          "start",
         }}>
@@ -1339,6 +1342,7 @@ function LraSelectionScreen({
               event={event}
               index={i}
               isMobile={isMobile}
+              single={events.length === 1}
               onSelect={onSelectLra}
               onViewImage={() => setLightboxEvent(event)}
             />
@@ -1358,10 +1362,11 @@ function LraSelectionScreen({
   );
 }
 
-function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
+function LraEventCard({ event, index, isMobile, single = false, onSelect, onViewImage }: {
   event: LraEvent;
   index: number;
   isMobile: boolean;
+  single?: boolean;
   onSelect: (event: LraEvent) => void;
   onViewImage: () => void;
 }) {
@@ -1378,11 +1383,11 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
     <div
       style={{
         background:            "white",
-        borderRadius:          isMobile ? 14 : 18,
-        boxShadow:             hovered ? "0 20px 56px rgba(26,29,94,0.18)" : "0 5px 24px rgba(26,29,94,0.1)",
+        borderRadius:          14,
+        boxShadow:             hovered ? "0 16px 44px rgba(26,29,94,0.18)" : "0 4px 20px rgba(26,29,94,0.1)",
         overflow:              "hidden",
         transition:            "box-shadow 0.2s, transform 0.2s",
-        transform:             hovered && !isMobile ? "translateY(-5px)" : "none",
+        transform:             hovered && !isMobile ? "translateY(-4px)" : "none",
         animation:             `fadeUp 0.35s ease both`,
         animationDelay:        `${index * 0.08}s`,
         opacity:               0,
@@ -1394,7 +1399,7 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
     >
       {/* Image / Placeholder banner */}
       <div
-        style={{ position: "relative", height: isMobile ? 190 : 300, overflow: "hidden", background: "rgba(26,29,94,0.04)", cursor: canExpand ? "zoom-in" : "default" }}
+        style={{ position: "relative", height: isMobile ? 170 : single ? 240 : 190, overflow: "hidden", background: "rgba(26,29,94,0.04)", cursor: canExpand ? "zoom-in" : "default" }}
         onClick={() => { if (canExpand) onViewImage(); }}
         role={canExpand ? "button" : undefined}
         aria-label={canExpand ? `View full image of ${event.name}` : undefined}
@@ -1427,17 +1432,17 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
 
         {(!showImage || !imageLoaded) && (
           <div style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: placeholder.bg, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 10 }}>
-            <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 54 : 76, height: isMobile ? 54 : 76, objectFit: "contain", opacity: 0.7, filter: "brightness(0) invert(1)" }} />
+            <img src={pesoLogo} alt="PESO" style={{ width: 54, height: 54, objectFit: "contain", opacity: 0.7, filter: "brightness(0) invert(1)" }} />
             <span style={{ color: placeholder.accent, fontWeight: 800, fontSize: "0.8rem", letterSpacing: 3, textTransform: "uppercase" }}>P.E.S.O. Capiz</span>
           </div>
         )}
 
         {canExpand && (
-          <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 80, background: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)", pointerEvents: "none" }} />
+          <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 70, background: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)", pointerEvents: "none" }} />
         )}
 
         {closed && (
-          <div style={{ position: "absolute", top: 14, left: 14, background: COLORS.red, color: "white", fontWeight: 800, fontSize: "0.72rem", letterSpacing: 2, textTransform: "uppercase", padding: "6px 12px", borderRadius: 6, pointerEvents: "none" }}>
+          <div style={{ position: "absolute", top: 12, left: 12, background: COLORS.red, color: "white", fontWeight: 800, fontSize: "0.68rem", letterSpacing: 2, textTransform: "uppercase", padding: "5px 10px", borderRadius: 6, pointerEvents: "none" }}>
             Registration Closed
           </div>
         )}
@@ -1446,17 +1451,17 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
           <div
             style={{
               position:     "absolute",
-              top:          14,
-              right:        14,
-              width:        36,
-              height:       36,
+              top:          12,
+              right:        12,
+              width:        34,
+              height:       34,
               borderRadius: "50%",
               background:   "rgba(10,11,38,0.5)",
               color:        "white",
               display:      "flex",
               alignItems:   "center",
               justifyContent: "center",
-              fontSize:     "1rem",
+              fontSize:     "0.95rem",
               opacity:      hovered || isMobile ? 1 : 0,
               transition:   "opacity 0.18s",
               pointerEvents: "none",
@@ -1468,33 +1473,33 @@ function LraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
       </div>
 
       {/* Card body */}
-      <div style={{ padding: isMobile ? "20px 18px 22px" : "28px 30px 30px" }}>
-        <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: isMobile ? "1.25rem" : "1.5rem", color: COLORS.navy, margin: "0 0 12px", lineHeight: 1.3, wordBreak: "break-word" }}>
+      <div style={{ padding: isMobile ? "18px 16px 20px" : single ? "22px 26px 24px" : "18px 20px 20px" }}>
+        <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: single && !isMobile ? "1.35rem" : "1.15rem", color: COLORS.navy, margin: "0 0 8px", lineHeight: 1.3, wordBreak: "break-word" }}>
           {event.name}
         </h3>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 14 }}>
-          <span style={{ fontSize: isMobile ? "0.86rem" : "0.94rem", color: COLORS.bodyText }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 10 }}>
+          <span style={{ fontSize: "0.84rem", color: COLORS.bodyText }}>
             📅 {event.date} &nbsp;·&nbsp; 🕗 {event.time}
           </span>
-          <span style={{ fontSize: isMobile ? "0.86rem" : "0.94rem", color: COLORS.bodyText, wordBreak: "break-word" }}>
+          <span style={{ fontSize: "0.84rem", color: COLORS.bodyText, wordBreak: "break-word" }}>
             📍 {event.venue}
           </span>
         </div>
 
         {event.deadline && (
-          <p style={{ margin: `0 0 ${isMobile ? 18 : 22}px`, fontSize: isMobile ? "0.8rem" : "0.86rem", fontWeight: 700, color: closed ? COLORS.red : "#8a6a00" }}>
+          <p style={{ margin: "0 0 12px", fontSize: "0.78rem", fontWeight: 700, color: closed ? COLORS.red : "#8a6a00" }}>
             ⏰ {closed ? `Registration closed on ${formatDeadline(event.deadline)}` : `Registration closes ${formatDeadline(event.deadline)}`}
           </p>
         )}
-        {!event.deadline && <div style={{ height: isMobile ? 4 : 8 }} />}
+        {!event.deadline && <div style={{ height: 4 }} />}
 
         <EventPositionsPanel positions={event.positions} isMobile={isMobile} />
 
         <button
           onClick={() => onSelect(event)}
           disabled={closed}
-          style={{ width: "100%", background: closed ? "#ccc" : COLORS.red, color: "white", border: "none", padding: "14px 0", minHeight: 48, borderRadius: 10, fontWeight: 700, fontSize: isMobile ? "0.95rem" : "1.02rem", cursor: closed ? "not-allowed" : "pointer", fontFamily: "'Source Sans 3', sans-serif", boxShadow: closed ? "none" : "0 3px 14px rgba(192,21,26,0.25)", transition: "background 0.18s", letterSpacing: 0.3 }}
+          style={{ width: "100%", background: closed ? "#ccc" : COLORS.red, color: "white", border: "none", padding: "10px 0", minHeight: 42, borderRadius: 10, fontWeight: 700, fontSize: "0.92rem", cursor: closed ? "not-allowed" : "pointer", fontFamily: "'Source Sans 3', sans-serif", boxShadow: closed ? "none" : "0 3px 14px rgba(192,21,26,0.25)", transition: "background 0.18s", letterSpacing: 0.3 }}
           onMouseEnter={e => { if (!closed) e.currentTarget.style.background = COLORS.redHover; }}
           onMouseLeave={e => { if (!closed) e.currentTarget.style.background = COLORS.red; }}
         >

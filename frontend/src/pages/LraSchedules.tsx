@@ -233,7 +233,7 @@ export function positionKey(p: Pick<LraPosition, "company" | "position">): strin
 // actions ("registerReturning", "updateDetails") and the final registration.
 
 export const LRA_SUBMIT_URL =
-  "https://script.google.com/macros/s/AKfycbzs-mNuyC5E5R1DGVfNgAnfs9jVFvjmZnBFrt_3-IxbWW3fjoqVTjdX1QBitbYIIxpFrQ/exec";
+  "https://script.google.com/macros/s/AKfycbxA77GlpsX826J0KNmkf8COAg_o8oJwE-tY0cqOuLTL8NSr_-KwWQ3-WRAaEuX1rw9rzQ/exec";
 
 // ── Fetch LRA events ──────────────────────────────────────────────────────────
 

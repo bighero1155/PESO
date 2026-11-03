@@ -1362,7 +1362,7 @@ function SraSelectionScreen({
           display:             "grid",
           gridTemplateColumns: isMobile
             ? "minmax(0, 1fr)"
-            : "repeat(auto-fill, minmax(min(300px, 100%), 340px))",
+            : `repeat(auto-fit, minmax(min(300px, 100%), ${events.length === 1 ? 420 : 340}px))`,
           justifyContent:      "center",
           gap:                 isMobile ? 18 : 24,
           maxWidth:            1160,
@@ -1375,6 +1375,7 @@ function SraSelectionScreen({
               event={event}
               index={i}
               isMobile={isMobile}
+              single={events.length === 1}
               onSelect={onSelectSra}
               onViewImage={() => setLightboxEvent(event)}
             />
@@ -1394,10 +1395,11 @@ function SraSelectionScreen({
   );
 }
 
-function SraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
+function SraEventCard({ event, index, isMobile, single = false, onSelect, onViewImage }: {
   event: SraEvent;
   index: number;
   isMobile: boolean;
+  single?: boolean;
   onSelect: (event: SraEvent) => void;
   onViewImage: () => void;
 }) {
@@ -1430,7 +1432,7 @@ function SraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
     >
       {/* Image / Placeholder banner */}
       <div
-        style={{ position: "relative", height: isMobile ? 170 : 190, overflow: "hidden", background: "rgba(26,29,94,0.04)", cursor: canExpand ? "zoom-in" : "default" }}
+        style={{ position: "relative", height: isMobile ? 170 : single ? 240 : 190, overflow: "hidden", background: "rgba(26,29,94,0.04)", cursor: canExpand ? "zoom-in" : "default" }}
         onClick={() => { if (canExpand) onViewImage(); }}
         role={canExpand ? "button" : undefined}
         aria-label={canExpand ? `View full image of ${event.name}` : undefined}
@@ -1508,8 +1510,8 @@ function SraEventCard({ event, index, isMobile, onSelect, onViewImage }: {
       </div>
 
       {/* Card body */}
-      <div style={{ padding: isMobile ? "18px 16px 20px" : "18px 20px 20px" }}>
-        <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.15rem", color: COLORS.navy, margin: "0 0 8px", lineHeight: 1.3, wordBreak: "break-word" }}>
+      <div style={{ padding: isMobile ? "18px 16px 20px" : single ? "22px 26px 24px" : "18px 20px 20px" }}>
+        <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: single && !isMobile ? "1.35rem" : "1.15rem", color: COLORS.navy, margin: "0 0 8px", lineHeight: 1.3, wordBreak: "break-word" }}>
           {event.name}
         </h3>
 

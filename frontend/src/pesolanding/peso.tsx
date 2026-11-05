@@ -177,7 +177,7 @@ function Hero() {
           justifyContent: isMobile ? "center" : "space-between",
           gap: isMobile ? 40 : 48,
           width: "100%",
-          padding: isMobile ? "32px 16px" : "40px clamp(24px, 7vw, 140px)",
+          padding: isMobile ? "32px 16px" : "40px clamp(12px, 2.5vw, 48px)",
           boxSizing: "border-box",
         }}
       >

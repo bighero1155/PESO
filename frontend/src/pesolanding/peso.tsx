@@ -122,7 +122,7 @@ const TRUST_BADGES: TrustBadge[] = [
 // ── Hero ──────────────────────────────────────────────────────────────────────
 
 // Tweak these to taste.
-const LOGO_OPACITY = 0.5;        // 1 = solid, lower = more see-through
+const LOGO_OPACITY = 0.35;       // 1 = solid, lower = more see-through
 const HERO_OVERLAY = 0.2;        // dark tint over the photo (0 = none)
 
 function Hero() {
@@ -173,10 +173,11 @@ function Hero() {
           zIndex: 3,
           display: "flex",
           alignItems: "center",
-          justifyContent: "center",
-          gap: isMobile ? 40 : "clamp(48px, 30vw, 560px)",
+          // Desktop: logos spread to opposite sides (side padding sets how far from the edges).
+          justifyContent: isMobile ? "center" : "space-between",
+          gap: isMobile ? 40 : 48,
           width: "100%",
-          padding: isMobile ? "32px 16px" : "40px 24px",
+          padding: isMobile ? "32px 16px" : "40px clamp(24px, 7vw, 140px)",
           boxSizing: "border-box",
         }}
       >

@@ -42,6 +42,13 @@ export interface FormState {
   hasDisability: string;
   disabilityDetails: string;
   employmentStatus: string;
+  // Employed only
+  employmentType: string;
+  employmentTypeDetail: string;
+  // Unemployed only (monthsLookingForWork is kept as digits-only text)
+  monthsLookingForWork: string;
+  unemployedReason: string;
+  unemployedReasonDetail: string;
   ofwStatus: string;
   fourPsBeneficiary: string;
   preferredOccupation: string;
@@ -99,6 +106,71 @@ export const CIVIL_STATUS_OPTIONS = ["Single", "Married", "Widowed", "Separated"
 export const DISABILITY_OPTIONS = ["None", "Yes"];
 
 export const EMPLOYMENT_STATUS_OPTIONS = ["Employed", "Unemployed"];
+
+// ── Employment sub-options ────────────────────────────────────────────────────
+// These lists must match EMPLOYED_TYPE_OK / UNEMPLOYED_REASON_OK in Jobs.gs
+// exactly (same spelling, same capitalisation).
+
+export const EMPLOYED_TYPE_OPTIONS = [
+  "Wage employed",
+  "Self-employed",
+  "Fisherman/Fisherfolk",
+  "Vendor/Retailer",
+  "Home-based worker",
+  "Transport",
+  "Domestic worker",
+  "Freelancer",
+  "Artisan/Craft worker",
+  "Other",
+];
+
+/** Employed types that also need typed details. */
+export const EMPLOYED_NEEDS_DETAIL = ["Self-employed", "Other"];
+
+export const UNEMPLOYED_ABROAD = "Terminated/Laid off (abroad)";
+
+export const UNEMPLOYED_REASON_OPTIONS = [
+  "New entrant/Fresh graduate",
+  "Finished contract",
+  "Resigned",
+  "Retired",
+  "Terminated/Laid off due to calamity",
+  "Terminated/Laid off (local)",
+  UNEMPLOYED_ABROAD,
+  "Others",
+];
+
+/** Unemployed reasons that also need typed details (country for abroad, text for Others). */
+export const UNEMPLOYED_NEEDS_DETAIL = [UNEMPLOYED_ABROAD, "Others"];
+
+// Same limits as Jobs.gs (MAX_FREE_TEXT_WORDS, MAX_FREE_TEXT_CHARS,
+// MIN/MAX_MONTHS_LOOKING). Change them in both places.
+export const MAX_FREE_TEXT_WORDS = 150;
+export const MAX_FREE_TEXT_CHARS = 1000;
+export const MIN_MONTHS_LOOKING  = 0;
+export const MAX_MONTHS_LOOKING  = 250;
+
+/**
+ * Number of words in a typed box. Whitespace runs count as one space and the
+ * ends are trimmed, exactly like clean_ + wordCount_ do on the server.
+ */
+export function countWords(value: string): number {
+  const t = String(value ?? "").replace(/\s+/g, " ").trim();
+  return t ? t.split(" ").length : 0;
+}
+
+/** One problem with a typed "please specify" box, or null when it is fine. */
+function freeTextProblem(label: string, value: string, required: boolean): string | null {
+  const v = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!v) return required ? `${label} is required.` : null;
+  if (countWords(v) > MAX_FREE_TEXT_WORDS) {
+    return `${label} is too long (maximum ${MAX_FREE_TEXT_WORDS} words).`;
+  }
+  if (v.length > MAX_FREE_TEXT_CHARS) {
+    return `${label} is too long (maximum ${MAX_FREE_TEXT_CHARS} characters).`;
+  }
+  return null;
+}
 
 export const OFW_STATUS_OPTIONS = ["Yes", "No"];
 
@@ -254,6 +326,11 @@ const EMPTY_FORM: FormState = {
   hasDisability: "",
   disabilityDetails: "",
   employmentStatus: "",
+  employmentType: "",
+  employmentTypeDetail: "",
+  monthsLookingForWork: "",
+  unemployedReason: "",
+  unemployedReasonDetail: "",
   ofwStatus: "",
   fourPsBeneficiary: "",
   preferredOccupation: "",
@@ -336,12 +413,21 @@ export function normalizeReturningApplicant(raw: unknown): ReturningApplicant | 
 // ── Payload builder ───────────────────────────────────────────────────────────
 // Only job IDS are sent. The server looks up company/position/employer email
 // from the Jobs sheet itself, so the browser can't spoof them.
+//
+// Only the employment answers that belong to the chosen status are sent. The
+// server ignores the rest anyway; this just keeps the request clean.
 
 export function buildSubmissionPayload(
   form: FormState,
   chosenJobIds: string[],
   verificationToken: string
 ) {
+  const isEmployed   = form.employmentStatus === "Employed";
+  const isUnemployed = form.employmentStatus === "Unemployed";
+
+  const employedNeedsDetail   = isEmployed && EMPLOYED_NEEDS_DETAIL.includes(form.employmentType);
+  const unemployedNeedsDetail = isUnemployed && UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
+
   return {
     verificationToken: verificationToken,
     firstName: form.firstName.trim(),
@@ -356,6 +442,11 @@ export function buildSubmissionPayload(
     hasDisability: form.hasDisability,
     disabilityDetails: form.disabilityDetails.trim(),
     employmentStatus: form.employmentStatus,
+    employmentType: isEmployed ? form.employmentType : "",
+    employmentTypeDetail: employedNeedsDetail ? form.employmentTypeDetail.trim() : "",
+    monthsLookingForWork: isUnemployed ? form.monthsLookingForWork.trim() : "",
+    unemployedReason: isUnemployed ? form.unemployedReason : "",
+    unemployedReasonDetail: unemployedNeedsDetail ? form.unemployedReasonDetail.trim() : "",
     ofwStatus: form.ofwStatus,
     fourPsBeneficiary: form.fourPsBeneficiary,
     preferredOccupation: form.preferredOccupation.trim(),
@@ -572,6 +663,57 @@ export function calculateAge(birthday: string): number | null {
   return age;
 }
 
+/**
+ * Problems with the employment sub-questions. The messages start with fixed
+ * text because JobsDesign matches them by prefix to show each one under the
+ * right field:
+ *   "Please select your type of employment"
+ *   "Employment details"
+ *   "Months looking for work"
+ *   "Please select your reason for unemployment"
+ *   "Country" / "Reason details"
+ */
+function getEmploymentIssues(form: FormState): string[] {
+  const issues: string[] = [];
+
+  if (form.employmentStatus === "Employed") {
+    if (!form.employmentType) {
+      issues.push("Please select your type of employment.");
+    } else if (!EMPLOYED_TYPE_OPTIONS.includes(form.employmentType)) {
+      issues.push("Please select your type of employment from the list.");
+    } else if (EMPLOYED_NEEDS_DETAIL.includes(form.employmentType)) {
+      const p = freeTextProblem("Employment details", form.employmentTypeDetail, true);
+      if (p) issues.push(p);
+    }
+  }
+
+  if (form.employmentStatus === "Unemployed") {
+    const months = form.monthsLookingForWork.trim();
+    if (!months) {
+      issues.push("Months looking for work is required.");
+    } else if (!/^\d{1,3}$/.test(months)) {
+      issues.push("Months looking for work must be a whole number.");
+    } else {
+      const n = Number(months);
+      if (n < MIN_MONTHS_LOOKING || n > MAX_MONTHS_LOOKING) {
+        issues.push(`Months looking for work must be between ${MIN_MONTHS_LOOKING} and ${MAX_MONTHS_LOOKING}.`);
+      }
+    }
+
+    if (!form.unemployedReason) {
+      issues.push("Please select your reason for unemployment.");
+    } else if (!UNEMPLOYED_REASON_OPTIONS.includes(form.unemployedReason)) {
+      issues.push("Please select your reason for unemployment from the list.");
+    } else if (UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason)) {
+      const label = form.unemployedReason === UNEMPLOYED_ABROAD ? "Country" : "Reason details";
+      const p = freeTextProblem(label, form.unemployedReasonDetail, true);
+      if (p) issues.push(p);
+    }
+  }
+
+  return issues;
+}
+
 export function getStep1Issues(form: FormState, emailVerified: boolean): string[] {
   const issues: string[] = [];
 
@@ -640,6 +782,10 @@ export function getStep1Issues(form: FormState, emailVerified: boolean): string[
   if (!form.civilStatus.trim()) issues.push("Civil status is required.");
   if (!form.hasDisability.trim()) issues.push("Please indicate if you have a disability.");
   if (!form.employmentStatus.trim()) issues.push("Employment status is required.");
+
+  // Employed / Unemployed sub-questions
+  issues.push(...getEmploymentIssues(form));
+
   if (!form.ofwStatus.trim()) issues.push("OFW status is required.");
   if (!form.fourPsBeneficiary.trim()) issues.push("Please indicate if you are a 4Ps beneficiary.");
 
@@ -780,6 +926,7 @@ function loadForm(): FormState {
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
+    // Drafts saved before the employment fields existed simply get blanks.
     return { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<FormState>) };
   } catch { return EMPTY_FORM; }
 }

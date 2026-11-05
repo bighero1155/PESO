@@ -10,6 +10,15 @@ import {
   CIVIL_STATUS_OPTIONS,
   DISABILITY_OPTIONS,
   EMPLOYMENT_STATUS_OPTIONS,
+  EMPLOYED_TYPE_OPTIONS,
+  EMPLOYED_NEEDS_DETAIL,
+  UNEMPLOYED_REASON_OPTIONS,
+  UNEMPLOYED_ABROAD,
+  UNEMPLOYED_NEEDS_DETAIL,
+  MAX_FREE_TEXT_WORDS,
+  MAX_FREE_TEXT_CHARS,
+  MAX_MONTHS_LOOKING,
+  countWords,
   OFW_STATUS_OPTIONS,
   FOUR_PS_OPTIONS,
   LANGUAGE_OPTIONS,
@@ -1958,6 +1967,18 @@ function RefRequirementRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+// ── Word counter shown under the typable "please specify" boxes ───────────────
+
+function WordCountHint({ value }: { value: string }) {
+  const words = countWords(value);
+  const over  = words > MAX_FREE_TEXT_WORDS || value.length > MAX_FREE_TEXT_CHARS;
+  return (
+    <p style={{ margin: "5px 0 0", fontSize: "0.74rem", textAlign: "right", color: over ? COLORS.red : COLORS.mutedText, fontWeight: over ? 700 : 400 }}>
+      {words} / {MAX_FREE_TEXT_WORDS} words
+    </p>
+  );
+}
+
 // ── Step 1 card ───────────────────────────────────────────────────────────────
 
 interface Step1CardProps {
@@ -2012,6 +2033,40 @@ function Step1Card({
   const birthdayIssue   = firstIssue("Birthday", "Please enter a valid birthday", "You must be at least");
   const occupationIssue = firstIssue("Preferred occupation");
   const locationIssue   = firstIssue("Preferred work location");
+
+  // Employment sub-questions (messages come from getStep1Issues in Jobs.tsx).
+  const employmentTypeIssue   = firstIssue("Please select your type of employment");
+  const employmentDetailIssue = firstIssue("Employment details");
+  const monthsIssue           = firstIssue("Months looking for work");
+  const unempReasonIssue      = firstIssue("Please select your reason for unemployment");
+  const unempDetailIssue      = firstIssue("Country", "Reason details");
+
+  const isEmployed   = form.employmentStatus === "Employed";
+  const isUnemployed = form.employmentStatus === "Unemployed";
+
+  const employedNeedsDetail   = EMPLOYED_NEEDS_DETAIL.includes(form.employmentType);
+  const unemployedNeedsDetail = UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
+  const isAbroad              = form.unemployedReason === UNEMPLOYED_ABROAD;
+
+  // Changing the status clears the answers that belonged to the other status,
+  // so stale values are never sent.
+  const handleEmploymentStatusChange = (value: string) => {
+    onUpdateForm({
+      employmentStatus: value,
+      employmentType: "",
+      employmentTypeDetail: "",
+      monthsLookingForWork: "",
+      unemployedReason: "",
+      unemployedReasonDetail: "",
+    });
+  };
+
+  const detailTextareaStyle = (hasError: boolean): React.CSSProperties => ({
+    ...fieldInputStyle(hasError),
+    minHeight: 78,
+    resize: "vertical",
+    lineHeight: 1.5,
+  });
 
   return (
     <>
@@ -2104,7 +2159,7 @@ function Step1Card({
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
           <Field label="Employment Status" required style={{ flex: "1 1 180px" }} error={hasIssue("Employment status is required.") ? "Employment status is required." : undefined}>
-            <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => onUpdateForm({ employmentStatus: e.target.value })}>
+            <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => handleEmploymentStatusChange(e.target.value)}>
               <option value="">Select status</option>
               {EMPLOYMENT_STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
@@ -2122,6 +2177,116 @@ function Step1Card({
             </select>
           </Field>
         </div>
+
+        {/* ── Employed: type of employment (+ details for Self-employed / Other) ── */}
+        {isEmployed && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 18px", borderRadius: 10, background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", animation: "expandDown 0.18s ease both" }}>
+            <Field label="Type of Employment" required error={employmentTypeIssue}>
+              <select
+                style={fieldInputStyle(!!employmentTypeIssue)}
+                value={form.employmentType}
+                onChange={e => {
+                  const v = e.target.value;
+                  onUpdateForm({
+                    employmentType: v,
+                    ...(EMPLOYED_NEEDS_DETAIL.includes(v) ? {} : { employmentTypeDetail: "" }),
+                  });
+                }}
+              >
+                <option value="">Select type of employment</option>
+                {EMPLOYED_TYPE_OPTIONS.map(t => (
+                  <option key={t} value={t}>
+                    {EMPLOYED_NEEDS_DETAIL.includes(t) ? `${t} (please specify)` : t}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            {employedNeedsDetail && (
+              <Field label="Please specify" required error={employmentDetailIssue}>
+                <textarea
+                  style={detailTextareaStyle(!!employmentDetailIssue)}
+                  value={form.employmentTypeDetail}
+                  maxLength={MAX_FREE_TEXT_CHARS}
+                  onChange={e => onUpdateForm({ employmentTypeDetail: e.target.value.toUpperCase() })}
+                  placeholder={form.employmentType === "Self-employed" ? "E.G. SARI-SARI STORE OWNER" : "PLEASE SPECIFY YOUR TYPE OF EMPLOYMENT"}
+                />
+                <WordCountHint value={form.employmentTypeDetail} />
+              </Field>
+            )}
+          </div>
+        )}
+
+        {/* ── Unemployed: months looking for work + reason (+ details) ── */}
+        {isUnemployed && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 16, padding: "16px 18px", borderRadius: 10, background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", animation: "expandDown 0.18s ease both" }}>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              <Field
+                label="How long have you been looking for work? (months)"
+                required
+                hint={`0 to ${MAX_MONTHS_LOOKING}`}
+                style={{ flex: "1 1 240px" }}
+                error={monthsIssue}
+              >
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={3}
+                  style={fieldInputStyle(!!monthsIssue)}
+                  value={form.monthsLookingForWork}
+                  onChange={e => onUpdateForm({ monthsLookingForWork: e.target.value.replace(/\D/g, "").slice(0, 3) })}
+                  placeholder="e.g. 6"
+                />
+              </Field>
+
+              <Field label="Reason for Unemployment" required style={{ flex: "1 1 240px" }} error={unempReasonIssue}>
+                <select
+                  style={fieldInputStyle(!!unempReasonIssue)}
+                  value={form.unemployedReason}
+                  onChange={e => onUpdateForm({ unemployedReason: e.target.value, unemployedReasonDetail: "" })}
+                >
+                  <option value="">Select a reason</option>
+                  {UNEMPLOYED_REASON_OPTIONS.map(r => (
+                    <option key={r} value={r}>
+                      {r === UNEMPLOYED_ABROAD
+                        ? `${r} — specify country`
+                        : UNEMPLOYED_NEEDS_DETAIL.includes(r)
+                          ? `${r}, please specify`
+                          : r}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+
+            {unemployedNeedsDetail && (
+              isAbroad ? (
+                <Field label="Specify country" required error={unempDetailIssue}>
+                  <input
+                    style={fieldInputStyle(!!unempDetailIssue)}
+                    value={form.unemployedReasonDetail}
+                    maxLength={MAX_FREE_TEXT_CHARS}
+                    onChange={e => onUpdateForm({ unemployedReasonDetail: e.target.value.toUpperCase() })}
+                    placeholder="E.G. SAUDI ARABIA"
+                  />
+                  <WordCountHint value={form.unemployedReasonDetail} />
+                </Field>
+              ) : (
+                <Field label="Please specify" required error={unempDetailIssue}>
+                  <textarea
+                    style={detailTextareaStyle(!!unempDetailIssue)}
+                    value={form.unemployedReasonDetail}
+                    maxLength={MAX_FREE_TEXT_CHARS}
+                    onChange={e => onUpdateForm({ unemployedReasonDetail: e.target.value.toUpperCase() })}
+                    placeholder="PLEASE SPECIFY YOUR REASON"
+                  />
+                  <WordCountHint value={form.unemployedReasonDetail} />
+                </Field>
+              )
+            )}
+          </div>
+        )}
 
         <SectionDivider title="Job Preferences" />
 

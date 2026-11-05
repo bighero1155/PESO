@@ -184,7 +184,8 @@ function Hero() {
         <div style={logoBox(SEAL_SIZE)}>
           <img src={capizSeal} alt="Seal of Capiz" style={logoImgStyle} />
         </div>
-        <div style={logoBox(PESO_SIZE)}>
+        {/* Negative right margin pushes the PESO logo further out (its image has empty padding on the right). Raise the 3vw / 44px to push more. */}
+        <div style={{ ...logoBox(PESO_SIZE), marginRight: isMobile ? 0 : "calc(-1 * clamp(0px, 3vw, 44px))" }}>
           <img src={pesoLogo} alt="PESO Official Seal" style={logoImgStyle} />
         </div>
       </div>

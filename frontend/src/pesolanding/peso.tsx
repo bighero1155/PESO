@@ -13,12 +13,6 @@ interface ServiceCard {
   description: string;
 }
 
-interface Program {
-  num: string;
-  title: string;
-  description: string;
-}
-
 interface MVMCard {
   icon: string;
   label: string;
@@ -36,14 +30,6 @@ interface TrustBadge {
   label?: string;
   text: string;
 }
-
-// ── Motion setting ───────────────────────────────────────────────────────────
-// true  = respect the visitor's "reduce motion" setting. The crawl stops, but
-//         the history text becomes a normal scrollable box so nothing is lost.
-// false = the crawl and marquee always move, even if the device asks for less
-//         motion. (Many Windows PCs report "reduce motion" without the owner
-//         knowing, e.g. when animation effects or battery saver are off.)
-const RESPECT_REDUCED_MOTION = false;
 
 // ── Shared hook ──────────────────────────────────────────────────────────────
 
@@ -86,22 +72,6 @@ const SERVICE_IMAGES: Record<string, string> = {
   "Career Counseling": "/assets/Career_Counseling.png",
   "Labor Market Info": "/assets/Labor_Market_Info.png",
 };
-
-// History text shown in the hero (under the heading).
-const HISTORY_PARAGRAPHS: string[] = [
-  "Since its inception in 2011 by virtue of Ordinance No. 028, Series of 2011 entitled “An Ordinance Establishing the Public Employment Service Office (PESO) of the Provincial Government of Capiz and Enumerating its Objectives, Functions and Services,” then Governor Victor A. Tanco designated then Vice Governor Esteban Evan B. Contreras as PESO Manager. PESO back then implemented only two notable programs, a Job Fair during the annual Capiztahan and the Special Program for Employment of Students or SPES. Budget allocation then was included in the Gender and Development (GAD) Plan and Budget of the Office of the Vice Governor.",
-  "In 2016, upon the assumption to office of then Governor Antonio A. Del Rosario, he placed PESO under the Office of the Governor and designated, as PESO Manager, John Leo Marco D. Beldia who is now the Provincial Government Department Head (PESO Manager) whose appointment took effect last March, 2024.",
-  "Governor Del Rosario’s appreciation of the PESO gave rise to its evolution into becoming a true and productive frontline office of the Capiz Provincial Government. For the first time, PESO was provided its own budget allocation included in the LGU’s 2017 Performance Budget giving way to the implementation of more programs. A total of 663,200.00 for its MOOE under the General fund and 505,000.00 under the GAD Plan and Budget for its two other programs were approved for PESO that year. The year after, Labor and Employment Officer III became the first PESO Plantilla that was created paving the way for continuity. This Plantilla position was given to PESO’s first PESO Manager-designate.",
-  "Five years later, in 2023, now under the visionary leadership of Governor Fredenil H. Castro, PESO was granted its third plantilla position and its second permanent employee. In 2025, two more plantilla positions were created bringing to four the total of permanent employees now manning PESO’s operation. Budget allocation under the General Fund increased to more than 4,000,000.00 while that under the GAD Plan and Budget also increased to 2,000,000.00 compared to 2017.",
-  "Putting it in the words of Governor Castro, ten years after it was placed under its first non-politician leader, PESO has become a true “work horse” of the Capiz Provincial Government, providing more employment opportunities to the People of Capiz.",
-];
-
-const PROGRAMS: Program[] = [
-  { num: "01", title: "TUPAD – Tulong Panghanapbuhay sa Ating Disadvantaged/Displaced Workers", description: "Community-based package of assistance for informal economy workers, displaced or underemployed individuals." },
-  { num: "02", title: "SPES – Special Program for Employment of Students", description: "Helping poor but deserving students by providing temporary employment during summer or Christmas break." },
-  { num: "03", title: "Government Internship Program (GIP)", description: "Providing college students with government internship experience and exposure to public service." },
-  { num: "04", title: "Livelihood and Self-Employment Assistance", description: "Supporting displaced workers and underprivileged community members with livelihood kits and financial assistance." },
-];
 
 const MARQUEE_ITEMS = [
   "Job Placement Assistance", "Livelihood Programs",
@@ -151,34 +121,17 @@ const TRUST_BADGES: TrustBadge[] = [
 
 // ── Hero ──────────────────────────────────────────────────────────────────────
 
+// Tweak these to taste.
+const LOGO_OPACITY = 0.75;       // 1 = solid, lower = more see-through
+const HERO_OVERLAY = 0.2;        // dark tint over the photo (0 = none)
+
 function Hero() {
   const isMobile = useMediaQuery("(max-width: 768px)");
 
-  const PESO_LOGO_OFFSET_Y = 0;
-  const CAPIZ_SEAL_OFFSET_Y = 0;
-  // On phones the two logos sit side by side in one row, so they're smaller.
-  const SEAL_SIZE = isMobile ? "clamp(96px, 30vw, 150px)" : "clamp(142px, 26.8vw, 310px)";
-  const PESO_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 34vw, 393px)";
-  const EDGE = 16; // px
-  const SEAL_AT = { x: 9.61, y: 12.4 }; // % of hero width / height
-  const PESO_AT_X = 89.55;
-  const PESO_ART_PAD = 0.0254;
-  const PESO_ART_PAD_X = 0.104;
-  const PESO_NUDGE = { x: 0, y: 0 };
+  const SEAL_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 24vw, 320px)";
+  const PESO_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 24vw, 320px)";
 
-  const sealTop = `max(${EDGE}px, calc(${SEAL_AT.y}% - ${SEAL_SIZE} / 2))`;
-
-  const sealPos: React.CSSProperties = isMobile ? {} : {
-    position: "absolute",
-    left: `max(${EDGE}px, calc(${SEAL_AT.x}% - ${SEAL_SIZE} / 2))`,
-    top: sealTop,
-  };
-  const pesoPos: React.CSSProperties = isMobile ? {} : {
-    position: "absolute",
-    left: `calc(min(calc(100% - ${EDGE}px - ${PESO_SIZE}), calc(${PESO_AT_X}% - ${PESO_SIZE} / 2)) + ${PESO_SIZE} * ${PESO_ART_PAD_X} + ${PESO_NUDGE.x}px)`,
-    top: `calc(${sealTop} + ${SEAL_SIZE} / 2 - ${PESO_SIZE} / 2 + ${PESO_SIZE} * ${PESO_ART_PAD} + ${PESO_NUDGE.y}px)`,
-  };
-
+  // No glow or pulsing: just the logo, slightly transparent so the Capitol shows through.
   const logoImgStyle: React.CSSProperties = {
     maxWidth: "100%",
     maxHeight: "100%",
@@ -186,174 +139,53 @@ function Hero() {
     height: "auto",
     objectFit: "contain",
     display: "block",
-    filter: "drop-shadow(0 0 30px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6))",
-    animation: "pulseGlow 4s ease-in-out infinite",
+    opacity: LOGO_OPACITY,
   };
 
-  const capizSealLogo = (
-    <div
-      style={{
-        flexShrink: 0,
-        width: SEAL_SIZE,
-        height: SEAL_SIZE,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "visible",
-        animation: "fadeIn 0.8s ease both",
-        transform: `translateY(${CAPIZ_SEAL_OFFSET_Y}px)`,
-        ...sealPos,
-      }}
-    >
-      <img src={capizSeal} alt="Seal of Capiz" style={logoImgStyle} />
-    </div>
-  );
-
-  const pesoLogoBox = (
-    <div
-      style={{
-        flexShrink: 0,
-        width: PESO_SIZE,
-        height: PESO_SIZE,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "visible",
-        animation: "fadeIn 0.8s ease both",
-        transform: `translateY(${PESO_LOGO_OFFSET_Y}px)`,
-        ...pesoPos,
-      }}
-    >
-      <img src={pesoLogo} alt="PESO Official Seal" style={logoImgStyle} />
-    </div>
-  );
-
-  // Outlined text so it stays readable over the busy background photo.
-  // Phones get a lighter outline (the text sits on a dark panel instead).
-  const OUTLINE = isMobile
-    ? "0 1px 3px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.7)"
-    : "-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 8px rgba(0,0,0,0.9), 0 2px 10px rgba(0,0,0,0.8)";
-
-  // Desktop: the text scrolls upward on its own like an opening crawl.
-  // CRAWL_TOP is where that area starts (share of the hero's height).
-  // CRAWL_SECONDS is the time for one full pass.
-  const CRAWL_TOP = 46;      // %
-  const CRAWL_SECONDS = 64;  // s — one full loop
-  const crawlH = `calc(max(calc(100vh - 56px), 480px) * ${(100 - CRAWL_TOP) / 100})`;
-
-  const historyText = (
-    <div
-      style={{
-        position: "relative",
-        zIndex: 3,
-        width: "100%",
-        maxWidth: isMobile ? undefined : 1000,
-        margin: "0 auto",
-        boxSizing: "border-box",
-        padding: isMobile ? "18px 16px 6px" : "0 24px",
-        background: isMobile ? "rgba(0,0,0,0.38)" : undefined,
-        borderRadius: isMobile ? 14 : undefined,
-        animation: isMobile ? "fadeUp 0.9s ease both" : undefined,
-      }}
-    >
-      {HISTORY_PARAGRAPHS.map((para, i) => (
-        <p
-          key={i}
-          style={{
-            color: "white",
-            fontSize: isMobile ? "0.92rem" : "clamp(0.92rem, 1.05vw, 1.05rem)",
-            fontWeight: isMobile ? 500 : 600,
-            lineHeight: isMobile ? 1.65 : 1.75,
-            // Justified text makes ugly gaps on narrow screens.
-            textAlign: isMobile ? "left" : "justify",
-            hyphens: isMobile ? "auto" : undefined,
-            overflowWrap: "break-word",
-            margin: "0 0 16px",
-            textShadow: OUTLINE,
-          }}
-        >
-          {para}
-        </p>
-      ))}
-    </div>
-  );
+  const logoBox = (size: string): React.CSSProperties => ({
+    flexShrink: 0,
+    width: size,
+    height: size,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    animation: "fadeIn 0.8s ease both",
+  });
 
   return (
     <section
       style={{
         marginTop: 58,
-        minHeight: isMobile ? "auto" : "max(calc(100vh - 56px), 480px)",
+        minHeight: isMobile ? 320 : "max(calc(100vh - 56px), 480px)",
         position: "relative",
         overflow: "hidden",
         display: "flex",
         alignItems: "center",
+        justifyContent: "center",
       }}
     >
       <img src={heroBg} alt="PESO Office" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", zIndex: 0 }} />
-      <div style={{ position: "absolute", inset: 0, background: isMobile ? "rgba(0,0,0,0.62)" : "rgba(0,0,0,0.52)", zIndex: 2 }} />
-      {isMobile ? (
-        <div
-          style={{
-            position: "relative",
-            zIndex: 3,
-            maxWidth: 1100,
-            margin: "0 auto",
-            padding: "32px 16px 40px",
-            display: "flex",
-            alignItems: "center",
-            flexDirection: "column",
-            gap: 20,
-            width: "100%",
-            boxSizing: "border-box",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 12, width: "100%" }}>
-            {capizSealLogo}
-            {pesoLogoBox}
-          </div>
-          {historyText}
+      <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${HERO_OVERLAY})`, zIndex: 2 }} />
+      <div
+        style={{
+          position: "relative",
+          zIndex: 3,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: isMobile ? 16 : "clamp(32px, 6vw, 96px)",
+          width: "100%",
+          padding: isMobile ? "32px 16px" : "40px 24px",
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={logoBox(SEAL_SIZE)}>
+          <img src={capizSeal} alt="Seal of Capiz" style={logoImgStyle} />
         </div>
-      ) : (
-        // Desktop: the logos position themselves absolutely inside the hero.
-        <>
-          <div style={{ position: "absolute", inset: 0, zIndex: 3, pointerEvents: "none" }}>
-            {capizSealLogo}
-            {pesoLogoBox}
-          </div>
-          <div
-            className="crawl-stage"
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: `${CRAWL_TOP}%`,
-              bottom: 0,
-              zIndex: 3,
-              overflow: "hidden",
-              // Text fades out as it recedes into the distance.
-              WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, #000 38%)",
-              maskImage: "linear-gradient(to bottom, transparent 0%, #000 38%)",
-              ["--crawl-h" as string]: crawlH,
-            }}
-          >
-            <div style={{ position: "absolute", inset: 0 }}>
-              <div
-                className="crawl-inner"
-                style={{
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  paddingTop: "var(--crawl-h)",
-                  animation: `crawlUp ${CRAWL_SECONDS}s linear infinite`,
-                }}
-              >
-                {historyText}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
+        <div style={logoBox(PESO_SIZE)}>
+          <img src={pesoLogo} alt="PESO Official Seal" style={logoImgStyle} />
+        </div>
+      </div>
     </section>
   );
 }
@@ -632,51 +464,6 @@ function FeaturedVideos() {
   );
 }
 
-// ── Programs ──────────────────────────────────────────────────────────────────
-
-function Programs() {
-  const isMobile = useMediaQuery("(max-width: 640px)");
-  return (
-    <section id="programs" style={{ padding: isMobile ? "56px 16px" : "90px 24px", background: "#f4f4f6" }}>
-      <div style={container}>
-        <span style={sectionLabel}>Government Programs</span>
-        <h2 style={sectionTitle}>Special Employment Programs</h2>
-        <p style={sectionSub}>We implement various DOLE programs designed to address specific employment needs across different sectors.</p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: isMobile ? 14 : 20, marginTop: isMobile ? 32 : 52 }}>
-          {PROGRAMS.map((p) => (<ProgramItem key={p.num} {...p} compact={isMobile} />))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ProgramItem({ num, title, description, compact }: Program & { compact?: boolean }) {
-  const [hovered, setHovered] = useState(false);
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: compact ? 12 : 18,
-        background: "white",
-        borderRadius: 10,
-        padding: compact ? 16 : 24,
-        borderLeft: "4px solid #c0151a",
-        boxShadow: hovered ? "0 8px 28px rgba(0,0,0,0.08)" : "none",
-        transition: "box-shadow 0.25s",
-      }}
-    >
-      <span style={{ fontFamily: "'Playfair Display', serif", fontSize: compact ? "1.5rem" : "1.8rem", fontWeight: 900, color: "rgba(192,21,26,0.15)", lineHeight: 1, minWidth: compact ? 34 : 42 }}>{num}</span>
-      <div style={{ minWidth: 0 }}>
-        <h4 style={{ fontSize: "1rem", fontWeight: 600, color: "#1a1d5e", marginBottom: 6, overflowWrap: "anywhere" }}>{title}</h4>
-        <p style={{ fontSize: "0.88rem", color: "#5a5a7a", lineHeight: 1.6, margin: 0 }}>{description}</p>
-      </div>
-    </div>
-  );
-}
-
 // Footer "Government Links" — edit the label / href here.
 const GOVERNMENT_LINKS: { label: string; href: string }[] = [
   { label: "Province of Capiz", href: "https://capiz.gov.ph/" },
@@ -743,32 +530,6 @@ const sectionLabel: React.CSSProperties = { display: "inline-block", fontSize: "
 const sectionTitle: React.CSSProperties = { fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.6rem, 6vw, 2.8rem)", color: "#1a1d5e", lineHeight: 1.2, marginBottom: 16 };
 const sectionSub: React.CSSProperties = { color: "#5a5a7a", fontSize: "clamp(0.95rem, 2.6vw, 1.05rem)", lineHeight: 1.7, maxWidth: 560, fontWeight: 300, margin: 0 };
 
-// ── Reduced-motion CSS ────────────────────────────────────────────────────────
-// Only emitted when RESPECT_REDUCED_MOTION is true. Instead of just freezing the
-// crawl (which hid most of the history text), the text box becomes scrollable.
-
-const REDUCED_MOTION_CSS = RESPECT_REDUCED_MOTION
-  ? `
-        /* Respect "reduce motion": no auto-crawl, but keep ALL the text readable
-           by turning the crawl area into a normal scrollable box. */
-        @media (prefers-reduced-motion: reduce) {
-          .crawl-stage {
-            overflow-y: auto !important;
-            -webkit-mask-image: none !important;
-            mask-image: none !important;
-            overscroll-behavior: contain;
-          }
-          .crawl-inner {
-            position: static !important;
-            animation: none !important;
-            padding-top: 0 !important;
-            opacity: 1 !important;
-          }
-          .marquee-track { animation: none !important; }
-        }
-  `
-  : "";
-
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function PesoLanding() {
@@ -777,23 +538,9 @@ export default function PesoLanding() {
     <>
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet" />
       <style>{`
-        @keyframes fadeUp {
-          from { opacity: 0; transform: translateY(30px); }
-          to   { opacity: 1; transform: translateY(0); }
-        }
         @keyframes fadeIn {
           from { opacity: 0; transform: scale(0.95); }
           to   { opacity: 1; transform: scale(1); }
-        }
-        @keyframes pulseGlow {
-          0%, 100% { filter: drop-shadow(0 0 20px rgba(255,255,255,0.3)) drop-shadow(0 4px 20px rgba(0,0,0,0.6)); }
-          50%       { filter: drop-shadow(0 0 40px rgba(255,255,255,0.55)) drop-shadow(0 4px 20px rgba(0,0,0,0.6)); }
-        }
-        @keyframes crawlUp {
-          0%   { transform: translateY(0);     opacity: 0; }
-          4%   { opacity: 1; }
-          86%  { opacity: 1; }
-          100% { transform: translateY(-100%); opacity: 0; }
         }
         @keyframes marquee {
           from { transform: translateX(0); }
@@ -811,8 +558,6 @@ export default function PesoLanding() {
         ::-webkit-scrollbar-track { background: #f1f1f1; }
         ::-webkit-scrollbar-thumb { background: #c0151a; border-radius: 3px; }
 
-        ${REDUCED_MOTION_CSS}
-
         /* Slightly slower marquee on small screens so it stays readable. */
         @media (max-width: 640px) {
           .marquee-track { animation-duration: 40s !important; }
@@ -825,7 +570,6 @@ export default function PesoLanding() {
       <MandateVisionMission />
       <Services />
       <FeaturedVideos />
-      <Programs />
       <Footer />
     </>
   );

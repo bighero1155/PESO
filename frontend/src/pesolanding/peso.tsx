@@ -133,8 +133,9 @@ function Hero() {
   const isMobile = useMediaQuery("(max-width: 768px)");
 
   // Original sizes. The PESO file has more empty padding around its art, so it's set larger to look the same size as the seal.
+  // Mobile uses the same 1.27x ratio as desktop (393 / 310) so the two logos' visible art matches.
   const SEAL_SIZE = isMobile ? "clamp(96px, 30vw, 150px)" : "clamp(142px, 26.8vw, 310px)";
-  const PESO_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 34vw, 393px)";
+  const PESO_SIZE = isMobile ? "clamp(122px, 38vw, 190px)" : "clamp(180px, 34vw, 393px)";
 
   // No glow or pulsing: just the logo, slightly transparent so the Capitol shows through.
   const logoImgStyle: React.CSSProperties = {

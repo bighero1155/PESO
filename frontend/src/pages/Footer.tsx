@@ -10,7 +10,7 @@ import pesoLogo from "/assets/peso-logo.png";
 const GOVERNMENT_LINKS: { label: string; href: string }[] = [
   { label: "Province of Capiz", href: "https://capiz.gov.ph/" },
   { label: "Department of Labor and Employment", href: "https://dole.gov.ph/" },
-  { label: "TESDA", href: "https://www.tesda.gov.ph/" },
+  { label: "Technical Education and Skills Development Authority", href: "https://www.tesda.gov.ph/" },
   { label: "Department of Migrant Workers", href: "https://dmw.gov.ph/" },
   { label: "Overseas Workers Welfare Administration", href: "https://owwa.gov.ph/" },
 ];

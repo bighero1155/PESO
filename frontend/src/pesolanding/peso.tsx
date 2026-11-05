@@ -74,9 +74,12 @@ const SERVICE_IMAGES: Record<string, string> = {
 };
 
 const MARQUEE_ITEMS = [
-  "Job Placement Assistance", "Livelihood Programs",
-  "Skills Training", "Job Fairs",
-  "Overseas Employment", "Career Counseling",
+  "Referral and Placement", "Labor Market Information",
+  "Career Development Support Program", "Job Fairs",
+  "Overseas Employment", "Career Counseling","Local Recruitment Activity",
+  "Special Recruitment Activity","Special Program for Employment of Students",
+  "Government Internship Program","JobStart","OJT/Immersion/Apprenticeship Facilitation",
+  "Tulong Panghanapbuhay sa Ating Disadvantaged/Displaced Workers",
 ];
 
 const FEATURED_VIDEOS = [

@@ -14,14 +14,14 @@ const DOLE_PROGRAMS_MENU: MenuSection[] = [
     ],
   },
   {
-    label: "Local Recruitment Activity (LRA)",
+    label: "Local Recruitment Activity",
     href: null,
     children: [
       { label: "LRA Schedules", href: "/lraschedules" },
     ],
   },
   {
-    label: "Special Recruitment Activity (SRA)",
+    label: "Special Recruitment Activity",
     href: null,
     children: [
       { label: "SRA Schedules", href: "/sraschedules" },
@@ -34,12 +34,12 @@ const DOLE_PROGRAMS_MENU: MenuSection[] = [
 // live here under their own nav dropdown instead.
 const YOUTH_PROGRAMS_MENU: MenuSection[] = [
   {
-    label: "SPES",
+    label: "Special Program for Employment of Students",
     href: "/spespage",
     children: [],
   },
   {
-    label: "GIP",
+    label: "Government Internship Program",
     href: "/gip",
     children: [],
   },
@@ -68,7 +68,7 @@ const CORE_SERVICES_MENU: MenuSection[] = [
     ],
   },
   {
-    label: "Career Development Support",
+    label: "Career Development Support Program",
     href: null,
     children: [
       { label: "CDSP Schedule", href: "/schedule" },
@@ -89,7 +89,7 @@ const OTHER_PROGRAMS_MENU: MenuSection[] = [
     children: [],
   },
   {
-    label: "TUPAD",
+    label: "Tulong Panghanapbuhay sa Ating Disadvantaged/Displaced Workers",
     href: "/tupad",
     children: [],
   },

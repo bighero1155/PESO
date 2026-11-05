@@ -122,14 +122,15 @@ const TRUST_BADGES: TrustBadge[] = [
 // ── Hero ──────────────────────────────────────────────────────────────────────
 
 // Tweak these to taste.
-const LOGO_OPACITY = 0.75;       // 1 = solid, lower = more see-through
+const LOGO_OPACITY = 0.5;        // 1 = solid, lower = more see-through
 const HERO_OVERLAY = 0.2;        // dark tint over the photo (0 = none)
 
 function Hero() {
   const isMobile = useMediaQuery("(max-width: 768px)");
 
-  const SEAL_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 24vw, 320px)";
-  const PESO_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 24vw, 320px)";
+  // Original sizes. The PESO file has more empty padding around its art, so it's set larger to look the same size as the seal.
+  const SEAL_SIZE = isMobile ? "clamp(96px, 30vw, 150px)" : "clamp(142px, 26.8vw, 310px)";
+  const PESO_SIZE = isMobile ? "clamp(110px, 34vw, 170px)" : "clamp(180px, 34vw, 393px)";
 
   // No glow or pulsing: just the logo, slightly transparent so the Capitol shows through.
   const logoImgStyle: React.CSSProperties = {
@@ -173,7 +174,7 @@ function Hero() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          gap: isMobile ? 16 : "clamp(32px, 6vw, 96px)",
+          gap: isMobile ? 40 : "clamp(48px, 30vw, 560px)",
           width: "100%",
           padding: isMobile ? "32px 16px" : "40px 24px",
           boxSizing: "border-box",

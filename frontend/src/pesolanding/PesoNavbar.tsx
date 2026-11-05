@@ -143,7 +143,7 @@ function MobileDrawer({
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <img src={pesoLogo} alt="PESO" style={{ width: 34, height: 34, objectFit: "contain" }} />
             <div>
-              <div style={{ color: "white", fontWeight: 800, fontSize: "0.9rem", letterSpacing: 1 }}>P.E.S.O.</div>
+              <div style={{ color: "white", fontWeight: 800, fontSize: "0.9rem", letterSpacing: 1 }}>PESO</div>
               <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.52rem", letterSpacing: 0.8, textTransform: "uppercase" }}>Capiz</div>
             </div>
           </div>

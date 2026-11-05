@@ -20,7 +20,7 @@ const QUARTERLY_REPORTS: GalleryItem[] = [
   { image: "assets/LMI/Q1.jpg", alt: "", caption: "" },
   { image: "assets/LMI/Q2.jpg", alt: "", caption: "" },
   { image: "assets/LMI/Q3.jpg", alt: "", caption: "" },
-  { image: "assets/LMI/Q4.jpg", alt: "", caption: "" },
+  /**{ image: "assets/LMI/Q4.jpg", alt: "", caption: "" }, */
 ];
 
 // ── Hero ──────────────────────────────────────────────────────────────────────

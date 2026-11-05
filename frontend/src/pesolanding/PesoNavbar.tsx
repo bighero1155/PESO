@@ -385,7 +385,6 @@ function CoreServicesDropdown({ active, onActivate }: { active: boolean; onActiv
       >
         Core Services
         <span style={{ fontSize: "0.55rem", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s", marginTop: open ? -1 : 1 }}>▼</span>
-        {active && <span style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 3, background: "#f5c842", borderRadius: "2px 2px 0 0" }} />}
       </button>
 
       {/* Flat dropdown panel */}
@@ -502,7 +501,6 @@ function NavItem({ href, label, active, onClick }: { href: string; label: string
     <li style={{ display: "flex", alignItems: "stretch" }}>
       <a href={href} onClick={onClick} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} style={{ display: "flex", alignItems: "center", padding: "0 13px", color: hovered ? "white" : "rgba(255,255,255,0.88)", textDecoration: "none", fontSize: "0.8rem", fontWeight: active ? 700 : 500, whiteSpace: "nowrap", position: "relative", background: hovered ? "rgba(255,255,255,0.12)" : "transparent", transition: "all 0.2s", letterSpacing: 0.2 }}>
         {label}
-        {active && (<span style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 3, background: "#f5c842", borderRadius: "2px 2px 0 0" }} />)}
       </a>
     </li>
   );
@@ -572,7 +570,6 @@ function DoleDropdown({ active, onActivate }: { active: boolean; onActivate: () 
       >
         Recruitment Programs
         <span style={{ fontSize: "0.55rem", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s", marginTop: open ? -1 : 1 }}>▼</span>
-        {active && <span style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 3, background: "#f5c842", borderRadius: "2px 2px 0 0" }} />}
       </button>
 
       {/* Flat accordion panel */}
@@ -747,7 +744,6 @@ function YouthProgramsDropdown({ active, onActivate }: { active: boolean; onActi
       >
         Youth Employment Programs
         <span style={{ fontSize: "0.55rem", display: "inline-block", transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s", marginTop: open ? -1 : 1 }}>▼</span>
-        {active && <span style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 3, background: "#f5c842", borderRadius: "2px 2px 0 0" }} />}
       </button>
 
       {/* Flat dropdown panel */}
@@ -946,19 +942,6 @@ function OtherProgramsDropdown({
         >
           ▼
         </span>
-
-        {active && (
-          <span
-            style={{
-              position: "absolute",
-              bottom: 0,
-              left: 0,
-              right: 0,
-              height: 3,
-              background: "#f5c842",
-            }}
-          />
-        )}
       </button>
 
       <div

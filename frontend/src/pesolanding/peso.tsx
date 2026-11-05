@@ -4,6 +4,7 @@ import heroBg from "/assets/bg.jpg";
 import capizSeal from "/assets/sealofcapiz.png";
 import dpoDpsLogo from "/assets/dpodps1.jpg";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import Footer from "../pages/Footer";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -112,7 +113,7 @@ const MVM_CARDS: MVMCard[] = [
 // Trust badges shown above Mandate/Vision/Mission.
 const TRUST_BADGES: TrustBadge[] = [
   {
-    text: "The Public Employment Service Office (PESO) is a non-fee charging multi-employment service facility or entity established or accredited pursuant to Republic Act No. 8759, otherwise known as the PESO Act of 1999. The Act provides that in order to carry out full employment and equality of employment opportunities for all, and to strengthen and expand the existing employment facilitation service machinery of the government particularly at the local levels, there shall be established in all capital towns of provinces, key cities, and other strategic areas a Public Employment Service Office.",
+    text: "A Public Employment Service Office (PESO) is a non-fee charging employment and service facility maintained by local government units (LGUs), state universities and colleges (SUCs), or partner organizations in coordination with the Department of Labor and Employment (DOLE). It was established under Republic Act No. 8759 (the PESO Act of 1999) and later amended by RA No. 10691.",
   },
   {
     image: dpoDpsLogo,
@@ -360,10 +361,7 @@ function Services() {
   return (
     <section id="services" style={{ padding: isMobile ? "56px 16px" : "90px 24px", background: "white" }}>
       <div style={container}>
-        <span style={sectionLabel}>What We Offer</span>
         <h2 style={sectionTitle}>Our Program and Services</h2>
-        <p style={sectionSub}>We provide a comprehensive range of employment facilitation services to help every Filipino find decent and productive work.</p>
-
         <div style={{ marginTop: isMobile ? 32 : 52, position: "relative" }}>
           <div
             onTransitionEnd={handleTransitionEnd}
@@ -467,65 +465,6 @@ function FeaturedVideos() {
         </div>
       </div>
     </section>
-  );
-}
-
-// Footer "Government Links" — edit the label / href here.
-const GOVERNMENT_LINKS: { label: string; href: string }[] = [
-  { label: "Province of Capiz", href: "https://capiz.gov.ph/" },
-  { label: "Department of Labor and Employment", href: "https://dole.gov.ph/" },
-  { label: "TESDA", href: "https://www.tesda.gov.ph/" },
-  { label: "Department of Migrant Workers", href: "https://dmw.gov.ph/" },
-  { label: "Overseas Workers Welfare Administration", href: "https://owwa.gov.ph/" },
-];
-
-// ── Footer ────────────────────────────────────────────────────────────────────
-
-function Footer() {
-  const isMobile = useMediaQuery("(max-width: 640px)");
-  return (
-    <footer id="about" style={{ background: "#1a1d5e", color: "rgba(255,255,255,0.6)", padding: isMobile ? "40px 16px 24px" : "48px 24px 28px" }}>
-      <div style={{ maxWidth: 1100, margin: "0 auto", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(220px, 100%), 1fr))", gap: isMobile ? 32 : 40, marginBottom: isMobile ? 28 : 40 }}>
-        <div>
-          <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: isMobile ? "center" : "flex-start", gap: 14 }}>
-            <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 80 : 120, height: isMobile ? 80 : 120, objectFit: "contain", display: "block", flexShrink: 0 }} />
-            <div style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1.1rem", lineHeight: 1.3 }}>Public Employment<br />Service Office</div>
-          </div>
-        </div>
-        <div>
-          <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Government Links</h5>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: isMobile ? 4 : 8 }}>
-            {GOVERNMENT_LINKS.map(link => (
-              <li key={link.label}>
-                <a
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  // Taller hit area on phones so links are easy to tap.
-                  style={{ display: "inline-block", padding: isMobile ? "6px 0" : 0, color: "rgba(255,255,255,0.55)", textDecoration: "none", fontSize: "0.9rem" }}
-                  onMouseEnter={e => (e.currentTarget.style.color = "white")}
-                  onMouseLeave={e => (e.currentTarget.style.color = "rgba(255,255,255,0.55)")}
-                >
-                  {link.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <h5 style={{ fontSize: "0.78rem", letterSpacing: 3, textTransform: "uppercase", color: "#f5c842", marginBottom: 14 }}>Contact</h5>
-          <p style={{ fontSize: "0.9rem", lineHeight: 1.8, overflowWrap: "anywhere" }}>
-            Room 208, 2nd Floor, Provincial Capitol, Taft St., Brgy. III, Roxas City, Capiz.<br />Philippines 5800<br /><br />
-            📞 <a href="tel:+63366203550" style={{ color: "inherit", textDecoration: "none" }}>(036) 620 3550</a><br />
-            ✉️ <a href="mailto:pesocapiz@gmail.com" style={{ color: "inherit", textDecoration: "none" }}>pesocapiz@gmail.com</a><br />
-            🕐 Mon–Fri, 8:00 AM – 5:00 PM
-          </p>
-        </div>
-      </div>
-      <div style={{ maxWidth: 1100, margin: "0 auto", borderTop: "1px solid rgba(255,255,255,0.1)", paddingTop: 24, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-        <p style={{ fontSize: "0.82rem" }}>© 2026 Public Employment Service Office Capiz. All rights reserved.</p>
-      </div>
-    </footer>
   );
 }
 

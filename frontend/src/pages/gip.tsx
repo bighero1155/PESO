@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import gipHeroBg from "/assets/GIP/gip.png";
-import gipLogo from "/assets/GIP.png";
+import gipLogo from "/assets/GIP/GIP.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -49,7 +49,7 @@ export default function GipPage() {
         body { font-family: 'Source Sans 3', sans-serif; background: ${COLORS.cream}; margin: 0; }
       `}</style>
 
-      <div style={{ minHeight: "100vh", background: COLORS.cream }}>
+      <div style={{ paddingTop: 58, background: COLORS.cream }}>
 
         {/* ── Navbar (shared site navbar, same as OJT/SPES pages) ── */}
         <PesoNavbar />
@@ -57,7 +57,6 @@ export default function GipPage() {
         {/* ── Hero ── */}
         <section
           style={{
-            marginTop: 58,
             minHeight: isMobile ? "calc(60vh - 58px)" : "calc(100vh - 58px)",
             position: "relative",
             overflow: "hidden",

@@ -49,7 +49,7 @@ export default function JobStartPage() {
         body { font-family: 'Source Sans 3', sans-serif; background: ${COLORS.cream}; margin: 0; }
       `}</style>
 
-      <div style={{ minHeight: "100vh", background: COLORS.cream }}>
+      <div style={{ paddingTop: 58, background: COLORS.cream }}>
 
         {/* ── Navbar (shared site navbar, same as OJT/SPES/GIP pages) ── */}
         <PesoNavbar />
@@ -57,7 +57,6 @@ export default function JobStartPage() {
         {/* ── Hero ── */}
         <section
           style={{
-            marginTop: 58,
             minHeight: isMobile ? "calc(60vh - 58px)" : "calc(100vh - 58px)",
             position: "relative",
             overflow: "hidden",

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import gipHeroBg from "/assets/GIP/gip.png";
-import gipLogo from "/assets/GIP/GIP.png";
+import gipLogo from "/assets/GIP.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────

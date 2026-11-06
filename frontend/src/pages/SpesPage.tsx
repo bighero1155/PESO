@@ -201,20 +201,6 @@ export default function SpesPage() {
             </div>
           </div>
         </section>
-
-        {/* ── Objective strip ── */}
-        <section style={{ background: COLORS.red, padding: isMobile ? "28px 24px" : "32px 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-            <p style={{
-              color: "white", fontSize: isMobile ? "0.95rem" : "1.05rem", lineHeight: 1.7,
-              margin: 0, textAlign: "center", maxWidth: 780, marginLeft: "auto", marginRight: "auto",
-            }}>
-              <strong>Program Objective:</strong> To provide temporary employment to poor but deserving students,
-              augment their family income, and ensure that financial constraints will not prevent them from
-              pursuing or finishing their education.
-            </p>
-          </div>
-        </section>
       </div>
     </>
   );

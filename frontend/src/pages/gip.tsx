@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import gipHeroBg from "/assets/GIP/gip.png";
+import gipLogo from "/assets/GIP/GIP.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -78,91 +79,124 @@ export default function GipPage() {
               zIndex: 0,
             }}
           />
-          <div style={{ position: "absolute", inset: 0, background: "rgba(10,12,50,0.62)", zIndex: 1 }} />
+
+          {/* Green gradient overlay — sits directly in front of the background image */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: isMobile
+                ? "linear-gradient(180deg, rgba(6,50,28,0.92) 0%, rgba(14,80,44,0.85) 55%, rgba(47,138,72,0.75) 100%)"
+                : "linear-gradient(110deg, rgba(6,50,28,0.94) 0%, rgba(14,80,44,0.86) 45%, rgba(47,138,72,0.62) 100%)",
+              zIndex: 1,
+            }}
+          />
 
           <div
             style={{
               position: "relative",
               zIndex: 2,
-              maxWidth: 1000,
+              width: "100%",
+              maxWidth: 1180,
               margin: "0 auto",
-              padding: isMobile ? "72px 24px" : "90px 28px",
-              textAlign: "center",
+              padding: isMobile ? "56px 24px" : "90px 28px",
+              display: "flex",
+              flexDirection: isMobile ? "column-reverse" : "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: isMobile ? 32 : 56,
               animation: "fadeUp 0.9s ease both",
             }}
           >
-            <div style={{
-              display:      "inline-flex",
-              alignItems:   "center",
-              gap:          8,
-              background:   "rgba(245,200,66,0.12)",
-              border:       "1px solid rgba(245,200,66,0.25)",
-              borderRadius: 99,
-              padding:      "5px 14px",
-              marginBottom: 22,
-            }}>
-              <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold }}>
-                DOLE Program
-              </span>
+            {/* ── Left: text ── */}
+            <div
+              style={{
+                flex: isMobile ? "none" : "1 1 0",
+                minWidth: 0,
+                textAlign: isMobile ? "center" : "left",
+              }}
+            >
+              <div style={{
+                display:      "inline-flex",
+                alignItems:   "center",
+                gap:          8,
+                background:   "rgba(245,200,66,0.12)",
+                border:       "1px solid rgba(245,200,66,0.25)",
+                borderRadius: 99,
+                padding:      "5px 14px",
+                marginBottom: 22,
+              }}>
+                <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold }}>
+                  DOLE Program
+                </span>
+              </div>
+
+              <h1
+                style={{
+                  fontFamily: "'Playfair Display', serif",
+                  fontSize: "clamp(2.1rem, 5vw, 3.6rem)",
+                  color: "white",
+                  lineHeight: 1.15,
+                  letterSpacing: 0.5,
+                  textShadow: "0 2px 20px rgba(0,0,0,0.5)",
+                  margin: "0 0 14px",
+                }}
+              >
+                Government Internship<br />Program
+              </h1>
+
+              <p style={{
+                fontSize: "0.72rem",
+                fontWeight: 800,
+                letterSpacing: 3,
+                textTransform: "uppercase",
+                color: COLORS.gold,
+                margin: "0 0 26px",
+                textShadow: "0 1px 6px rgba(0,0,0,0.4)",
+              }}>
+                GIP — P.E.S.O. Capiz
+              </p>
+
+              <div style={{ width: 100, height: 4, background: COLORS.red, borderRadius: 2, margin: isMobile ? "0 auto 28px" : "0 0 28px" }} />
+
+              <p
+                style={{
+                  color: "rgba(255,255,255,0.88)",
+                  fontSize: "clamp(0.95rem, 1.5vw, 1.1rem)",
+                  lineHeight: 1.85,
+                  fontWeight: 300,
+                  maxWidth: 640,
+                  margin: isMobile ? "0 auto" : 0,
+                  textShadow: "0 1px 6px rgba(0,0,0,0.4)",
+                }}
+              >
+                A DOLE program that places qualified beneficiaries in government offices and
+                agencies, giving them hands-on work experience while providing much-needed
+                support to local government units and national agencies.
+              </p>
             </div>
 
-            <h1
+            {/* ── Right: logo ── */}
+            <div
               style={{
-                fontFamily: "'Playfair Display', serif",
-                fontSize: "clamp(2.1rem, 5.5vw, 4rem)",
-                color: "white",
-                lineHeight: 1.15,
-                letterSpacing: 0.5,
-                textShadow: "0 2px 20px rgba(0,0,0,0.5)",
-                marginBottom: 14,
+                flex: isMobile ? "none" : "0 0 auto",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              Government Internship<br />Program
-            </h1>
-
-            <p style={{
-              fontSize: "0.72rem",
-              fontWeight: 800,
-              letterSpacing: 3,
-              textTransform: "uppercase",
-              color: COLORS.gold,
-              margin: "0 0 26px",
-              textShadow: "0 1px 6px rgba(0,0,0,0.4)",
-            }}>
-              GIP — P.E.S.O. Capiz
-            </p>
-
-            <div style={{ width: 100, height: 4, background: COLORS.red, borderRadius: 2, margin: "0 auto 28px" }} />
-
-            <p
-              style={{
-                color: "rgba(255,255,255,0.88)",
-                fontSize: "clamp(0.95rem, 1.6vw, 1.15rem)",
-                lineHeight: 1.85,
-                fontWeight: 300,
-                maxWidth: 700,
-                margin: "0 auto 34px",
-                textShadow: "0 1px 6px rgba(0,0,0,0.4)",
-              }}
-            >
-              A DOLE program that places qualified beneficiaries in government offices and
-              agencies, giving them hands-on work experience while providing much-needed
-              support to local government units and national agencies.
-            </p>
-          </div>
-        </section>
-
-        {/* ── Objective strip ── */}
-        <section style={{ background: COLORS.red, padding: isMobile ? "28px 24px" : "32px 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-            <p style={{
-              color: "white", fontSize: isMobile ? "0.95rem" : "1.05rem", lineHeight: 1.7,
-              margin: 0, textAlign: "center", maxWidth: 780, marginLeft: "auto", marginRight: "auto",
-            }}>
-              <strong>Program Objective:</strong> To provide qualified beneficiaries with temporary
-              government work exposure, develop their skills and work values, and support the
-              operations of partner government offices and agencies.
-            </p>
+              <img
+                src={gipLogo}
+                alt="GIP Logo"
+                style={{
+                  width: isMobile ? "min(260px, 70vw)" : "clamp(320px, 38vw, 480px)",
+                  height: "auto",
+                  objectFit: "contain",
+                  display: "block",
+                  filter: "drop-shadow(0 12px 32px rgba(0,0,0,0.45))",
+                }}
+              />
+            </div>
           </div>
         </section>
 

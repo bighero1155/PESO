@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import jobstartHeroBg from "/assets/JOBSTART/jobstart.png";
+import jobstartLogo from "/assets/jobstart.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -78,92 +79,124 @@ export default function JobStartPage() {
               zIndex: 0,
             }}
           />
-          <div style={{ position: "absolute", inset: 0, background: "rgba(10,12,50,0.62)", zIndex: 1 }} />
+
+          {/* Purple gradient overlay — sits directly in front of the background image */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: isMobile
+                ? "linear-gradient(180deg, rgba(38,10,78,0.93) 0%, rgba(72,28,132,0.86) 55%, rgba(130,70,190,0.75) 100%)"
+                : "linear-gradient(110deg, rgba(38,10,78,0.94) 0%, rgba(72,28,132,0.86) 45%, rgba(130,70,190,0.62) 100%)",
+              zIndex: 1,
+            }}
+          />
 
           <div
             style={{
               position: "relative",
               zIndex: 2,
-              maxWidth: 1000,
+              width: "100%",
+              maxWidth: 1180,
               margin: "0 auto",
-              padding: isMobile ? "72px 24px" : "90px 28px",
-              textAlign: "center",
+              padding: isMobile ? "56px 24px" : "90px 28px",
+              display: "flex",
+              flexDirection: isMobile ? "column-reverse" : "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: isMobile ? 32 : 56,
               animation: "fadeUp 0.9s ease both",
             }}
           >
-            <div style={{
-              display:      "inline-flex",
-              alignItems:   "center",
-              gap:          8,
-              background:   "rgba(245,200,66,0.12)",
-              border:       "1px solid rgba(245,200,66,0.25)",
-              borderRadius: 99,
-              padding:      "5px 14px",
-              marginBottom: 22,
-            }}>
-              <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold }}>
-                DOLE Program · RA 10869
-              </span>
+            {/* ── Left: text ── */}
+            <div
+              style={{
+                flex: isMobile ? "none" : "1 1 0",
+                minWidth: 0,
+                textAlign: isMobile ? "center" : "left",
+              }}
+            >
+              <div style={{
+                display:      "inline-flex",
+                alignItems:   "center",
+                gap:          8,
+                background:   "rgba(245,200,66,0.12)",
+                border:       "1px solid rgba(245,200,66,0.25)",
+                borderRadius: 99,
+                padding:      "5px 14px",
+                marginBottom: 22,
+              }}>
+                <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold }}>
+                  DOLE Program · RA 10869
+                </span>
+              </div>
+
+              <h1
+                style={{
+                  fontFamily: "'Playfair Display', serif",
+                  fontSize: "clamp(2.1rem, 5vw, 3.6rem)",
+                  color: "white",
+                  lineHeight: 1.15,
+                  letterSpacing: 0.5,
+                  textShadow: "0 2px 20px rgba(0,0,0,0.5)",
+                  margin: "0 0 14px",
+                }}
+              >
+                JobStart<br />Philippines
+              </h1>
+
+              <p style={{
+                fontSize: "0.72rem",
+                fontWeight: 800,
+                letterSpacing: 3,
+                textTransform: "uppercase",
+                color: COLORS.gold,
+                margin: "0 0 26px",
+                textShadow: "0 1px 6px rgba(0,0,0,0.4)",
+              }}>
+                JobStart — P.E.S.O. Capiz
+              </p>
+
+              <div style={{ width: 100, height: 4, background: COLORS.red, borderRadius: 2, margin: isMobile ? "0 auto 28px" : "0 0 28px" }} />
+
+              <p
+                style={{
+                  color: "rgba(255,255,255,0.88)",
+                  fontSize: "clamp(0.95rem, 1.5vw, 1.1rem)",
+                  lineHeight: 1.85,
+                  fontWeight: 300,
+                  maxWidth: 640,
+                  margin: isMobile ? "0 auto" : 0,
+                  textShadow: "0 1px 6px rgba(0,0,0,0.4)",
+                }}
+              >
+                A DOLE youth employment facilitation program that helps Filipinos aged 18–24 bridge
+                the gap between school and work through career coaching, life skills and technical
+                training, and paid internships with private-sector employers.
+              </p>
             </div>
 
-            <h1
+            {/* ── Right: logo ── */}
+            <div
               style={{
-                fontFamily: "'Playfair Display', serif",
-                fontSize: "clamp(2.1rem, 5.5vw, 4rem)",
-                color: "white",
-                lineHeight: 1.15,
-                letterSpacing: 0.5,
-                textShadow: "0 2px 20px rgba(0,0,0,0.5)",
-                marginBottom: 14,
+                flex: isMobile ? "none" : "0 0 auto",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              JobStart<br />Philippines
-            </h1>
-
-            <p style={{
-              fontSize: "0.72rem",
-              fontWeight: 800,
-              letterSpacing: 3,
-              textTransform: "uppercase",
-              color: COLORS.gold,
-              margin: "0 0 26px",
-              textShadow: "0 1px 6px rgba(0,0,0,0.4)",
-            }}>
-              JobStart — P.E.S.O. Capiz
-            </p>
-
-            <div style={{ width: 100, height: 4, background: COLORS.red, borderRadius: 2, margin: "0 auto 28px" }} />
-
-            <p
-              style={{
-                color: "rgba(255,255,255,0.88)",
-                fontSize: "clamp(0.95rem, 1.6vw, 1.15rem)",
-                lineHeight: 1.85,
-                fontWeight: 300,
-                maxWidth: 700,
-                margin: "0 auto 34px",
-                textShadow: "0 1px 6px rgba(0,0,0,0.4)",
-              }}
-            >
-              A DOLE youth employment facilitation program that helps Filipinos aged 18–24 bridge
-              the gap between school and work through career coaching, life skills and technical
-              training, and paid internships with private-sector employers.
-            </p>
-          </div>
-        </section>
-
-        {/* ── Objective strip ── */}
-        <section style={{ background: COLORS.red, padding: isMobile ? "28px 24px" : "32px 24px" }}>
-          <div style={{ maxWidth: 1180, margin: "0 auto" }}>
-            <p style={{
-              color: "white", fontSize: isMobile ? "0.95rem" : "1.05rem", lineHeight: 1.7,
-              margin: 0, textAlign: "center", maxWidth: 780, marginLeft: "auto", marginRight: "auto",
-            }}>
-              <strong>Program Objective:</strong> To improve the employability of at-risk youth who are
-              out of school, out of work, and not in training, through free life skills and technical
-              training, one-on-one career coaching, and paid internships that lead to full-cycle
-              employment facilitation.
-            </p>
+              <img
+                src={jobstartLogo}
+                alt="JobStart Logo"
+                style={{
+                  width: isMobile ? "min(260px, 70vw)" : "clamp(320px, 38vw, 480px)",
+                  height: "auto",
+                  objectFit: "contain",
+                  display: "block",
+                  filter: "drop-shadow(0 12px 32px rgba(0,0,0,0.45))",
+                }}
+              />
+            </div>
           </div>
         </section>
 

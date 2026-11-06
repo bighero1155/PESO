@@ -11,6 +11,15 @@ import {
   SRA_CIVIL_OPTIONS,
   SRA_DISABILITY_OPTIONS,
   SRA_EMPLOYMENT_OPTIONS,
+  SRA_EMPLOYED_TYPE_OPTIONS,
+  SRA_EMPLOYED_NEEDS_DETAIL,
+  SRA_UNEMPLOYED_REASON_OPTIONS,
+  SRA_UNEMPLOYED_ABROAD,
+  SRA_UNEMPLOYED_NEEDS_DETAIL,
+  SRA_MAX_FREE_TEXT_WORDS,
+  SRA_MAX_FREE_TEXT_CHARS,
+  SRA_MAX_MONTHS_LOOKING,
+  sraCountWords,
   SRA_OFW_OPTIONS,
   SRA_FOURPS_OPTIONS,
   SRA_LANGUAGE_OPTIONS,
@@ -247,6 +256,17 @@ function SectionDivider({ title }: { title: string }) {
       <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: COLORS.red, whiteSpace: "nowrap" }}>{title}</span>
       <div style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.1)" }} />
     </div>
+  );
+}
+
+// Shows how many words were typed out of the allowed maximum, in red when over the limit.
+function WordCountHint({ value }: { value: string }) {
+  const words = sraCountWords(value);
+  const over  = words > SRA_MAX_FREE_TEXT_WORDS || value.length > SRA_MAX_FREE_TEXT_CHARS;
+  return (
+    <p style={{ margin: "5px 0 0", fontSize: "0.74rem", textAlign: "right", color: over ? COLORS.red : COLORS.mutedText, fontWeight: over ? 700 : 400 }}>
+      {words} / {SRA_MAX_FREE_TEXT_WORDS} words
+    </p>
   );
 }
 
@@ -2042,6 +2062,57 @@ export default function SraSchedulesDesign({
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => issues.includes(msg));
 
+  // Employment sub-question messages start with fixed text (see getEmploymentIssues
+  // in SraSchedules.tsx), so they are found by prefix and shown under the right field.
+  const firstIssue = (...prefixes: string[]) =>
+    issues.find(i => prefixes.some(p => i.startsWith(p)));
+
+  const employmentTypeIssue   = firstIssue("Please select your type of employment");
+  const employmentDetailIssue = firstIssue("Employment details");
+  const monthsIssue           = firstIssue("Months looking for work");
+  const unempReasonIssue      = firstIssue("Please select your reason for unemployment");
+  const unempDetailIssue      = firstIssue("Country", "Reason details");
+
+  const isEmployed   = form.employmentStatus === "Employed";
+  const isUnemployed = form.employmentStatus === "Unemployed";
+
+  const employedNeedsDetail   = SRA_EMPLOYED_NEEDS_DETAIL.includes(form.employmentType);
+  const unemployedNeedsDetail = SRA_UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
+  const isAbroad              = form.unemployedReason === SRA_UNEMPLOYED_ABROAD;
+
+  // Switching Employed / Unemployed clears the other status's answers.
+  const handleEmploymentStatusChange = (value: string) => {
+    onUpdateForm({
+      employmentStatus: value,
+      employmentType: "",
+      employmentTypeDetail: "",
+      monthsLookingForWork: "",
+      unemployedReason: "",
+      unemployedReasonDetail: "",
+    });
+  };
+
+  // Typed boxes are upper-cased like the rest of the form and never keep < or >.
+  const cleanDetail = (value: string) => value.toUpperCase().replace(/[<>]/g, "");
+
+  const detailTextareaStyle = (hasError: boolean): React.CSSProperties => ({
+    ...fieldInputStyle(hasError),
+    minHeight: 78,
+    resize: "vertical",
+    lineHeight: 1.5,
+  });
+
+  const employmentPanelStyle: React.CSSProperties = {
+    display: "flex",
+    flexDirection: "column",
+    gap: 16,
+    padding: "16px 18px",
+    borderRadius: 10,
+    background: "rgba(26,29,94,0.03)",
+    border: "1.5px solid rgba(26,29,94,0.08)",
+    animation: "expandDown 0.18s ease both",
+  };
+
   // Birthday and contact can fail in more than one way, so show whichever message applies.
   const birthdayIssue = attempted ? getBirthdayIssue(form.birthday) : null;
   const contactIssue  = issues.find(i =>
@@ -2261,7 +2332,7 @@ export default function SraSchedulesDesign({
                   {/* Employment + OFW + 4Ps */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Employment Status" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Employment status is required.") ? "Employment status is required." : undefined}>
-                      <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => onUpdateForm({ employmentStatus: e.target.value })}>
+                      <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => handleEmploymentStatusChange(e.target.value)}>
                         <option value="">Select status</option>
                         {SRA_EMPLOYMENT_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                       </select>
@@ -2279,6 +2350,116 @@ export default function SraSchedulesDesign({
                       </select>
                     </Field>
                   </div>
+
+                  {/* Employed: type of employment (+ details for Self-employed / Other) */}
+                  {isEmployed && (
+                    <div style={employmentPanelStyle}>
+                      <Field label="Type of Employment" required error={employmentTypeIssue}>
+                        <select
+                          style={fieldInputStyle(!!employmentTypeIssue)}
+                          value={form.employmentType}
+                          onChange={e => {
+                            const v = e.target.value;
+                            onUpdateForm({
+                              employmentType: v,
+                              ...(SRA_EMPLOYED_NEEDS_DETAIL.includes(v) ? {} : { employmentTypeDetail: "" }),
+                            });
+                          }}
+                        >
+                          <option value="">Select type of employment</option>
+                          {SRA_EMPLOYED_TYPE_OPTIONS.map(t => (
+                            <option key={t} value={t}>
+                              {SRA_EMPLOYED_NEEDS_DETAIL.includes(t) ? `${t} (please specify)` : t}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+
+                      {employedNeedsDetail && (
+                        <Field label="Please specify" required error={employmentDetailIssue}>
+                          <textarea
+                            style={detailTextareaStyle(!!employmentDetailIssue)}
+                            value={form.employmentTypeDetail}
+                            maxLength={SRA_MAX_FREE_TEXT_CHARS}
+                            onChange={e => onUpdateForm({ employmentTypeDetail: cleanDetail(e.target.value) })}
+                            placeholder={form.employmentType === "Self-employed" ? "E.G. SARI-SARI STORE OWNER" : "PLEASE SPECIFY YOUR TYPE OF EMPLOYMENT"}
+                          />
+                          <WordCountHint value={form.employmentTypeDetail} />
+                        </Field>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Unemployed: months looking for work + reason (+ details for Abroad / Others) */}
+                  {isUnemployed && (
+                    <div style={employmentPanelStyle}>
+                      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+                        <Field
+                          label="How long have you been looking for work? (months)"
+                          required
+                          hint={`0 to ${SRA_MAX_MONTHS_LOOKING}`}
+                          style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }}
+                          error={monthsIssue}
+                        >
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="off"
+                            maxLength={3}
+                            style={fieldInputStyle(!!monthsIssue)}
+                            value={form.monthsLookingForWork}
+                            onChange={e => onUpdateForm({ monthsLookingForWork: e.target.value.replace(/\D/g, "").slice(0, 3) })}
+                            placeholder="e.g. 6"
+                          />
+                        </Field>
+
+                        <Field label="Reason for Unemployment" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={unempReasonIssue}>
+                          <select
+                            style={fieldInputStyle(!!unempReasonIssue)}
+                            value={form.unemployedReason}
+                            onChange={e => onUpdateForm({ unemployedReason: e.target.value, unemployedReasonDetail: "" })}
+                          >
+                            <option value="">Select a reason</option>
+                            {SRA_UNEMPLOYED_REASON_OPTIONS.map(r => (
+                              <option key={r} value={r}>
+                                {r === SRA_UNEMPLOYED_ABROAD
+                                  ? `${r} \u2014 specify country`
+                                  : SRA_UNEMPLOYED_NEEDS_DETAIL.includes(r)
+                                    ? `${r}, please specify`
+                                    : r}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      </div>
+
+                      {unemployedNeedsDetail && (
+                        isAbroad ? (
+                          <Field label="Specify country" required error={unempDetailIssue}>
+                            <input
+                              style={fieldInputStyle(!!unempDetailIssue)}
+                              value={form.unemployedReasonDetail}
+                              maxLength={SRA_MAX_FREE_TEXT_CHARS}
+                              onChange={e => onUpdateForm({ unemployedReasonDetail: cleanDetail(e.target.value) })}
+                              placeholder="E.G. SAUDI ARABIA"
+                            />
+                            <WordCountHint value={form.unemployedReasonDetail} />
+                          </Field>
+                        ) : (
+                          <Field label="Please specify" required error={unempDetailIssue}>
+                            <textarea
+                              style={detailTextareaStyle(!!unempDetailIssue)}
+                              value={form.unemployedReasonDetail}
+                              maxLength={SRA_MAX_FREE_TEXT_CHARS}
+                              onChange={e => onUpdateForm({ unemployedReasonDetail: cleanDetail(e.target.value) })}
+                              placeholder="PLEASE SPECIFY YOUR REASON"
+                            />
+                            <WordCountHint value={form.unemployedReasonDetail} />
+                          </Field>
+                        )
+                      )}
+                    </div>
+                  )}
 
                   <SectionDivider title="Educational Background" />
 

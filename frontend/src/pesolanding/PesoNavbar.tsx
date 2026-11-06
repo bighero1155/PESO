@@ -1036,7 +1036,7 @@ export default function PesoNavbar() {
             <a href="#" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", padding: isMobile ? "0 12px 0 4px" : "0 20px 0 4px", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.2)", flexShrink: 0 }}>
               <img src={pesoLogo} alt="PESO" style={{ width: 40, height: 40, objectFit: "contain", display: "block", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.35))" }} />
               <div>
-                <div style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1, lineHeight: 1.1 }}>P.E.S.O.</div>
+                <div style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1, lineHeight: 1.1 }}>PESO</div>
                 <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.56rem", letterSpacing: 0.8, textTransform: "uppercase", lineHeight: 1, textAlign: "center" }}>Capiz</div>
               </div>
             </a>

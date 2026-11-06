@@ -11,6 +11,8 @@ import {
   PARTICIPANT_GROUP_OPTIONS, EMPTY_SUBMIT_FORM,
   sendCdspOtp, verifyCdspOtp, submitCdspSchedule,
 } from "./CdspSchedulePage";
+import Footer from "./Footer";
+import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
 
@@ -796,7 +798,11 @@ export default function CdspScheduleDesign({
       <style>{`@keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }`}</style>
 
       <div style={{ minHeight: "100vh", background: "#f4f4f6", fontFamily: "'Source Sans 3', sans-serif" }}>
-        <div style={{ background: PESO_NAVY, padding: isMobile ? "32px 20px 28px" : "48px 32px 40px", borderBottom: `4px solid ${PESO_GOLD}` }}>
+        {/* Shared site navbar (position: fixed, 58px tall — hero below is padded to clear it). */}
+        <PesoNavbar />
+
+        {/* Hero top padding includes +58px to clear the fixed navbar. */}
+        <div style={{ background: PESO_NAVY, padding: isMobile ? "90px 20px 28px" : "106px 32px 40px", borderBottom: `4px solid ${PESO_GOLD}` }}>
           <div style={{ maxWidth: 1100, margin: "0 auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
               <button onClick={onNavigateHome} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.1)", border: "1.5px solid rgba(255,255,255,0.25)", borderRadius: 8, padding: "7px 14px", color: "rgba(255,255,255,0.85)", fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", marginBottom: 20, letterSpacing: 0.3 }}>← Back to Home</button>
@@ -928,6 +934,9 @@ export default function CdspScheduleDesign({
 
           {isMobile && <p style={{ fontSize: "0.75rem", color: "#94a3b8", fontStyle: "italic", marginTop: 12, textAlign: "center" }}>Tap a highlighted date to view details</p>}
         </div>
+
+        {/* Shared site footer. */}
+        <Footer />
       </div>
 
       {selectedDay && eventsForDay(selectedDay).length > 0 && (

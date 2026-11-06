@@ -169,9 +169,13 @@ export default function JobStartPage() {
                   textShadow: "0 1px 6px rgba(0,0,0,0.4)",
                 }}
               >
-                A DOLE youth employment facilitation program that helps Filipinos aged 18–24 bridge
-                the gap between school and work through career coaching, life skills and technical
-                training, and paid internships with private-sector employers.
+                The JobStart Philippines (JSP) is a program of the Department of 
+                Labor and Employment (DOLE) preparing young Filipinos 
+                for employment by providing youth with career coaching, 
+                life skills and technical trainings, and  paid internships with employers.
+                Partnering with the private sector, JobStart helps employers meet their manpower needs 
+                with wellprepared, talented, and enthusiastic young Filipinos. 
+                The LGU-based Public Employment Service Office (PESO) implements the program.
               </p>
             </div>
 

@@ -169,9 +169,11 @@ export default function GipPage() {
                   textShadow: "0 1px 6px rgba(0,0,0,0.4)",
                 }}
               >
-                A DOLE program that places qualified beneficiaries in government offices and
-                agencies, giving them hands-on work experience while providing much-needed
-                support to local government units and national agencies.
+                The Government Internship Program (GIP) is a youth employability program 
+                which aims to provide 3-6 months internship opportunity for those who want 
+                to pursue a career in public service in either local or national government. 
+                GIP serves as a training ground for future government employees. 
+                It also aims to create a competitive and experienced workforce.
               </p>
             </div>
 

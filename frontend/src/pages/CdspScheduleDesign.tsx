@@ -277,9 +277,6 @@ function DayModal({ day, month, year, events, onClose, onOpenLightbox, isMobile 
               );
             })}
           </div>
-          <div style={{ padding: isMobile ? "12px 16px" : "14px 24px", borderTop: "1px solid #f0f0f4", display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
-            <button onClick={onClose} style={{ background: PESO_NAVY, color: "white", border: "none", borderRadius: 8, padding: "10px 24px", fontWeight: 700, fontSize: "0.88rem", cursor: "pointer" }}>Close</button>
-          </div>
         </div>
       </div>
     </>
@@ -315,9 +312,6 @@ function SummaryModal({ type, onClose, isMobile, events }: { type: SummaryModalT
             {type === "activities" && <ActivitiesBreakdown isMobile={isMobile} events={events} />}
             {type === "participants" && <ParticipantsBreakdown isMobile={isMobile} events={events} />}
             {type === "institutions" && <InstitutionsBreakdown isMobile={isMobile} events={events} />}
-          </div>
-          <div style={{ padding: isMobile ? "12px 16px" : "14px 24px", borderTop: "1px solid #f0f0f4", display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
-            <button onClick={onClose} style={{ background: PESO_NAVY, color: "white", border: "none", borderRadius: 8, padding: "10px 24px", fontWeight: 700, fontSize: "0.88rem", cursor: "pointer" }}>Close</button>
           </div>
         </div>
       </div>

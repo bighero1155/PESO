@@ -1,6 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import CdspScheduleDesign from "./CdspScheduleDesign";
 
 export interface ParticipantGroup {
@@ -667,7 +666,6 @@ export async function submitCdspSchedule(
 
 /** Page container: owns the calendar, modal, and fetched-data state, and hands everything to CdspScheduleDesign for rendering. */
 export default function CdspSchedule() {
-  const navigate = useNavigate();
   const today = new Date();
 
   const [year, setYear] = useState(today.getFullYear());
@@ -786,7 +784,6 @@ export default function CdspSchedule() {
       onDismissJustSubmitted={() => setJustSubmitted(false)}
       eventsForDay={eventsForDay}
       isToday={isToday}
-      onNavigateHome={() => navigate("/")}
     />
   );
 }

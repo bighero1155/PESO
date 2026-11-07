@@ -766,7 +766,6 @@ interface CdspScheduleDesignProps {
   onDismissJustSubmitted: () => void;
   eventsForDay: (day: number) => (CdspEvent & { day: number })[];
   isToday: (day: number) => boolean;
-  onNavigateHome: () => void;
 }
 
 export default function CdspScheduleDesign({
@@ -775,7 +774,7 @@ export default function CdspScheduleDesign({
   isDayUnavailable, isDateStringUnavailable,
   onPrevMonth, onNextMonth, onSelectDay, onOpenLightbox, onCloseLightbox,
   onOpenSummaryModal, onCloseSummaryModal, onOpenSubmissionModal, onCloseSubmissionModal,
-  onSubmitted, onDismissJustSubmitted, eventsForDay, isToday, onNavigateHome,
+  onSubmitted, onDismissJustSubmitted, eventsForDay, isToday,
 }: CdspScheduleDesignProps) {
 
   const summaryCardStyle: React.CSSProperties = {
@@ -804,10 +803,6 @@ export default function CdspScheduleDesign({
         {/* Hero top padding includes +58px to clear the fixed navbar. */}
         <div style={{ background: PESO_NAVY, padding: isMobile ? "90px 20px 28px" : "106px 32px 40px", borderBottom: `4px solid ${PESO_GOLD}` }}>
           <div style={{ maxWidth: 1100, margin: "0 auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
-              <button onClick={onNavigateHome} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.1)", border: "1.5px solid rgba(255,255,255,0.25)", borderRadius: 8, padding: "7px 14px", color: "rgba(255,255,255,0.85)", fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", marginBottom: 20, letterSpacing: 0.3 }}>← Back to Home</button>
-              <button onClick={onOpenSubmissionModal} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: PESO_RED, border: "none", borderRadius: 8, padding: "9px 18px", color: "white", fontSize: "0.85rem", fontWeight: 700, cursor: "pointer" }}>+ Submit a Request</button>
-            </div>
             <p style={{ color: PESO_GOLD, fontSize: "0.72rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", margin: "0 0 8px" }}>Career Development Support Program</p>
             <h1 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: isMobile ? "1.8rem" : "clamp(1.8rem, 3.5vw, 2.8rem)", margin: "0 0 10px", lineHeight: 1.2 }}>CDSP Schedule</h1>
             <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.95rem", fontWeight: 300, margin: 0, maxWidth: isMobile ? "100%" : 520 }}>
@@ -818,6 +813,12 @@ export default function CdspScheduleDesign({
 
         <div style={{ maxWidth: 1100, margin: "0 auto", padding: isMobile ? "20px 12px 0" : "32px 24px 0" }}>
           {justSubmitted && <SubmittedNotice onDismiss={onDismissJustSubmitted} />}
+          <div style={{ background: "white", borderRadius: 12, border: "1.5px solid rgba(26,29,94,0.08)", boxShadow: "0 2px 10px rgba(0,0,0,0.04)", padding: isMobile ? "18px 16px" : "22px 28px", marginBottom: isMobile ? 10 : 16, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 14 }}>
+            <p style={{ margin: 0, maxWidth: 640, fontSize: isMobile ? "0.85rem" : "0.9rem", color: "#5a5a7a", lineHeight: 1.6 }}>
+              Want PESO Capiz to visit your school or institution? Submit a request for a CDSP activity: choose your preferred date and time, the participant groups, and the topics you need, then verify your email. The admin will review your request and you'll be notified by email once it's approved.
+            </p>
+            <button onClick={onOpenSubmissionModal} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: PESO_RED, border: "none", borderRadius: 8, padding: "10px 22px", color: "white", fontSize: "0.88rem", fontWeight: 700, cursor: "pointer" }}>+ Submit a Request</button>
+          </div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr 1fr" : "repeat(3, 1fr)", gap: isMobile ? 10 : 16 }}>
             <button onClick={() => onOpenSummaryModal("activities")} style={summaryCardStyle} onMouseEnter={onSummaryHoverEnter} onMouseLeave={onSummaryHoverLeave}>
               <p style={{ fontSize: isMobile ? "1.5rem" : "1.9rem", fontWeight: 800, color: PESO_NAVY, margin: "0 0 2px", fontFamily: "'Playfair Display', serif" }}>{summary.totalActivities}</p>

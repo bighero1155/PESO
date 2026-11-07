@@ -474,7 +474,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
         <div style={{ background: "white", borderRadius: 16, width: "100%", maxWidth: 560, boxShadow: "0 24px 64px rgba(0,0,0,0.2)", overflow: "hidden", maxHeight: "90vh", display: "flex", flexDirection: "column" }}>
           <div style={{ background: PESO_RED, padding: isMobile ? "16px 18px" : "20px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
             <div>
-              <p style={{ color: PESO_GOLD, fontSize: "0.68rem", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: "0 0 3px" }}>Submit a Schedule</p>
+              <p style={{ color: PESO_GOLD, fontSize: "0.68rem", fontWeight: 700, letterSpacing: 2, textTransform: "uppercase", margin: "0 0 3px" }}>Submit a Request</p>
               <h2 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: "1.15rem", margin: 0 }}>Request a CDSP Activity</h2>
             </div>
             <button onClick={onClose} aria-label="Close" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: "50%", width: 32, height: 32, color: "white", cursor: "pointer", fontSize: "1rem", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
@@ -806,9 +806,9 @@ export default function CdspScheduleDesign({
           <div style={{ maxWidth: 1100, margin: "0 auto" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
               <button onClick={onNavigateHome} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "rgba(255,255,255,0.1)", border: "1.5px solid rgba(255,255,255,0.25)", borderRadius: 8, padding: "7px 14px", color: "rgba(255,255,255,0.85)", fontSize: "0.8rem", fontWeight: 600, cursor: "pointer", marginBottom: 20, letterSpacing: 0.3 }}>← Back to Home</button>
-              <button onClick={onOpenSubmissionModal} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: PESO_RED, border: "none", borderRadius: 8, padding: "9px 18px", color: "white", fontSize: "0.85rem", fontWeight: 700, cursor: "pointer" }}>+ Submit a Schedule</button>
+              <button onClick={onOpenSubmissionModal} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: PESO_RED, border: "none", borderRadius: 8, padding: "9px 18px", color: "white", fontSize: "0.85rem", fontWeight: 700, cursor: "pointer" }}>+ Submit a Request</button>
             </div>
-            <p style={{ color: PESO_GOLD, fontSize: "0.72rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", margin: "0 0 8px" }}>Career Development Support</p>
+            <p style={{ color: PESO_GOLD, fontSize: "0.72rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", margin: "0 0 8px" }}>Career Development Support Program</p>
             <h1 style={{ fontFamily: "'Playfair Display', serif", color: "white", fontSize: isMobile ? "1.8rem" : "clamp(1.8rem, 3.5vw, 2.8rem)", margin: "0 0 10px", lineHeight: 1.2 }}>CDSP Schedule</h1>
             <p style={{ color: "rgba(255,255,255,0.65)", fontSize: "0.95rem", fontWeight: 300, margin: 0, maxWidth: isMobile ? "100%" : 520 }}>
               Scheduled CDSP activities — click any highlighted date to view the institution, time, participants, and topics requested.

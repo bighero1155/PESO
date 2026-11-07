@@ -2,7 +2,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import CdspScheduleDesign from "./CdspScheduleDesign";
-// ── Types ────────────────────────────────────────────────────────────────────
 
 export interface ParticipantGroup {
   label: string;
@@ -16,7 +15,7 @@ export interface CdspPhoto {
 }
 
 export interface CdspEvent {
-  date: string;      // "MM-DD" repeats yearly, "YYYY-MM-DD" one-time
+  date: string;
   institution: string;
   time: string;
   participants: ParticipantGroup[];
@@ -25,14 +24,10 @@ export interface CdspEvent {
   placeholderCount: number;
 }
 
-// A PESO-blocked date (admin-managed, from the "CDSPcalendarevents" tab).
-// date is always "YYYY-MM-DD" (unlike CdspEvent.date, this never repeats yearly).
-// period marks whether the WHOLE day is blocked, or just the morning/afternoon —
-// one date can carry more than one of these rows (e.g. a separate AM and PM block).
 export interface UnavailableDate {
-  date: string;              // "YYYY-MM-DD"
+  date: string;
   period: "full" | "am" | "pm";
-  label: string;             // short reason, e.g. "Office Closed", "Job Fair" — may be blank
+  label: string;
 }
 
 export type SummaryModalType = "activities" | "participants" | "institutions";
@@ -51,21 +46,16 @@ export interface GroupBreakdownRow {
 
 export interface SubmitFormState {
   institution: string;
-  event_date: string;   // "YYYY-MM-DD"
+  event_date: string;
   time_range: string;
   teacher_name: string;
   teacher_email: string;
   teacher_contact: string;
   teacher_position: string;
-  participants: string[];   // just the group labels checked — no headcounts
+  participants: string[];
   topics: string[];
 }
 
-// ── Config ────────────────────────────────────────────────────────────────────
-
-// Single Apps Script endpoint handles OTP send/verify, submission, fetching
-// approved schedules, and fetching admin-blocked (unavailable) dates —
-// Laravel/Render is no longer in the loop for the CDSP flow.
 const CDSP_OTP_URL =
   "https://script.google.com/macros/s/AKfycbxVUdDDcjlero2CFR_8W7zPa313LMvwD08Rl-5xMyz219Yt8PA-cxezW9IgjNXdxaZ_Og/exec";
 
@@ -88,10 +78,6 @@ export const EMPTY_SUBMIT_FORM: SubmitFormState = {
   topics: [""],
 };
 
-// ── Static events (existing PESO-run activities) ──────────────────────────────
-// ✏️ HOW TO ADD/EDIT: date is "MM-DD" (yearly repeat) or "YYYY-MM-DD" (one-time).
-// See participants[]/topics[]/images[] shape in the type defs above.
-
 export const STATIC_EVENTS: CdspEvent[] = [
   {
     date: "2026-08-07",
@@ -109,17 +95,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Businesses Top 10 Skills Priorities for 2027",
       "Career advice for New Entrants to the Labor Force",
     ],
-    images: [
-      { src: "/assets/CDSP2026/bungsuannhs2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/bungsuannhs2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -156,17 +132,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Businesses Top 10 Skills Priorities for 2027",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/fuentesdrivecapsu2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -184,17 +150,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Businesses Top 10 Skills Priorities for 2027",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/tapazcapsu2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/tapazcapsu2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -212,17 +168,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Career advice for New Entrants to the Labor Force",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/sigmacapsu2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/sigmacapsu2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -240,17 +186,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Career advice for New Entrants to the Labor Force",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/dumaraocapsu2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/dumaraocapsu2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -268,17 +204,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Career advice for New Entrants to the Labor Force",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/pilarcapsu2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/pilarcapsu2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -296,17 +222,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Career advice for New Entrants to the Labor Force",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/burias2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/burias2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -324,17 +240,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Career advice for New Entrants to the Labor Force",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/mabusao2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/mabusao2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -352,17 +258,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Career advice for New Entrants to the Labor Force",
       "Resume and Job Interview Preparation",
     ],
-    images: [
-      { src: "/assets/CDSP2026/hercor2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/hercor2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -417,17 +313,7 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Businesses Top 10 Skills Priorities for 2027",
       "Career advice for New Entrants to the Labor Force",
     ],
-    images: [
-      { src: "/assets/CDSP2026/commisionernhs2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/commisionernhs2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
   {
@@ -445,22 +331,10 @@ export const STATIC_EVENTS: CdspEvent[] = [
       "Businesses Top 10 Skills Priorities for 2027",
       "Career advice for New Entrants to the Labor Force",
     ],
-    images: [
-      { src: "/assets/CDSP2026/marianonhs2026/1.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/2.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/3.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/4.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/5.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/6.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/7.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/8.JPG", alt: "" },
-      { src: "/assets/CDSP2026/marianonhs2026/9.JPG", alt: "" },
-    ],
+    images: [],
     placeholderCount: 3,
   },
 ];
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
 
 export const MONTH_NAMES = [
   "January","February","March","April","May","June",
@@ -469,6 +343,7 @@ export const MONTH_NAMES = [
 
 export const DAY_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
+/** Totals the activities, participants (female + male), and unique institutions across all events. */
 export const getOverallSummary = (events: CdspEvent[]) => {
   const totalActivities = events.length;
   const totalParticipants = events.reduce(
@@ -479,6 +354,7 @@ export const getOverallSummary = (events: CdspEvent[]) => {
   return { totalActivities, totalParticipants, uniqueInstitutions };
 };
 
+/** Turns an event date ("MM-DD" or "YYYY-MM-DD") into a readable label like "May 26, 2026". */
 export const formatEventDateLabel = (dateStr: string): string => {
   if (dateStr.length === 5) {
     const [mm, dd] = dateStr.split("-").map(Number);
@@ -488,12 +364,15 @@ export const formatEventDateLabel = (dateStr: string): string => {
   return `${MONTH_NAMES[mm - 1]} ${dd}, ${yy}`;
 };
 
+/** Returns a string key for sorting events by date; yearly ("MM-DD") events sort after dated ones. */
 export const eventSortKey = (dateStr: string): string =>
   dateStr.length === 5 ? `9999-${dateStr}` : dateStr;
 
+/** Total headcount (female + male) for a single event. */
 export const totalForEvent = (ev: CdspEvent): number =>
   ev.participants.reduce((sum, g) => sum + g.female + g.male, 0);
 
+/** Groups events by institution, counting visits and total participants, sorted A–Z. */
 export const getInstitutionBreakdown = (events: CdspEvent[]): InstitutionBreakdownRow[] => {
   const map = new Map<string, InstitutionBreakdownRow>();
   events.forEach((ev) => {
@@ -509,6 +388,7 @@ export const getInstitutionBreakdown = (events: CdspEvent[]): InstitutionBreakdo
   return Array.from(map.values()).sort((a, b) => a.institution.localeCompare(b.institution));
 };
 
+/** Sums female/male counts per participant group across all events, largest group first. */
 export const getParticipantGroupBreakdown = (events: CdspEvent[]): GroupBreakdownRow[] => {
   const map = new Map<string, GroupBreakdownRow>();
   events.forEach((ev) => {
@@ -525,6 +405,7 @@ export const getParticipantGroupBreakdown = (events: CdspEvent[]): GroupBreakdow
   return Array.from(map.values()).sort((a, b) => (b.female + b.male) - (a.female + a.male));
 };
 
+/** Returns the events that fall in the given month/year, each tagged with its day number, sorted by day. */
 export const getEventsForMonth = (
   events: CdspEvent[],
   year: number,
@@ -545,19 +426,11 @@ export const getEventsForMonth = (
   return results.sort((a, b) => a.day - b.day);
 };
 
-// ── Unavailable-dates helpers ────────────────────────────────────────────────
-// Admin-blocked dates always come back as "YYYY-MM-DD" (see CDSPcalendarevents
-// tab / getUnavailableDates in Cdsp.gs), so no "MM-DD yearly repeat" handling
-// is needed here the way it is for CdspEvent.date.
-
-// Zero-pads a calendar cell's (year, month 1-12, day) into "YYYY-MM-DD" so it
-// can be looked up against the admin-blocked dates returned by the backend.
+/** Builds a zero-padded "YYYY-MM-DD" string from year, month, and day numbers. */
 export const formatDateYMD = (year: number, month: number, day: number): string =>
   `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 
-// One date can carry more than one entry (e.g. a morning block and a separate
-// afternoon block added independently), so this maps date → every
-// UnavailableDate row for that day, not just a single reason string.
+/** Indexes the blocked dates by "YYYY-MM-DD" so a date can have several rows (e.g. separate AM and PM blocks). */
 export const buildUnavailableDateMap = (
   unavailableDates: UnavailableDate[]
 ): Map<string, UnavailableDate[]> => {
@@ -571,14 +444,13 @@ export const buildUnavailableDateMap = (
   return map;
 };
 
-// Summary used to grey out / badge a calendar cell: whether the whole day is
-// blocked, and if not, whether the morning and/or afternoon are.
 export interface DayBlockInfo {
-  full: string | null;   // reason, if the whole day is blocked
-  am: string | null;     // reason, if just the morning is blocked
-  pm: string | null;     // reason, if just the afternoon is blocked
+  full: string | null;
+  am: string | null;
+  pm: string | null;
 }
 
+/** Summarizes a date's blocks: the reason for a full-day, morning, and/or afternoon block (null if none). */
 export const getDayBlockInfo = (
   dateStr: string,
   unavailableByDate: Map<string, UnavailableDate[]>
@@ -594,10 +466,7 @@ export const getDayBlockInfo = (
   return info;
 };
 
-// Very light heuristic: does a free-text time range (e.g. "8:00 a.m. –
-// 11:00 a.m.", "1:00 p.m. – 3:00 p.m.") fall in the morning, the afternoon,
-// or straddle both? Used only to warn the submitter, not as a hard parser —
-// the backend's own guard is the real source of truth.
+/** Detects whether a typed time range (e.g. "8:00 a.m. – 11:00 a.m.") mentions AM, PM, or both. */
 const guessPeriodsInTimeRange = (timeRange: string): ("am" | "pm")[] => {
   const t = timeRange.toLowerCase();
   const hasAm = /\ba\.?m\.?\b/.test(t);
@@ -608,10 +477,10 @@ const guessPeriodsInTimeRange = (timeRange: string): ("am" | "pm")[] => {
   return periods;
 };
 
-// Checks a "YYYY-MM-DD" + the typed time range against admin-blocked dates.
-// A full-day block always wins. A morning/afternoon block only applies if the
-// typed time mentions that period — a teacher typing an afternoon slot on a
-// morning-blocked day is not stopped, and vice versa.
+/**
+ * Checks a date + typed time range against admin-blocked dates and returns the block reason, or null if free.
+ * A full-day block always applies; an AM/PM block applies only if the typed time mentions that period.
+ */
 export const getUnavailableReason = (
   dateStr: string,
   timeRange: string,
@@ -627,6 +496,7 @@ export const getUnavailableReason = (
   return null;
 };
 
+/** Returns the blocked-date rows that fall in the given month/year, tagged with their day number. */
 export const getUnavailableDatesForMonth = (
   unavailableDates: UnavailableDate[],
   year: number,
@@ -639,13 +509,7 @@ export const getUnavailableDatesForMonth = (
     .sort((a, b) => a.day - b.day);
 };
 
-// ── Drive link → embeddable image URL ───────────────────────────────────────
-// Admin pastes a normal Drive share link (e.g.
-// "https://drive.google.com/file/d/FILE_ID/view?usp=sharing") into the
-// dashboard. That form doesn't work as an <img src>, so pull the file ID out
-// and rewrite it to a Drive thumbnail URL, which does. Handles the two link
-// shapes Drive commonly hands out: /d/FILE_ID/ and ?id=FILE_ID.
-
+/** Pulls the file ID out of a Google Drive share link ("/d/FILE_ID" or "?id=FILE_ID"). */
 const extractDriveFileId = (url: string): string | null => {
   const pathMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
   if (pathMatch) return pathMatch[1];
@@ -654,29 +518,23 @@ const extractDriveFileId = (url: string): string | null => {
   return null;
 };
 
+/** Converts a Drive share link into a thumbnail URL that works in an <img>; non-Drive URLs pass through unchanged. */
 export const driveLinkToEmbedUrl = (url: string): string => {
   const fileId = extractDriveFileId(url);
   if (!fileId) return url;
   return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`;
 };
 
-// ── API: fetch approved schedules (from Apps Script / Sheets, not Laravel) ────
-
 interface ApiCdspRow {
   institution: string;
   event_date: string;
   time_range: string;
-  // The backend now returns each checked group with its real admin-entered
-  // attendance counts (female/male), falling back to 0/0 per group if the
-  // admin hasn't entered actual attendance yet. Already in ParticipantGroup
-  // shape — no conversion needed on this side anymore.
   participants: ParticipantGroup[];
   topics: string[];
-  // Comma-separated Google Drive share links the admin attached from the
-  // Master Dashboard. Converted to embeddable thumbnail URLs below.
   photos?: string[];
 }
 
+/** Fetches admin-approved schedules from Apps Script and maps them to CdspEvents (photo links become embeddable URLs). Returns [] on failure. */
 export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
   try {
     const res = await fetch(CDSP_OTP_URL, {
@@ -692,8 +550,6 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
       date: row.event_date,
       institution: row.institution,
       time: row.time_range,
-      // Already {label, female, male} from the backend — admin-entered
-      // attendance counts if present, otherwise 0/0 per checked group.
       participants: row.participants || [],
       topics: row.topics,
       images: (row.photos || []).map((url) => ({
@@ -707,17 +563,13 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
   }
 }
 
-// ── API: fetch admin-blocked (unavailable) dates ──────────────────────────────
-// Backed by handleGetUnavailableDates_ / the "CDSPcalendarevents" tab. The
-// admin manages this list from the Master Dashboard's "Unavailable Dates" tab
-// (addUnavailableDate / removeUnavailableDate) — this just reads it.
-
 interface ApiUnavailableDateRow {
   date: string;
   period?: string;
   label: string;
 }
 
+/** Fetches admin-blocked dates from Apps Script; rows without a period count as full-day blocks. Returns [] on failure. */
 export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
   try {
     const res = await fetch(CDSP_OTP_URL, {
@@ -731,8 +583,6 @@ export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
     const rows: ApiUnavailableDateRow[] = data.dates;
     return rows.map((row) => ({
       date: row.date,
-      // Rows added before this feature existed have no period column —
-      // treat those as blocking the whole day, same as before.
       period: row.period === "am" || row.period === "pm" ? row.period : "full",
       label: row.label || "",
     }));
@@ -741,10 +591,7 @@ export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
   }
 }
 
-// ── API: OTP send/verify (Apps Script) ────────────────────────────────────────
-
-// turnstileToken is the single-use Cloudflare Turnstile token from the widget;
-// the Apps Script verifies it with Cloudflare before sending any email.
+/** Asks Apps Script to email a one-time code to the teacher, verified with a Cloudflare Turnstile token. */
 export async function sendCdspOtp(
   email: string,
   turnstileToken: string
@@ -767,6 +614,7 @@ export async function sendCdspOtp(
   }
 }
 
+/** Verifies the emailed code and returns a verification token that must accompany the schedule submission. */
 export async function verifyCdspOtp(
   email: string,
   code: string
@@ -786,8 +634,7 @@ export async function verifyCdspOtp(
   }
 }
 
-// ── API: submit schedule (to Apps Script → Sheets, not Laravel/Render) ────────
-
+/** Sends the teacher's trimmed form data plus the verification token to Apps Script, which saves it to Sheets for admin approval. */
 export async function submitCdspSchedule(
   form: SubmitFormState,
   verificationToken: string
@@ -818,8 +665,7 @@ export async function submitCdspSchedule(
   }
 }
 
-// ── Root component (state + logic; rendering delegated to CdspScheduleDesign) ─
-
+/** Page container: owns the calendar, modal, and fetched-data state, and hands everything to CdspScheduleDesign for rendering. */
 export default function CdspSchedule() {
   const navigate = useNavigate();
   const today = new Date();
@@ -836,10 +682,6 @@ export default function CdspSchedule() {
   const [showSubmissionModal, setShowSubmissionModal] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
 
-  // Admin-blocked dates (PESO unavailable — "Office Closed", "Job Fair", etc.,
-  // each possibly scoped to just the morning or afternoon), fetched alongside
-  // the approved schedules so the calendar can grey/badge them and the
-  // submission form can refuse them before the backend guard even runs.
   const [unavailableDates, setUnavailableDates] = useState<UnavailableDate[]>([]);
   const [loadingUnavailableDates, setLoadingUnavailableDates] = useState(true);
 
@@ -876,33 +718,36 @@ export default function CdspSchedule() {
   ];
   while (cells.length % 7 !== 0) cells.push(null);
 
+  /** Goes back one month (wrapping to December of the previous year) and clears the selected day. */
   const prevMonth = () => {
     if (month === 1) { setMonth(12); setYear((y) => y - 1); }
     else setMonth((m) => m - 1);
     setSelectedDay(null);
   };
 
+  /** Goes forward one month (wrapping to January of the next year) and clears the selected day. */
   const nextMonth = () => {
     if (month === 12) { setMonth(1); setYear((y) => y + 1); }
     else setMonth((m) => m + 1);
     setSelectedDay(null);
   };
 
+  /** Events scheduled on a given day of the currently viewed month. */
   const eventsForDay = (day: number) => monthEvents.filter((e) => e.day === day);
+
+  /** True if the given day of the viewed month is today. */
   const isToday = (day: number) =>
     day === today.getDate() && month === today.getMonth() + 1 && year === today.getFullYear();
 
-  // Returns the full/am/pm block info for a given day in the currently-viewed
-  // month. Pass this to the calendar grid to grey out or badge the cell.
+  /** Block info (full/AM/PM) for a day of the viewed month, used to grey out calendar cells. */
   const isDayUnavailable = (day: number): DayBlockInfo =>
     getDayBlockInfo(formatDateYMD(year, month, day), unavailableByDate);
 
-  // Same check, but by raw "YYYY-MM-DD" + the typed time range (e.g. from the
-  // submission form, which isn't necessarily in the month currently shown,
-  // and needs the time to know whether an AM/PM block actually applies).
+  /** Block reason for a date + typed time from the submission form, or null if available. */
   const isDateStringUnavailable = (dateStr: string, timeRange: string): string | null =>
     getUnavailableReason(dateStr, timeRange, unavailableByDate);
 
+  /** Closes the submission modal and shows the "awaiting approval" notice. */
   const handleSubmitted = () => {
     setShowSubmissionModal(false);
     setJustSubmitted(true);
@@ -923,7 +768,6 @@ export default function CdspSchedule() {
       loadingEvents={loadingEvents}
       showSubmissionModal={showSubmissionModal}
       justSubmitted={justSubmitted}
-      // Unavailable-dates props — now AM/PM aware.
       unavailableDates={unavailableDates}
       monthUnavailableDates={monthUnavailableDates}
       loadingUnavailableDates={loadingUnavailableDates}

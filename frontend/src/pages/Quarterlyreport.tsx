@@ -9,18 +9,57 @@ interface GalleryItem {
   caption: string;
 }
 
-// ── Data ─────────────────────────────────────────────────────────────────────
+interface QuarterFolder {
+  id: string;
+  label: string; // "1st Quarter"
+  short: string; // "Q1"
+  months: string; // "January – March"
+  items: GalleryItem[];
+}
 
-/**
- * Quarterly report images (same card grid as "Program Documentation" on /ojt).
- * To add or swap a report, drop the file in /assets/QuarterlyReport/ and
- * add/edit an entry here — the grid sizes itself from this array.
- */
-const QUARTERLY_REPORTS: GalleryItem[] = [
-  { image: "assets/LMI/Q1.jpg", alt: "", caption: "" },
-  { image: "assets/LMI/Q2.jpg", alt: "", caption: "" },
-  { image: "assets/LMI/Q3.jpg", alt: "", caption: "" },
-  /**{ image: "assets/LMI/Q4.jpg", alt: "", caption: "" }, */
+// ── Data ─────────────────────────────────────────────────────────────────────
+const YEAR = new Date().getFullYear();
+
+const QUARTER_FOLDERS: QuarterFolder[] = [
+  {
+    id: "q1",
+    label: "1st Quarter",
+    short: "Q1",
+    months: "January – March",
+    items: [
+      // { image: "assets/QuarterlyReport/Q1/report-1.jpg", alt: "1st Quarter Report", caption: "1st Quarter Report" },
+    ],
+  },
+  {
+    id: "q2",
+    label: "2nd Quarter",
+    short: "Q2",
+    months: "April – June",
+    items: [
+      // { image: "assets/QuarterlyReport/Q2/report-1.jpg", alt: "2nd Quarter Report", caption: "2nd Quarter Report" },
+    ],
+  },
+  {
+    id: "q3",
+    label: "3rd Quarter",
+    short: "Q3",
+    months: "July – September",
+    items: [
+      { image: "assets/LMI/Q1.jpg", alt: "3rd Quarter Report – page 1", caption: "3rd Quarter Report – Page 1" },
+      { image: "assets/LMI/Q2.jpg", alt: "3rd Quarter Report – page 2", caption: "3rd Quarter Report – Page 2" },
+      { image: "assets/LMI/Q3.jpg", alt: "3rd Quarter Report – page 3", caption: "3rd Quarter Report – Page 3" },
+      { image: "assets/LMI/Q4.png", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
+    ],
+  },
+  {
+    id: "q4",
+    label: "4th Quarter",
+    short: "Q4",
+    months: "October – December",
+    items: [
+      // { image: "assets/QuarterlyReport/Q4/report-1.jpg", alt: "4th Quarter Report", caption: "4th Quarter Report" },
+    ],
+  },
 ];
 
 // ── Hero ──────────────────────────────────────────────────────────────────────
@@ -78,6 +117,89 @@ function QuarterlyHero() {
         </p>
       </div>
     </section>
+  );
+}
+
+// ── Folder card ───────────────────────────────────────────────────────────────
+
+function FolderCard({ folder, onClick }: { folder: QuarterFolder; onClick: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  const count = folder.items.length;
+  const empty = count === 0;
+
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      aria-label={`Open ${folder.label} folder`}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        width: "100%",
+        padding: "30px 18px 24px",
+        border: "1px solid rgba(26,29,94,0.08)",
+        borderRadius: 14,
+        background: "white",
+        cursor: "pointer",
+        boxShadow: hovered ? "0 10px 30px rgba(26,29,94,0.16)" : "0 4px 18px rgba(26,29,94,0.07)",
+        transform: hovered ? "translateY(-4px)" : "translateY(0)",
+        transition: "box-shadow 0.25s ease, transform 0.25s ease",
+        fontFamily: "'Source Sans 3', sans-serif",
+        opacity: empty ? 0.85 : 1,
+      }}
+    >
+      {/* Folder icon */}
+      <svg width="104" height="88" viewBox="0 0 104 88" aria-hidden="true">
+        <path
+          d="M6 14a8 8 0 0 1 8-8h22l10 10h44a8 8 0 0 1 8 8v52a8 8 0 0 1-8 8H14a8 8 0 0 1-8-8V14z"
+          fill={empty ? "#9a9cc0" : "#1a1d5e"}
+        />
+        <path
+          d="M6 30a8 8 0 0 1 8-8h76a8 8 0 0 1 8 8v44a8 8 0 0 1-8 8H14a8 8 0 0 1-8-8V30z"
+          fill={empty ? "#c9cbe0" : hovered ? "#e0262b" : "#c0151a"}
+          style={{ transition: "fill 0.25s ease" }}
+        />
+        <text
+          x="52"
+          y="64"
+          textAnchor="middle"
+          fontFamily="'Playfair Display', serif"
+          fontWeight="900"
+          fontSize="26"
+          fill="white"
+        >
+          {folder.short}
+        </text>
+      </svg>
+
+      <h3
+        style={{
+          fontFamily: "'Playfair Display', serif",
+          fontSize: "1.25rem",
+          color: "#1a1d5e",
+          marginTop: 18,
+          marginBottom: 4,
+        }}
+      >
+        {folder.label}
+      </h3>
+      <p style={{ fontSize: "0.85rem", color: "#5a5a7a", marginBottom: 12, fontWeight: 300 }}>
+        {folder.months} {YEAR}
+      </p>
+      <span
+        style={{
+          fontSize: "0.72rem",
+          fontWeight: 700,
+          letterSpacing: 1.5,
+          textTransform: "uppercase",
+          color: empty ? "#7a7a99" : "#c0151a",
+        }}
+      >
+        {empty ? "No reports yet" : `${count} ${count === 1 ? "file" : "files"}`}
+      </span>
+    </button>
   );
 }
 
@@ -207,30 +329,101 @@ function Lightbox({ item, onClose }: { item: GalleryItem | null; onClose: () => 
   );
 }
 
-// ── Reports gallery ───────────────────────────────────────────────────────────
+// ── Reports section (folders ↔ folder contents) ───────────────────────────────
 
 function QuarterlyGallery({ onOpen }: { onOpen: (item: GalleryItem) => void }) {
+  const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  const openFolder = QUARTER_FOLDERS.find((f) => f.id === openFolderId) ?? null;
+
   return (
-    <section style={{ padding: "80px 24px", background: "white" }}>
+    <section style={{ padding: "80px 24px", background: "white", minHeight: 420 }}>
       <div style={container}>
         <span style={sectionLabel}>Labor Market Information</span>
-        <h2 style={sectionTitle}>Quarterly Reports</h2>
-        <p style={sectionSub}>
-          Click a report to view it in full. Reports are updated at the end of every quarter.
-        </p>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
-            gap: 18,
-            marginTop: 44,
-          }}
-        >
-          {QUARTERLY_REPORTS.map((item, i) => (
-            <PhotoCard key={`qr-${i}`} item={item} onClick={() => onOpen(item)} />
-          ))}
-        </div>
+        {!openFolder ? (
+          <>
+            <h2 style={sectionTitle}>Quarterly Reports</h2>
+            <p style={sectionSub}>
+              Choose a quarter to view its reports. Reports are updated at the end of every quarter.
+            </p>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                gap: 22,
+                marginTop: 44,
+              }}
+            >
+              {QUARTER_FOLDERS.map((folder) => (
+                <FolderCard key={folder.id} folder={folder} onClick={() => setOpenFolderId(folder.id)} />
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <button
+              onClick={() => setOpenFolderId(null)}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                background: "none",
+                border: "none",
+                color: "#c0151a",
+                fontWeight: 700,
+                fontSize: "0.9rem",
+                cursor: "pointer",
+                padding: 0,
+                marginBottom: 18,
+                fontFamily: "'Source Sans 3', sans-serif",
+              }}
+            >
+              ← All quarters
+            </button>
+
+            <h2 style={sectionTitle}>
+              {openFolder.label} Report
+            </h2>
+            <p style={sectionSub}>
+              {openFolder.months} {YEAR}. Click a file to view it in full.
+            </p>
+
+            {openFolder.items.length === 0 ? (
+              <div
+                style={{
+                  marginTop: 44,
+                  padding: "56px 24px",
+                  textAlign: "center",
+                  border: "2px dashed rgba(26,29,94,0.18)",
+                  borderRadius: 14,
+                  color: "#5a5a7a",
+                  background: "#fafaff",
+                }}
+              >
+                <p style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.3rem", color: "#1a1d5e", marginBottom: 8 }}>
+                  No reports yet
+                </p>
+                <p style={{ fontSize: "0.95rem", fontWeight: 300 }}>
+                  The {openFolder.label.toLowerCase()} report will be posted here once it is published.
+                </p>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+                  gap: 18,
+                  marginTop: 44,
+                }}
+              >
+                {openFolder.items.map((item, i) => (
+                  <PhotoCard key={`${openFolder.id}-${i}`} item={item} onClick={() => onOpen(item)} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </div>
     </section>
   );

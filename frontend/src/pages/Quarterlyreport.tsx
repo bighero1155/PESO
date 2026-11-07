@@ -18,6 +18,12 @@ interface QuarterFolder {
 }
 
 // ── Data ─────────────────────────────────────────────────────────────────────
+
+/**
+ * One folder per quarter. To add a report to a quarter, drop the image in
+ * /assets/QuarterlyReport/<Q1|Q2|Q3|Q4>/ and add an entry to that quarter's
+ * `items` array below. A folder with no items shows "No reports yet".
+ */
 const YEAR = new Date().getFullYear();
 
 const QUARTER_FOLDERS: QuarterFolder[] = [
@@ -381,6 +387,34 @@ function QuarterlyGallery({ onOpen }: { onOpen: (item: GalleryItem) => void }) {
             >
               ← All quarters
             </button>
+
+            {/* Jump straight to another quarter folder */}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginBottom: 28 }}>
+              {QUARTER_FOLDERS.map((f) => {
+                const active = f.id === openFolder.id;
+                return (
+                  <button
+                    key={f.id}
+                    onClick={() => setOpenFolderId(f.id)}
+                    aria-current={active ? "true" : undefined}
+                    style={{
+                      padding: "9px 18px",
+                      borderRadius: 999,
+                      border: active ? "1px solid #c0151a" : "1px solid rgba(26,29,94,0.2)",
+                      background: active ? "#c0151a" : "white",
+                      color: active ? "white" : "#1a1d5e",
+                      fontWeight: 700,
+                      fontSize: "0.85rem",
+                      cursor: "pointer",
+                      fontFamily: "'Source Sans 3', sans-serif",
+                      transition: "background 0.2s ease, color 0.2s ease",
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
 
             <h2 style={sectionTitle}>
               {openFolder.label} Report

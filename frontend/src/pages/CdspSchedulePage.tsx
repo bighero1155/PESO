@@ -21,6 +21,7 @@ export interface CdspEvent {
   topics: string[];
   images: CdspPhoto[];
   placeholderCount: number;
+  status?: "approved" | "cancelled";
 }
 
 export interface UnavailableDate {
@@ -531,6 +532,7 @@ interface ApiCdspRow {
   participants: ParticipantGroup[];
   topics: string[];
   photos?: string[];
+  status?: string;
 }
 
 /** Fetches admin-approved schedules from Apps Script and maps them to CdspEvents (photo links become embeddable URLs). Returns [] on failure. */
@@ -556,6 +558,7 @@ export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
         alt: "",
       })),
       placeholderCount: 3,
+      status: row.status === "cancelled" ? ("cancelled" as const) : ("approved" as const),
     }));
   } catch {
     return [];
@@ -706,7 +709,8 @@ export default function CdspSchedule() {
 
   const monthEvents = getEventsForMonth(allEvents, year, month);
   const monthUnavailableDates = getUnavailableDatesForMonth(unavailableDates, year, month);
-  const summary = getOverallSummary(allEvents);
+  const activeEvents = allEvents.filter((e) => e.status !== "cancelled");
+  const summary = getOverallSummary(activeEvents);
   const firstDow = new Date(year, month - 1, 1).getDay();
   const daysInMonth = new Date(year, month, 0).getDate();
 
@@ -756,7 +760,7 @@ export default function CdspSchedule() {
       year={year}
       month={month}
       cells={cells}
-      allEvents={allEvents}
+      allEvents={activeEvents}
       monthEvents={monthEvents}
       summary={summary}
       selectedDay={selectedDay}

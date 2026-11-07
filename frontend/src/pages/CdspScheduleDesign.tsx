@@ -219,7 +219,12 @@ function DayModal({ day, month, year, events, onClose, onOpenLightbox, isMobile 
               const evMale = ev.participants.reduce((sum, g) => sum + g.male, 0);
               return (
               <div key={i} style={{ paddingBottom: i === events.length - 1 ? 0 : 20, marginBottom: i === events.length - 1 ? 0 : 20, borderBottom: i === events.length - 1 ? "none" : "1.5px solid rgba(26,29,94,0.08)" }}>
-                <h3 style={{ fontFamily: "'Playfair Display', serif", color: PESO_NAVY, fontSize: "1.1rem", margin: "0 0 14px", lineHeight: 1.3 }}>{ev.institution}</h3>
+                {ev.status === "cancelled" && (
+                  <div style={{ background: "rgba(154,154,176,0.15)", border: "1.5px solid rgba(154,154,176,0.4)", borderRadius: 8, padding: "10px 14px", marginBottom: 14, color: "#5a5a7a", fontSize: "0.82rem", fontWeight: 700, lineHeight: 1.5 }}>
+                    🚫 This activity has been cancelled by PESO Capiz.
+                  </div>
+                )}
+                <h3 style={{ fontFamily: "'Playfair Display', serif", color: ev.status === "cancelled" ? PESO_GREY : PESO_NAVY, fontSize: "1.1rem", margin: "0 0 14px", lineHeight: 1.3, textDecoration: ev.status === "cancelled" ? "line-through" : "none" }}>{ev.institution}</h3>
                 <div style={{ display: "flex", gap: 10, alignItems: "flex-start", marginBottom: 16 }}>
                   <span style={{ fontSize: "1rem" }}>🕐</span>
                   <div>
@@ -720,7 +725,7 @@ function CalendarLegend({ isMobile }: { isMobile: boolean }) {
     <div style={{ display: "flex", gap: isMobile ? 14 : 20, flexWrap: "wrap", padding: isMobile ? "8px 10px" : "10px 12px", background: "#f4f4f6", borderBottom: "1px solid #e2e8f0" }}>
       <span style={itemStyle}><span style={dotStyle(PESO_RED)} /> Completed</span>
       <span style={itemStyle}><span style={dotStyle(PESO_GREEN)} /> Upcoming / Today</span>
-      <span style={itemStyle}><span style={dotStyle(PESO_GREY)} /> Unavailable</span>
+      <span style={itemStyle}><span style={dotStyle(PESO_GREY)} /> Unavailable / Cancelled</span>
     </div>
   );
 }
@@ -851,13 +856,17 @@ export default function CdspScheduleDesign({
 
                 const dayEvs = eventsForDay(day);
                 const hasEvs = dayEvs.length > 0;
+                const allCancelled = hasEvs && dayEvs.every((e) => e.status === "cancelled");
+                const dayEvsOrdered = [...dayEvs].sort(
+                  (a, b) => (a.status === "cancelled" ? 1 : 0) - (b.status === "cancelled" ? 1 : 0)
+                );
                 const isSelected = selectedDay === day;
                 const isTod = isToday(day);
                 const isPast = isPastCellDate(year, month, day);
                 const dayBlock = isDayUnavailable(day);
                 const isFullyBlocked = !!dayBlock.full;
                 const isHalfBlocked = !isFullyBlocked && (!!dayBlock.am || !!dayBlock.pm);
-                const dotColor = isPast ? PESO_RED : PESO_GREEN;
+                const dotColor = allCancelled ? PESO_GREY : isPast ? PESO_RED : PESO_GREEN;
                 const badgeBg = isPast ? "#fff1f2" : "rgba(63,174,90,0.1)";
                 const badgeColor = isPast ? PESO_RED : "#2f8a48";
 
@@ -906,9 +915,31 @@ export default function CdspScheduleDesign({
                         {hasEvs && <span style={{ display: "block", width: isMobile ? 5 : 6, height: isMobile ? 5 : 6, borderRadius: "50%", background: dotColor }} />}
                         {hasEvs && !isMobile && (
                           <div style={{ marginTop: 4, width: "100%", overflow: "hidden" }}>
-                            {dayEvs.slice(0, 1).map((ev, idx) => (
-                              <div key={idx} title={ev.institution} style={{ background: badgeBg, color: badgeColor, fontSize: "0.6rem", fontWeight: 600, borderRadius: 3, padding: "1px 4px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", width: "100%", boxSizing: "border-box" }}>{ev.institution}</div>
-                            ))}
+                            {dayEvsOrdered.slice(0, 1).map((ev, idx) => {
+                              const cancelled = ev.status === "cancelled";
+                              return (
+                                <div
+                                  key={idx}
+                                  title={cancelled ? `Cancelled: ${ev.institution}` : ev.institution}
+                                  style={{
+                                    background: cancelled ? "#ececf1" : badgeBg,
+                                    color: cancelled ? PESO_GREY : badgeColor,
+                                    fontSize: "0.6rem",
+                                    fontWeight: 600,
+                                    borderRadius: 3,
+                                    padding: "1px 4px",
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    width: "100%",
+                                    boxSizing: "border-box",
+                                    textDecoration: cancelled ? "line-through" : "none",
+                                  }}
+                                >
+                                  {cancelled ? "Cancelled · " : ""}{ev.institution}
+                                </div>
+                              );
+                            })}
                             {dayEvs.length > 1 && <div style={{ fontSize: "0.6rem", color: "#94a3b8", fontWeight: 600, paddingLeft: 2, marginTop: 2 }}>+{dayEvs.length - 1} more</div>}
                           </div>
                         )}

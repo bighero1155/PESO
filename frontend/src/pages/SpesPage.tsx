@@ -52,8 +52,7 @@ export default function SpesPage() {
 
       <div style={{ paddingTop: 58, background: COLORS.cream }}>
 
-        <PesoNavbar />
-        <Footer />  
+        <PesoNavbar />  
 
         {/* ── Hero ── */}
         <section
@@ -201,6 +200,7 @@ export default function SpesPage() {
             </div>
           </div>
         </section>
+        <Footer />
       </div>
     </>
   );

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import spesHeroBg from "/assets/spesbg.png";
 import spesLogo from "/assets/spes.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import Footer from "./Footer";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -51,8 +52,8 @@ export default function SpesPage() {
 
       <div style={{ paddingTop: 58, background: COLORS.cream }}>
 
-        {/* ── Navbar (shared site navbar, same as OJT page) ── */}
         <PesoNavbar />
+        <Footer />  
 
         {/* ── Hero ── */}
         <section

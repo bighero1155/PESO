@@ -18,12 +18,6 @@ interface QuarterFolder {
 }
 
 // ── Data ─────────────────────────────────────────────────────────────────────
-
-/**
- * One folder per quarter. To add a report to a quarter, drop the image in
- * /assets/QuarterlyReport/<Q1|Q2|Q3|Q4>/ and add an entry to that quarter's
- * `items` array below. A folder with no items shows "No reports yet".
- */
 const YEAR = new Date().getFullYear();
 
 const QUARTER_FOLDERS: QuarterFolder[] = [
@@ -33,7 +27,10 @@ const QUARTER_FOLDERS: QuarterFolder[] = [
     short: "Q1",
     months: "January – March",
     items: [
-      // { image: "assets/QuarterlyReport/Q1/report-1.jpg", alt: "1st Quarter Report", caption: "1st Quarter Report" },
+      { image: "assets/LMI/E1.png", alt: "3rd Quarter Report – page 1", caption: "3rd Quarter Report – Page 1" },
+      { image: "assets/LMI/E2.png", alt: "3rd Quarter Report – page 2", caption: "3rd Quarter Report – Page 2" },
+      { image: "assets/LMI/E3.png", alt: "3rd Quarter Report – page 3", caption: "3rd Quarter Report – Page 3" },
+      { image: "assets/LMI/E4.png", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
     ],
   },
   {
@@ -42,7 +39,10 @@ const QUARTER_FOLDERS: QuarterFolder[] = [
     short: "Q2",
     months: "April – June",
     items: [
-      // { image: "assets/QuarterlyReport/Q2/report-1.jpg", alt: "2nd Quarter Report", caption: "2nd Quarter Report" },
+      { image: "assets/LMI/W1.jpg", alt: "3rd Quarter Report – page 1", caption: "3rd Quarter Report – Page 1" },
+      { image: "assets/LMI/W2.jpg", alt: "3rd Quarter Report – page 2", caption: "3rd Quarter Report – Page 2" },
+      { image: "assets/LMI/W3.jpg", alt: "3rd Quarter Report – page 3", caption: "3rd Quarter Report – Page 3" },
+      { image: "assets/LMI/W4.jpg", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
     ],
   },
   {

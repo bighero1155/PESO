@@ -37,6 +37,7 @@ import {
   type LraEventsStatus,
   type LraReturningApplicant,
 } from "./LraSchedules";
+import Footer from "./Footer";
 
 export interface LraSchedulesDesignProps {
   form: LraFormState;
@@ -2065,6 +2066,7 @@ export default function LraSchedulesDesign({
       `}</style>
 
       <PesoNavbar />
+      <Footer />
 
       <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "58px 0 80px" }}>
 

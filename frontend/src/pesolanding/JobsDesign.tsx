@@ -940,6 +940,7 @@ function ApplicationsClosed({
           </div>
         </div>
       </div>
+      <Footer />
     </>
   );
 }
@@ -1135,6 +1136,7 @@ export default function JobsDesign({
           )}
         </div>
       </div>
+      <Footer />
     </>
   );
 }
@@ -2652,7 +2654,6 @@ function Step2Card({
           )}
         </div>
       )}
-      <Footer />
     </>
   );
 }

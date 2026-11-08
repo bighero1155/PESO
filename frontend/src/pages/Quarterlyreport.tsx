@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import Footer from "./Footer";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -523,6 +524,7 @@ export default function QuarterlyReportPage() {
       <QuarterlyGallery onOpen={setLightboxItem} />
 
       <Lightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
+      <Footer />  
     </>
   );
 }

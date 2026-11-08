@@ -2,9 +2,9 @@ import { useState, useEffect, useRef } from "react";
 import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import pesoLogo from "/assets/peso-logo.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import { useEmailVerification } from "../../email/Emailverification";
+import Footer from "./Footer";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -387,25 +387,6 @@ const INFO_CARDS = [
     lines: ["90% Recommend", "Based on 40 Reviews", "Open Now"],
     href: "https://www.facebook.com/PESOCapiz/reviews",
     cta: "Leave a Review ↗",
-  },
-];
-
-const FAQ = [
-  {
-    q: "Is PESO's service free of charge?",
-    a: "Yes. PESO is a non-fee charging multi-employment service facility. All services including job referrals, career counseling, and job fair registration are completely free.",
-  },
-  {
-    q: "Who can avail of PESO services?",
-    a: "Any Filipino job seeker, displaced worker, student, or employer can avail of PESO services. Programs like SPES are specifically for students, while TUPAD targets informal sector workers.",
-  },
-  {
-    q: "How do I register as a job seeker?",
-    a: "You can register as a job seeker through our Job Matching and Referral service. Fill out the pre-application form with your personal information, then match your qualifications against the available vacancies. Once you submit, PESO Capiz can refer you to the positions you choose. You can also visit our office at Room 208, 2nd Floor, Provincial Capitol, Roxas City, Mon-Fri, 8:00 AM to 5:00 PM.",
-  },
-  {
-    q: "Does PESO assist with overseas employment?",
-    a: "Yes. PESO facilitates pre-departure orientations and coordinates with OWWA for Filipinos seeking legal overseas employment opportunities.",
   },
 ];
 
@@ -980,122 +961,6 @@ function MapAndForm() {
   );
 }
 
-// ── FAQ ───────────────────────────────────────────────────────────────────────
-
-function FAQSection() {
-  const isMobile = useIsMobile();
-  const [open, setOpen] = useState<number | null>(null);
-  return (
-    <section style={{
-      padding: isMobile ? "56px 16px" : "80px 24px",
-      background: "linear-gradient(160deg, #0f1240 0%, #1a1d5e 60%, #0f1240 100%)",
-      position: "relative",
-    }}>
-      <div style={{
-        position: "absolute", inset: 0,
-        backgroundImage: "radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px)",
-        backgroundSize: "28px 28px", pointerEvents: "none",
-      }} />
-      <div style={{ maxWidth: 760, margin: "0 auto", position: "relative", zIndex: 1 }}>
-        <div style={{ textAlign: "center", marginBottom: isMobile ? 32 : 48 }}>
-          <span style={{
-            display: "inline-block", fontSize: "0.72rem", fontWeight: 700,
-            letterSpacing: 4, textTransform: "uppercase", color: "#f5c842",
-            marginBottom: 12, fontFamily: "'Source Sans 3', sans-serif",
-          }}>
-            Common Questions
-          </span>
-          <h2 style={{
-            fontFamily: "'Playfair Display', serif",
-            fontSize: "clamp(1.6rem, 6vw, 2.6rem)",
-            color: "white", lineHeight: 1.2,
-          }}>
-            Frequently Asked Questions
-          </h2>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {FAQ.map((item, i) => (
-            <div
-              key={i}
-              style={{
-                background: open === i ? "rgba(245,200,66,0.08)" : "rgba(255,255,255,0.05)",
-                border: open === i ? "1.5px solid rgba(245,200,66,0.35)" : "1.5px solid rgba(255,255,255,0.1)",
-                borderRadius: 12, overflow: "hidden",
-                transition: "all 0.25s ease",
-              }}
-            >
-              <button
-                onClick={() => setOpen(open === i ? null : i)}
-                style={{
-                  width: "100%", textAlign: "left",
-                  padding: isMobile ? "16px 18px" : "18px 24px",
-                  background: "transparent", border: "none", cursor: "pointer",
-                  display: "flex", justifyContent: "space-between", alignItems: "center",
-                  gap: 16,
-                }}
-              >
-                <span style={{
-                  color: open === i ? "#f5c842" : "rgba(255,255,255,0.9)",
-                  fontSize: "0.95rem", fontWeight: 600,
-                  fontFamily: "'Source Sans 3', sans-serif",
-                  lineHeight: 1.4,
-                }}>
-                  {item.q}
-                </span>
-                <span style={{
-                  color: open === i ? "#f5c842" : "rgba(255,255,255,0.5)",
-                  fontSize: "1.2rem", flexShrink: 0,
-                  transform: open === i ? "rotate(45deg)" : "none",
-                  transition: "transform 0.25s ease",
-                }}>
-                  +
-                </span>
-              </button>
-              {open === i && (
-                <div style={{ padding: isMobile ? "0 18px 18px" : "0 24px 20px" }}>
-                  <p style={{
-                    color: "rgba(255,255,255,0.7)", fontSize: "0.92rem",
-                    lineHeight: 1.7, margin: 0,
-                    fontFamily: "'Source Sans 3', sans-serif",
-                  }}>
-                    {item.a}
-                  </p>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// ── Footer ────────────────────────────────────────────────────────────────────
-
-function ContactFooter() {
-  const isMobile = useIsMobile();
-  return (
-    <footer style={{
-      background: "#1a1d5e", color: "rgba(255,255,255,0.6)",
-      padding: isMobile ? "24px 16px" : "32px 24px",
-      fontFamily: "'Source Sans 3', sans-serif",
-    }}>
-      <div style={{
-        maxWidth: 1100, margin: "0 auto",
-        display: "flex", justifyContent: "space-between",
-        alignItems: "center", flexWrap: "wrap", gap: 12,
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <img src={pesoLogo} alt="PESO" style={{ width: 32, height: 32, objectFit: "contain" }} />
-          <span style={{ color: "rgba(255,255,255,0.7)", fontSize: "0.85rem" }}>
-            © 2026 PESO · Capiz
-          </span>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
 // ── Root ──────────────────────────────────────────────────────────────────────
 
 export default function ContactPage() {
@@ -1113,8 +978,7 @@ export default function ContactPage() {
       <ContactHero />
       <InfoCards />
       <MapAndForm />
-      <FAQSection />
-      <ContactFooter />
+      <Footer />
     </>
   );
 }

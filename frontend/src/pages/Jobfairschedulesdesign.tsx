@@ -36,6 +36,7 @@ import {
   type JobFairsStatus,
   type JobFairReturningApplicant,
 } from "./Jobfairschedules";
+import Footer from "./Footer";
 
 export interface JobFairSchedulesDesignProps {
   form: JobFairSchedulesFormState;
@@ -2577,6 +2578,7 @@ export default function JobFairSchedulesDesign({
           </div>
         )}
       </div>
+      <Footer />
     </>
   );
 }

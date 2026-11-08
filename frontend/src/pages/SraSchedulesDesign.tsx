@@ -39,6 +39,7 @@ import {
   type SraEventsStatus,
   type SraReturningApplicant,
 } from "./SraSchedules";
+import Footer from "./Footer";
 
 export interface SraSchedulesDesignProps {
   form: SraFormState;
@@ -2587,6 +2588,7 @@ export default function SraSchedulesDesign({
           </div>
         )}
       </div>
+      <Footer />
     </>
   );
 }

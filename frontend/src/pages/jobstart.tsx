@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import jobstartHeroBg from "/assets/JOBSTART/jobstart.png";
 import jobstartLogo from "/assets/jobstart.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import Footer from "./Footer";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -202,7 +203,7 @@ export default function JobStartPage() {
             </div>
           </div>
         </section>
-
+        <Footer />
       </div>
     </>
   );

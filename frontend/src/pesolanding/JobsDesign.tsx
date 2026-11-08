@@ -36,6 +36,7 @@ import {
   type ReturningApplicant,
 } from "./Jobs";
 import { useEmailVerification } from "../../email/Emailverification";
+import Footer from "../pages/Footer";
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -2651,6 +2652,7 @@ function Step2Card({
           )}
         </div>
       )}
+      <Footer />
     </>
   );
 }

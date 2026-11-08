@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import ojtHeroBg from "/assets/OJT/ojt.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import Footer from "./Footer";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -462,6 +463,7 @@ export default function OjtPage() {
       <OjtInAction onOpen={setLightboxItem} />
 
       <Lightbox item={lightboxItem} onClose={() => setLightboxItem(null)} />
+      <Footer />
     </>
   );
 }

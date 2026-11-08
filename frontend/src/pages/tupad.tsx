@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import tupadHeroBg from "/assets/TUPAD/tupad.png";
 import tupadLogo from "/assets/tupad.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
+import Footer from "./Footer";
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
 
@@ -199,7 +200,7 @@ export default function TupadPage() {
             </div>
           </div>
         </section>
-
+        <Footer />
       </div>
     </>
   );

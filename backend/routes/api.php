@@ -6,6 +6,9 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\JobApplicationController;
 use App\Http\Controllers\JobPostingController;
 use App\Http\Controllers\CdspScheduleController;
+use App\Http\Controllers\JobController;
+use App\Http\Controllers\OtpController;
+use App\Http\Controllers\JobApplicantController;
 use Illuminate\Support\Facades\Auth;
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
@@ -38,6 +41,20 @@ Route::get('/config', function () {
 Route::get('/cdsp-schedules', [CdspScheduleController::class, 'index']);
 Route::get('/cdsp-schedules/{id}', [CdspScheduleController::class, 'show']);
 Route::post('/cdsp-schedules', [CdspScheduleController::class, 'store']);
+
+// ── Shared OTP (Jobs, Job Fair, LRA, CDSP) ────────────────────────────────────
+Route::post('/otp/send', [OtpController::class, 'send'])->middleware('throttle:10,1');
+Route::post('/otp/verify', [OtpController::class, 'verify'])->middleware('throttle:20,1');
+
+// ── PESO Jobs (public, gated by OTP verificationToken) ────────────────────────
+Route::get('/jobs', [JobController::class, 'index'])->middleware('throttle:60,1');
+
+// The OTP token (scope "jobs") is checked inside each form request.
+Route::prefix('jobs')->middleware('throttle:10,1')->group(function () {
+    Route::post('/apply', [JobApplicantController::class, 'apply']);
+    Route::post('/add-positions', [JobApplicantController::class, 'addPositions']);
+    Route::post('/update-details', [JobApplicantController::class, 'updateDetails']);
+});
 
 // ── Protected ─────────────────────────────────────────────────────────────────
 Route::middleware('auth:sanctum')->group(function () {

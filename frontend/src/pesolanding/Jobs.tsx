@@ -20,8 +20,8 @@ export interface JobListing {
   description: string;
   /**
    * "YYYY-MM-DD", the last day applications are accepted (Philippine time).
-   * Empty string = the position never expires. Set by the admin in the Master
-   * Dashboard; the server (Jobs.gs) re-checks it on submit.
+   * Empty string = the position never expires. Set by the admin; the server
+   * (JobApplicantController) re-checks it on submit.
    */
   expiresOn: string;
 }
@@ -66,12 +66,12 @@ export interface JobResult {
   issues: string[];
 }
 
-/** Delivery state of one past application, from the Referral Log tab. */
+/** Delivery state of one past application (applications.referral_status). */
 export type ReferralStatus = "sent" | "failed" | "no-employer" | "";
 
 /**
- * What the server sends back after a verified email that is ALREADY in the
- * sheet (see buildApplicantSummary_ in Jobs.gs). The contact number is masked.
+ * What the server sends back after a verified email that ALREADY has an
+ * application (see JobApplicantService::summary). The contact number is masked.
  */
 export interface ReturningApplicant {
   name: string;
@@ -108,7 +108,7 @@ export const DISABILITY_OPTIONS = ["None", "Yes"];
 export const EMPLOYMENT_STATUS_OPTIONS = ["Employed", "Unemployed"];
 
 // ── Employment sub-options ────────────────────────────────────────────────────
-// These lists must match EMPLOYED_TYPE_OK / UNEMPLOYED_REASON_OK in Jobs.gs
+// These lists must match JobApplicantService (EMPLOYED_TYPES / UNEMPLOYED_REASONS)
 // exactly (same spelling, same capitalisation).
 
 export const EMPLOYED_TYPE_OPTIONS = [
@@ -143,8 +143,8 @@ export const UNEMPLOYED_REASON_OPTIONS = [
 /** Unemployed reasons that also need typed details (country for abroad, text for Others). */
 export const UNEMPLOYED_NEEDS_DETAIL = [UNEMPLOYED_ABROAD, "Others"];
 
-// Same limits as Jobs.gs (MAX_FREE_TEXT_WORDS, MAX_FREE_TEXT_CHARS,
-// MIN/MAX_MONTHS_LOOKING). Change them in both places.
+// Same limits as JobApplicantService (MAX_FREE_TEXT_WORDS, MAX_FREE_TEXT_CHARS,
+// MIN/MAX_MONTHS). Change them in both places.
 export const MAX_FREE_TEXT_WORDS = 150;
 export const MAX_FREE_TEXT_CHARS = 1000;
 export const MIN_MONTHS_LOOKING  = 0;
@@ -152,7 +152,7 @@ export const MAX_MONTHS_LOOKING  = 250;
 
 /**
  * Number of words in a typed box. Whitespace runs count as one space and the
- * ends are trimmed, exactly like clean_ + wordCount_ do on the server.
+ * ends are trimmed, exactly like the server does.
  */
 export function countWords(value: string): number {
   const t = String(value ?? "").replace(/\s+/g, " ").trim();
@@ -223,10 +223,10 @@ export const DEGREE_OPTIONS = [
 ];
 
 // ── Field limits & format rules ───────────────────────────────────────────────
-// These mirror the checks in Jobs.gs, so mistakes are caught in the browser
-// before a round trip. The server still enforces all of them. If you change a
-// number here, change it in Jobs.gs too (and the maxLength on the inputs in
-// JobsDesign.tsx comes from LIMITS).
+// These mirror the checks in the Laravel controller, so mistakes are caught in
+// the browser before a round trip. The server still enforces all of them. If
+// you change a number here, change it in JobApplicantController too (and the
+// maxLength on the inputs in JobsDesign.tsx comes from LIMITS).
 
 export const LIMITS = {
   name: 60,
@@ -253,15 +253,15 @@ export const MIN_APPLICANT_AGE = 18;
 export const MAX_APPLICANT_AGE = 100;
 
 // ── Position expiration (per job) ─────────────────────────────────────────────
-// Each position can carry its own "Expires On" date, set by the admin in the
-// Master Dashboard. A position accepts applications through the END of that day
-// (Philippine time). The server (Jobs.gs) hides expired positions and refuses
-// them on submit, so these helpers only keep the page honest while it is open
-// (for example, a position that expires at midnight while someone is filling
-// in the form). They can't be used to bypass the real check.
+// Each position can carry its own "Expires On" date. A position accepts
+// applications through the END of that day (Philippine time). The server hides
+// expired positions and refuses them on submit, so these helpers only keep the
+// page honest while it is open (for example, a position that expires at
+// midnight while someone is filling in the form). They can't be used to bypass
+// the real check.
 //
-// There is no global application deadline anymore: the page closes by itself
-// when no open positions are left (see JobsDesign).
+// There is no global application deadline: the page closes by itself when no
+// open positions are left (see JobsDesign).
 
 /** Today's date (YYYY-MM-DD) in Philippine time. */
 export function todayManila(): string {
@@ -342,25 +342,52 @@ const EMPTY_FORM: FormState = {
   consentGiven: false,
 };
 
-// ── Apps Script Web App endpoint ──────────────────────────────────────────────
-// One URL handles: getJobs, sendOtp, verifyOtp, addPositions, updateDetails,
-// and the final submission of a new application.
+// ── Laravel API ───────────────────────────────────────────────────────────────
+// Set VITE_API_URL in .env / Vercel, e.g. https://peso-sf2h.onrender.com/api
+//   GET  {API}/jobs                  open positions
+//   POST {API}/otp/send|verify       email verification (scope "jobs")
+//   POST {API}/jobs/apply            new applicant
+//   POST {API}/jobs/add-positions    returning applicant adds positions
+//   POST {API}/jobs/update-details   returning applicant changes contact/resume
 
-export const JOBS_SUBMIT_URL =
-  "https://script.google.com/macros/s/AKfycbwFYUipthBAvHaFRyHzL43XUp1l7hWkB4aAyw16Tp0aXZTvgYcYvZrg2PKbUNAvCPSxfA/exec";
+const API_BASE = (
+  (import.meta.env.VITE_API_URL as string | undefined) ?? "https://peso-sf2h.onrender.com/api"
+).replace(/\/+$/, "");
 
-// ── Fetch jobs (admin-managed, stored in the "Jobs" sheet tab) ────────────────
+export const JOBS_API = `${API_BASE}/jobs`;
+export const OTP_API  = `${API_BASE}/otp`;
+
+const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
+
+/** POST to /api/jobs/<path>. Always resolves; never throws. */
+async function postJobs(
+  path: "apply" | "add-positions" | "update-details",
+  body: unknown
+): Promise<{ success: boolean; error?: string; returningApplicant?: unknown }> {
+  try {
+    const res  = await fetch(`${JOBS_API}/${path}`, {
+      method: "POST",
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => null);
+
+    if (data?.success) return data;
+    // Laravel sends { error } for our messages and { message } for throttling / framework errors.
+    return { success: false, error: data?.error || data?.message || "Something went wrong. Please try again." };
+  } catch {
+    return { success: false, error: "Network error — please check your connection and try again." };
+  }
+}
+
+// ── Fetch jobs (admin-managed, stored in the job_listings table) ──────────────
 // The server only returns OPEN jobs (switched on and not expired) and never
 // includes employer emails.
 
 export async function fetchJobs(): Promise<JobListing[]> {
-  const res = await fetch(JOBS_SUBMIT_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "getJobs" }),
-  });
-  const data = await res.json();
-  if (!data.success) throw new Error(data.error || "Could not load available positions.");
+  const res  = await fetch(JOBS_API, { headers: { Accept: "application/json" } });
+  const data = await res.json().catch(() => null);
+  if (!data?.success) throw new Error(data?.error || data?.message || "Could not load available positions.");
 
   return (data.jobs as JobListing[]).map(j => ({
     ...j,
@@ -376,7 +403,7 @@ export async function fetchJobs(): Promise<JobListing[]> {
 }
 
 // ── Returning applicant: parse the server summary ────────────────────────────
-// The summary arrives from the server (verifyOtp, addPositions, updateDetails).
+// The summary arrives from the server (otp/verify, add-positions, update-details).
 // This turns anything unexpected into safe values so the card never crashes.
 
 export function normalizeReturningApplicant(raw: unknown): ReturningApplicant | null {
@@ -412,7 +439,7 @@ export function normalizeReturningApplicant(raw: unknown): ReturningApplicant | 
 
 // ── Payload builder ───────────────────────────────────────────────────────────
 // Only job IDS are sent. The server looks up company/position/employer email
-// from the Jobs sheet itself, so the browser can't spoof them.
+// from the database itself, so the browser can't spoof them.
 //
 // Only the employment answers that belong to the chosen status are sent. The
 // server ignores the rest anyway; this just keeps the request clean.
@@ -459,6 +486,8 @@ export function buildSubmissionPayload(
     skills: form.skills,
     resumeLink: form.resumeLink.trim(),
     chosenJobIds,
+    // The server requires this and stores consent_given_at.
+    consentGiven: form.consentGiven,
   };
 }
 
@@ -469,24 +498,13 @@ export async function submitApplication(
   chosenJobIds: string[],
   verificationToken: string
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    const res = await fetch(JOBS_SUBMIT_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(buildSubmissionPayload(form, chosenJobIds, verificationToken)),
-    });
-    const data = await res.json();
-
-    if (data.success) return { success: true };
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
+  const r = await postJobs("apply", buildSubmissionPayload(form, chosenJobIds, verificationToken));
+  return { success: r.success, error: r.error };
 }
 
 // ── Returning applicant: add positions / update details ──────────────────────
 // Both calls need the email-verification token. Neither one re-sends the whole
-// form: the server reuses what is already in the applicant's row.
+// form: the server reuses what is already saved for the applicant.
 
 export interface ReturningResult {
   success: boolean;
@@ -494,54 +512,45 @@ export interface ReturningResult {
   returningApplicant?: ReturningApplicant | null;
 }
 
-async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
-  try {
-    const res = await fetch(JOBS_SUBMIT_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-
-    if (data.success) {
-      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
-    }
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
+async function postReturning(
+  path: "add-positions" | "update-details",
+  body: Record<string, unknown>
+): Promise<ReturningResult> {
+  const r = await postJobs(path, body);
+  if (!r.success) return { success: false, error: r.error };
+  return { success: true, returningApplicant: normalizeReturningApplicant(r.returningApplicant) };
 }
 
-/** Adds NEW positions to an existing applicant's row (and emails only those employers). */
+/** Adds NEW positions to an existing applicant (and emails only those employers). */
 export function addPositionsRequest(
   email: string,
   verificationToken: string,
   chosenJobIds: string[],
-  skills: string[]
+  skills: string[],
+  consentGiven: boolean
 ): Promise<ReturningResult> {
-  return postReturning({
-    action: "addPositions",
+  return postReturning("add-positions", {
     email: email.trim(),
     verificationToken,
     chosenJobIds,
     skills,
+    consentGiven,
   });
 }
 
-/** Changes only the contact number and/or the resume link on the applicant's row. */
+/** Changes only the contact number and/or the resume link. */
 export function updateDetailsRequest(
   email: string,
   verificationToken: string,
   patch: { contact?: string; resumeLink?: string }
 ): Promise<ReturningResult> {
   const body: Record<string, unknown> = {
-    action: "updateDetails",
     email: email.trim(),
     verificationToken,
   };
   if (patch.contact)    body.contact = patch.contact.trim();
   if (patch.resumeLink) body.resumeLink = patch.resumeLink.trim();
-  return postReturning(body);
+  return postReturning("update-details", body);
 }
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -601,8 +610,8 @@ export function findLikelyDomainTypo(value: string): string | null {
 
 /**
  * Google Drive / Docs link that points at a real file or folder. Same rule as
- * isDriveLink_ in Jobs.gs: https only, a Drive/Docs host, a file or folder id of
- * at least 10 characters, no spaces, and no longer than LIMITS.resume.
+ * JobApplicantService::isDriveLink: https only, a Drive/Docs host, a file or
+ * folder id of at least 10 characters, no spaces, and no longer than LIMITS.resume.
  */
 export function isValidGDriveLink(value: string): boolean {
   const v = value.trim();
@@ -861,8 +870,8 @@ export function getJobIssues(job: JobListing, form: FormState): string[] {
 
 /**
  * First problem found when a returning applicant picks positions. The server
- * checks all of this again (education comes from the saved row there); this
- * only saves a round trip and gives a clear message.
+ * checks all of this again (education comes from the saved applicant there);
+ * this only saves a round trip and gives a clear message.
  */
 export function getReturningIssue(
   jobs: JobListing[],
@@ -910,9 +919,9 @@ export function getMatchPercent(job: JobListing, form: FormState): number {
 // ── localStorage helpers ──────────────────────────────────────────────────────
 // Only the form draft and the current step are saved in the browser (with email,
 // contact and address left out). Which positions someone already applied to is
-// NOT stored here: Jobs.gs knows it from the sheet (by email), so it can't be
-// bypassed by clearing browser data. After a successful submission the whole
-// draft is wiped.
+// NOT stored here: the server knows it from the database (by email), so it
+// can't be bypassed by clearing browser data. After a successful submission the
+// whole draft is wiped.
 
 // Old key from earlier versions. It is never read or written now; it is only
 // removed in clearAllDraft so nothing is left behind in browsers that have it.
@@ -969,7 +978,7 @@ export default function Jobs() {
   const [submitError, setSubmitError]     = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
-  // Admin-managed jobs, loaded from Apps Script (open positions only).
+  // Admin-managed jobs, loaded from the Laravel API (open positions only).
   const [jobs, setJobs]                   = useState<JobListing[]>([]);
   const [jobsLoading, setJobsLoading]     = useState(true);
   const [jobsError, setJobsError]         = useState<string | null>(null);
@@ -1249,7 +1258,13 @@ export default function Jobs() {
     }
 
     setSubmitting(true);
-    const result = await addPositionsRequest(form.email, verificationToken, newJobIds, form.skills);
+    const result = await addPositionsRequest(
+      form.email,
+      verificationToken,
+      newJobIds,
+      form.skills,
+      form.consentGiven
+    );
     setSubmitting(false);
 
     if (result.success) {

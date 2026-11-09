@@ -40,4 +40,7 @@ return [
     'otp' => [
         'secret' => env('OTP_SECRET'),
     ],
+    'turnstile' => [
+        'secret' => env('TURNSTILE_SECRET_KEY'),
+    ],
 ];

@@ -8,7 +8,7 @@ return [
     // Comma-separated list in .env (see section 4).
     'allowed_origins' => array_values(array_filter(array_map(
         'trim',
-        explode(',', env('CORS_ALLOWED_ORIGINS', 'https://pesocapiz.vercel.app'))
+        explode(',', env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173'))
     ))),
 
     'allowed_origins_patterns' => [],

@@ -14,7 +14,7 @@ const dispatchLoading = (isLoading: boolean) => {
 };
 
 const API_BASE_URL =
-  (import.meta.env.VITE_API_URL || "https://peso-sf2h.onrender.com") + "/api";
+  (import.meta.env.VITE_API_URL || "http://localhost:5173/") + "/api";
 
 // Create axios instance WITH baseURL set up front
 const AxiosInstance = axios.create({

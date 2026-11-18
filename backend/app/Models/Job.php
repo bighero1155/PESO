@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class Job extends Model
 {
@@ -32,8 +33,8 @@ class Job extends Model
 
     protected static function booted(): void
     {
-        static::saved(fn () => Cache::forget(self::PUBLIC_CACHE_KEY));
-        static::deleted(fn () => Cache::forget(self::PUBLIC_CACHE_KEY));
+        static::saved(fn () => DB::afterCommit(fn () => Cache::forget(self::PUBLIC_CACHE_KEY)));
+        static::deleted(fn () => DB::afterCommit(fn () => Cache::forget(self::PUBLIC_CACHE_KEY)));
     }
 
     public function applications(): HasMany

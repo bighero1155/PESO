@@ -2,18 +2,6 @@
 
 return [
 
-    /*
-    |--------------------------------------------------------------------------
-    | Third Party Services
-    |--------------------------------------------------------------------------
-    |
-    | This file is for storing the credentials for third party services such
-    | as Mailgun, Postmark, AWS and more. This file provides the de facto
-    | location for this type of information, allowing packages to have
-    | a conventional file to locate the various service credentials.
-    |
-    */
-
     'postmark' => [
         'token' => env('POSTMARK_TOKEN'),
     ],
@@ -39,8 +27,16 @@ return [
     ],
     'otp' => [
         'secret' => env('OTP_SECRET'),
+        // false = skip the Turnstile check (set true once the widget works)
+        'require_turnstile' => env('OTP_REQUIRE_TURNSTILE', false),
     ],
     'turnstile' => [
         'secret' => env('TURNSTILE_SECRET_KEY'),
+    ],
+    'relay' => [
+        'url'       => env('RELAY_URL'),
+        'secret'    => env('RELAY_SECRET'),
+        'verify'    => env('RELAY_SSL_VERIFY', true),
+        'ca_bundle' => env('RELAY_CA_BUNDLE'),
     ],
 ];

@@ -17,11 +17,13 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 /**
- * Replaces doPostJobs / doAddPositions / doUpdateDetails from Jobs.gs.
- * Every endpoint: clean input -> check OTP token -> validate -> do the work.
+ * Applicant submission (replaces doPostJobs / doAddPositions / doUpdateDetails from Jobs.gs).
+ * Every endpoint: clean input -> check OTP token (scope "jobs") -> validate -> do the work.
  */
 class JobApplicantController extends Controller
 {
+    private const OTP_SCOPE = 'jobs';
+
     private const DUPLICATE_EMAIL_ERROR =
         'This email already has an application. Please verify your email again to see your past application and add new positions.';
 
@@ -83,9 +85,14 @@ class JobApplicantController extends Controller
             throw $e;
         }
 
-        $this->jobs->sendReferrals($applicant, $applications);
+        $this->sendReferralsAfterResponse($applicant, $applications);
 
-        return response()->json(['success' => true]);
+        // The frontend switches to "returning" mode with this, so a second
+        // submit in the same visit goes through add-positions.
+        return response()->json([
+            'success'            => true,
+            'returningApplicant' => $this->jobs->summary($applicant->fresh()),
+        ]);
     }
 
     // ── POST /api/jobs/add-positions : RETURNING applicant ────────────────────
@@ -137,7 +144,7 @@ class JobApplicantController extends Controller
             throw $e;
         }
 
-        $this->jobs->sendReferrals($applicant, $applications);
+        $this->sendReferralsAfterResponse($applicant, $applications);
 
         return response()->json([
             'success'            => true,
@@ -179,6 +186,20 @@ class JobApplicantController extends Controller
         ]);
     }
 
+    // ── Emails ────────────────────────────────────────────────────────────────
+
+    /**
+     * Sends the employer + confirmation emails AFTER the response has gone out,
+     * so the applicant is not kept waiting on the mail relay. sendReferrals()
+     * never throws and records the result on each application.
+     *
+     * @param Collection<int, Application> $applications
+     */
+    private function sendReferralsAfterResponse(Applicant $applicant, Collection $applications): void
+    {
+        app()->terminating(fn () => $this->jobs->sendReferrals($applicant, $applications));
+    }
+
     // ── Request guard + validation ────────────────────────────────────────────
 
     /** Cleans the body, then requires a valid OTP token (scope "jobs") for that email. */
@@ -187,7 +208,7 @@ class JobApplicantController extends Controller
         $data  = J::cleanInput($request->all());
         $token = $data['verificationToken'] ?? null;
 
-        if (! $this->otp->isVerifiedToken((string) ($data['email'] ?? ''), 'jobs', is_string($token) ? $token : null)) {
+        if (! $this->otp->isVerifiedToken((string) ($data['email'] ?? ''), self::OTP_SCOPE, is_string($token) ? $token : null)) {
             J::refuse(J::NO_VERIFY_MESSAGE, 401);
         }
 

@@ -17,6 +17,7 @@ class Applicant extends Model
         'skills' => 'array',
         'months_looking_for_work' => 'integer',
         'education_rank' => 'integer',
+        'consent_given_at' => 'datetime',
     ];
 
     public function applications(): HasMany

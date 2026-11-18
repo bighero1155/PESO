@@ -3,70 +3,38 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\OtpService;
+use App\Services\TurnstileService;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    /**
-     * Legacy link-based verification email — no longer called by register(),
-     * kept in case anything else still references it.
-     */
-    private function sendVerificationEmailViaRelay(User $user): void
-    {
-        $verificationUrl = URL::temporarySignedRoute(
-            'verification.verify',
-            now()->addMinutes(60),
-            ['id' => $user->user_id, 'hash' => sha1($user->email)]
-        );
+    /** OtpService scope for the admin's emailed login code. */
+    private const ADMIN_OTP_SCOPE = 'admin_login';
 
-        try {
-            Http::timeout(10)->post(env('RELAY_URL'), [
-                'secret' => env('RELAY_SECRET'),
-                'action' => 'sendVerification',
-                'email'  => $user->email,
-                'name'   => $user->first_name,
-                'link'   => $verificationUrl,
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('Verification email relay failed: ' . $e->getMessage());
-        }
+    /** OtpService scope for employer email verification (register + verify later). */
+    private const EMPLOYER_OTP_SCOPE = 'employer-register';
+
+    /** How long the admin has to enter the emailed code after the password step. */
+    private const LOGIN_CHALLENGE_TTL = 600;
+
+    public function __construct(
+        private OtpService $otp,
+        private TurnstileService $turnstile
+    ) {
     }
 
     /**
-     * Asks the Apps Script relay to confirm a registration OTP token is
-     * genuine and unexpired. The relay owns the HMAC secret used to sign
-     * the token (issued by its verifyOtp action) — Laravel never needs to
-     * know that secret, it just asks the relay to check.
-     *
-     * Fails CLOSED (returns false) on any relay error — unlike the email
-     * send, a broken check here must never let an unverified email through.
+     * Employer login (password -> token). The admin can NOT sign in here: the
+     * admin goes through adminLogin() + verifyLoginOtp() so the emailed code
+     * can't be skipped.
      */
-    private function verifyRegistrationOtp(string $email, string $token): bool
-    {
-        try {
-            $response = Http::timeout(10)->post(env('RELAY_URL'), [
-                'secret' => env('RELAY_SECRET'),
-                'action' => 'verifyRegistrationToken',
-                'email'  => $email,
-                'token'  => $token,
-            ]);
-
-            $data = $response->json();
-
-            return (bool) ($data['success'] ?? false) && (bool) ($data['valid'] ?? false);
-        } catch (\Throwable $e) {
-            Log::error('Registration OTP verification relay failed: ' . $e->getMessage());
-            return false;
-        }
-    }
-
     public function login(Request $request)
     {
         $request->validate([
@@ -74,32 +42,154 @@ class AuthController extends Controller
             'password'   => 'required|string',
         ]);
 
-        $field = filter_var($request->identifier, FILTER_VALIDATE_EMAIL)
-            ? 'email'
-            : 'username';
+        $user = $this->findByIdentifier((string) $request->identifier);
 
-        $identifier = $field === 'username'
-            ? strtolower($request->identifier)
-            : $request->identifier;
-
-        $user = User::where($field, $identifier)->first();
-
-        if (!$user || !Hash::check($request->password, $user->password)) {
+        if (! $user || ! Hash::check($request->password, $user->password)) {
             throw ValidationException::withMessages([
                 'identifier' => ['The provided credentials are incorrect.'],
             ]);
         }
 
-        // Block unverified users (admins bypass this). Should no longer be
-        // reachable for new registrations since register() now requires a
-        // verified OTP token before the account is even created — kept as
-        // a safety net for any pre-existing unverified accounts.
-        if ($user->role !== 'admin' && is_null($user->email_verified_at)) {
+        if ($user->role === 'admin') {
+            throw ValidationException::withMessages([
+                'identifier' => ['Administrators must sign in from the admin login page.'],
+            ]);
+        }
+
+        // Only employers (and the admin, handled above) have accounts.
+        if ($user->role !== 'employer') {
+            throw ValidationException::withMessages([
+                'identifier' => ['The provided credentials are incorrect.'],
+            ]);
+        }
+
+        if (is_null($user->email_verified_at)) {
             return response()->json([
                 'message'    => 'Please verify your email before logging in. Check your inbox.',
                 'unverified' => true,
                 'email'      => $user->email,
             ], 403);
+        }
+
+        return $this->issueToken($user);
+    }
+
+    /**
+     * Admin login, step 1: password (+ Turnstile). If it is right, a 6-digit
+     * code is emailed and NO token is issued yet. The reply carries a
+     * short-lived encrypted "challenge" that comes back, with the code, to
+     * verifyLoginOtp().
+     */
+    public function adminLogin(Request $request)
+    {
+        $request->validate([
+            'identifier'     => 'required|string',
+            'password'       => 'required|string',
+            'turnstileToken' => 'nullable|string|max:2048',
+        ]);
+
+        // Bot check first (only enforced when OTP_REQUIRE_TURNSTILE=true).
+        if (
+            config('services.otp.require_turnstile', false)
+            && ! $this->turnstile->verify((string) $request->input('turnstileToken'), $request->ip())
+        ) {
+            throw ValidationException::withMessages([
+                'identifier' => [TurnstileService::FAILED_MESSAGE],
+            ]);
+        }
+
+        $user = $this->findByIdentifier((string) $request->identifier);
+
+        if (! $user || $user->role !== 'admin' || ! Hash::check($request->password, $user->password)) {
+            throw ValidationException::withMessages([
+                'identifier' => ['The provided credentials are incorrect.'],
+            ]);
+        }
+
+        $sent = $this->otp->send(
+            $user->email,
+            self::ADMIN_OTP_SCOPE,
+            'PESO Capiz admin login',
+            null,
+            $request->ip(),
+            false // Turnstile was already checked above
+        );
+
+        if (! ($sent['success'] ?? false)) {
+            return response()->json(['error' => $sent['error'] ?? OtpService::SEND_FAILED], 429);
+        }
+
+        return response()->json([
+            'requiresOtp' => true,
+            'challenge'   => $this->makeLoginChallenge($user),
+            'email'       => $this->maskEmail($user->email),
+        ]);
+    }
+
+    /** Step 2 of admin login: the emailed code + the challenge from step 1 -> token. */
+    public function verifyLoginOtp(Request $request)
+    {
+        $request->validate([
+            'challenge' => 'required|string|max:2048',
+            'code'      => 'required|string|max:12',
+        ]);
+
+        $user = $this->userFromChallenge((string) $request->challenge);
+
+        if (! $user) {
+            return response()->json([
+                'error'   => 'Your login session expired. Please sign in again.',
+                'expired' => true,
+            ], 422);
+        }
+
+        $result = $this->otp->verify($user->email, self::ADMIN_OTP_SCOPE, (string) $request->code);
+
+        if (! ($result['success'] ?? false)) {
+            return response()->json(['error' => $result['error'] ?? 'Incorrect or expired code.'], 422);
+        }
+
+        return $this->issueToken($user);
+    }
+
+    /** Emails a fresh admin code (the OtpService cooldown and hourly limits still apply). */
+    public function resendLoginOtp(Request $request)
+    {
+        $request->validate([
+            'challenge' => 'required|string|max:2048',
+        ]);
+
+        $user = $this->userFromChallenge((string) $request->challenge);
+
+        if (! $user) {
+            return response()->json([
+                'error'   => 'Your login session expired. Please sign in again.',
+                'expired' => true,
+            ], 422);
+        }
+
+        $sent = $this->otp->send($user->email, self::ADMIN_OTP_SCOPE, 'PESO Capiz admin login', null, $request->ip(), false);
+
+        if (! ($sent['success'] ?? false)) {
+            return response()->json(['error' => $sent['error'] ?? OtpService::SEND_FAILED], 429);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    private function findByIdentifier(string $identifier): ?User
+    {
+        $identifier = trim($identifier);
+        $field      = filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+
+        return User::where($field, strtolower($identifier))->first();
+    }
+
+    private function issueToken(User $user)
+    {
+        // One live admin session at a time: signing in again revokes older tokens.
+        if ($user->role === 'admin') {
+            $user->tokens()->delete();
         }
 
         $user->update(['last_login_at' => now()]);
@@ -110,6 +200,47 @@ class AuthController extends Controller
         ]);
     }
 
+    /** Encrypted + expiring proof that this person just passed the password step. */
+    private function makeLoginChallenge(User $user): string
+    {
+        return Crypt::encryptString(json_encode([
+            'uid' => $user->getKey(),
+            'exp' => time() + self::LOGIN_CHALLENGE_TTL,
+        ]));
+    }
+
+    private function userFromChallenge(string $challenge): ?User
+    {
+        try {
+            $data = json_decode(Crypt::decryptString($challenge), true);
+        } catch (DecryptException $e) {
+            return null;
+        }
+
+        if (! is_array($data) || ! isset($data['uid'], $data['exp']) || (int) $data['exp'] < time()) {
+            return null;
+        }
+
+        $user = User::find($data['uid']);
+
+        return ($user && $user->role === 'admin') ? $user : null;
+    }
+
+    /** "alexvincent@gmail.com" -> "a*********@gmail.com" */
+    private function maskEmail(string $email): string
+    {
+        [$name, $domain] = array_pad(explode('@', $email, 2), 2, '');
+
+        return substr($name, 0, 1) . str_repeat('*', max(1, strlen($name) - 1)) . '@' . $domain;
+    }
+
+    /**
+     * Public registration is for EMPLOYERS only. The admin account comes from
+     * the seeder and can never be created here.
+     *
+     * The page first calls POST /api/otp/send and /api/otp/verify with scope
+     * "employer-register", then sends the returned token as verificationToken.
+     */
     public function register(Request $request)
     {
         $request->validate([
@@ -123,36 +254,33 @@ class AuthController extends Controller
             'section'            => 'nullable|string|max:55',
             'school'             => 'nullable|string|max:255',
             'email'              => 'required|email|unique:users,email',
-            'password'           => 'required|string',
-            'role'               => 'nullable|in:applicant,employer,admin',
+            'password'           => 'required|string|min:8',
+            'role'               => 'nullable|in:employer',
             'verificationToken'  => 'required|string',
         ]);
 
-        // Email OTP must have already been verified via the relay's
-        // sendOtp/verifyOtp actions (called directly from Register.tsx).
-        // This confirms that token before ever touching the database.
-        if (!$this->verifyRegistrationOtp($request->email, $request->verificationToken)) {
+        $email = strtolower(trim((string) $request->email));
+
+        if (! $this->otp->isVerifiedToken($email, self::EMPLOYER_OTP_SCOPE, (string) $request->verificationToken)) {
             throw ValidationException::withMessages([
                 'email' => ['Your email verification has expired or is invalid. Please verify your email again.'],
             ]);
         }
 
-        $username = strtolower($request->username);
-
-        $user = User::create([
+        User::create([
             'first_name'        => $request->first_name,
             'middle_name'       => $request->middle_name,
             'last_name'         => $request->last_name,
             'age'               => $request->age,
             'address'           => $request->address,
             'contact_number'    => $request->contact_number,
-            'username'          => $username,
+            'username'          => strtolower($request->username),
             'section'           => $request->section,
             'school'            => $request->school,
-            'email'             => $request->email,
+            'email'             => $email,
             'password'          => Hash::make($request->password),
-            'role'              => $request->role ?? 'applicant',
-            'email_verified_at' => now(), // OTP already proved this — account is verified on creation
+            'role'              => 'employer',
+            'email_verified_at' => now(), // OTP already proved this
         ]);
 
         return response()->json([
@@ -160,47 +288,10 @@ class AuthController extends Controller
         ], 201);
     }
 
-    public function resendVerification(Request $request)
-    {
-        // Legacy link-based resend — no longer reachable from the new OTP
-        // flow (unverified accounts are never created now), kept only for
-        // any pre-existing unverified users.
-        $request->validate([
-            'email' => 'required|email',
-        ]);
-
-        $user = User::where('email', $request->email)->first();
-
-        if (!$user) {
-            return response()->json(['message' => 'User not found.'], 404);
-        }
-
-        if ($user->hasVerifiedEmail()) {
-            return response()->json(['message' => 'Email is already verified.'], 400);
-        }
-
-        $this->sendVerificationEmailViaRelay($user);
-
-        return response()->json(['message' => 'Verification email resent successfully.']);
-    }
-
-    public function verifyEmail(Request $request, $id, $hash)
-    {
-        $user = User::findOrFail($id);
-
-        if (!hash_equals((string) $hash, sha1($user->email))) {
-            return redirect(env('FRONTEND_URL') . '/verify-email/error');
-        }
-
-        if ($user->hasVerifiedEmail()) {
-            return redirect(env('FRONTEND_URL') . '/verify-email/already-verified');
-        }
-
-        $user->markEmailAsVerified();
-        event(new Verified($user));
-
-        return redirect(env('FRONTEND_URL') . '/verify-email/success');
-    }
+    /**
+     * For an employer who registered before OTP existed and is still unverified:
+     * the page verifies the email with scope "employer-register", then calls this.
+     */
     public function verifyEmailOtp(Request $request)
     {
         $request->validate([
@@ -208,9 +299,10 @@ class AuthController extends Controller
             'verificationToken' => 'required|string',
         ]);
 
-        $user = User::where('email', $request->email)->first();
+        $email = strtolower(trim((string) $request->email));
+        $user  = User::where('email', $email)->first();
 
-        if (!$user) {
+        if (! $user) {
             return response()->json(['message' => 'User not found.'], 404);
         }
 
@@ -218,7 +310,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Email is already verified.'], 400);
         }
 
-        if (!$this->verifyRegistrationOtp($request->email, $request->verificationToken)) {
+        if (! $this->otp->isVerifiedToken($email, self::EMPLOYER_OTP_SCOPE, (string) $request->verificationToken)) {
             throw ValidationException::withMessages([
                 'email' => ['Your verification code has expired or is invalid. Please try again.'],
             ]);

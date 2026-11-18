@@ -23,7 +23,7 @@ import {
   FOUR_PS_OPTIONS,
   LANGUAGE_OPTIONS,
   DEGREE_OPTIONS,
-  OTP_API,
+  JOBS_SUBMIT_URL,
   LIMITS,
   isValidGDriveLink,
   getStep1Issues,
@@ -692,7 +692,7 @@ function InlineEmailVerification({
   const tsRef = useRef<TurnstileInstance>(null);
   // NOTE: useEmailVerification must also return `returningApplicant`
   // (the value the server sends back from verifyOtp). See the hook change.
-const { status, error, token, returningApplicant, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl, "jobs");
+  const { status, error, token, returningApplicant, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
 
   const emailValid    = isEmail(email.trim());
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
@@ -2105,7 +2105,7 @@ function Step1Card({
             <InlineEmailVerification
               key={emailWidgetKey}
               formLabel="Job Application"
-              otpUrl={OTP_API}
+              otpUrl={JOBS_SUBMIT_URL}
               onVerified={onEmailVerified}
               onChangeEmail={handleEmailChangeClick}
             />

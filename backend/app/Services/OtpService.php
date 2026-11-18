@@ -4,9 +4,7 @@ namespace App\Services;
 
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -18,7 +16,14 @@ class OtpService
     private const COOLDOWN = 60;
     private const MAX_PER_EMAIL_PER_HOUR = 5;
     private const MAX_GLOBAL_PER_HOUR = 50;
-    private const TURNSTILE_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+    public const SEND_FAILED = 'We could not send the code. Please try again in a moment.';
+
+    public function __construct(
+        private RelayMailer $relay,
+        private TurnstileService $turnstile
+    ) {
+    }
 
     public function send(string $email, string $scope, string $formLabel, ?string $turnstileToken, ?string $ip = null, bool $requireTurnstile = true): array
     {
@@ -32,8 +37,10 @@ class OtpService
             return $this->fail('Please enter a valid email address.');
         }
 
-        if ($requireTurnstile && ! $this->verifyTurnstile($turnstileToken, $ip)) {
-            return $this->fail('Security check failed. Please refresh the page and try again.');
+        // Turnstile runs BEFORE the rate limits, so a failed bot check does not
+        // use up the person's cooldown or hourly allowance.
+        if ($requireTurnstile && ! $this->turnstile->verify($turnstileToken, $ip)) {
+            return $this->fail(TurnstileService::FAILED_MESSAGE);
         }
 
         $limitError = $this->checkSendLimits($email, $scope);
@@ -43,13 +50,17 @@ class OtpService
         }
 
         try {
-            $this->issue($email, $scope, $formLabel);
+            $sent = $this->issue($email, $scope, $formLabel);
         } catch (LockTimeoutException $e) {
             return $this->fail("We're busy right now. Please try again in a moment.");
         } catch (Throwable $e) {
             Log::error('[Otp] Send failed: ' . $e->getMessage());
 
-            return $this->fail('We could not send the code. Please try again in a moment.');
+            return $this->fail(self::SEND_FAILED);
+        }
+
+        if (! $sent) {
+            return $this->fail(self::SEND_FAILED);
         }
 
         return ['success' => true];
@@ -147,7 +158,8 @@ class OtpService
         return (int) $expiry > time();
     }
 
-    private function issue(string $email, string $scope, string $formLabel): void
+    /** Stores the hashed code and emails it through the relay. Returns false if the email could not be sent. */
+    private function issue(string $email, string $scope, string $formLabel): bool
     {
         $code = (string) random_int(100000, 999999);
         $label = Str::limit(trim($formLabel) !== '' ? trim($formLabel) : 'PESO Capiz', 80, '');
@@ -157,24 +169,24 @@ class OtpService
             Cache::forget($this->attemptsKey($email, $scope));
         });
 
-        $html =
-            '<div style="font-family: Arial, sans-serif; max-width: 480px; color: #222;">' .
-                '<p>Mabuhay!</p>' .
-                '<p>Here is your verification code for <strong>' . e($label) . '</strong>:</p>' .
-                '<p style="font-size: 28px; font-weight: 700; letter-spacing: 6px; margin: 20px 0;">' . $code . '</p>' .
-                "<p>This code expires in 5 minutes. If you didn't request this, you can safely ignore this email.</p>" .
-                '<p>Thank you.<br><strong>PESO Capiz</strong></p>' .
-            '</div>';
+        $result = $this->relay->otp($email, $code, $label);
 
-        Mail::html($html, function ($message) use ($email) {
-            $message->to($email)->subject('Your PESO Capiz Verification Code');
-        });
+        if (! $result['success']) {
+            // Nothing reached the inbox: drop the code and the cooldown so the
+            // applicant can try again right away.
+            Cache::forget($this->codeKey($email, $scope));
+            Cache::forget($this->cooldownKey($email, $scope));
+
+            return false;
+        }
+
+        return true;
     }
 
     private function checkSendLimits(string $email, string $scope): ?string
     {
         $hour = intdiv(time(), 3600);
-        $cooldownKey = 'otp:cd:' . $scope . ':' . $email;
+        $cooldownKey = $this->cooldownKey($email, $scope);
         $emailKey = 'otp:h:' . $hour . ':' . $scope . ':' . $email;
         $globalKey = 'otp:hg:' . $hour;
 
@@ -206,31 +218,6 @@ class OtpService
             });
         } catch (LockTimeoutException $e) {
             return "We're busy right now. Please try again in a moment.";
-        }
-    }
-
-    private function verifyTurnstile(?string $token, ?string $ip): bool
-    {
-        $secret = config('services.turnstile.secret');
-
-        if (! $token || ! $secret) {
-            Log::warning('[Otp] Turnstile token or secret missing.');
-
-            return false;
-        }
-
-        try {
-            $response = Http::asForm()->timeout(10)->post(self::TURNSTILE_URL, array_filter([
-                'secret' => $secret,
-                'response' => $token,
-                'remoteip' => $ip,
-            ]));
-
-            return $response->json('success') === true;
-        } catch (Throwable $e) {
-            Log::error('[Otp] Turnstile error: ' . $e->getMessage());
-
-            return false;
         }
     }
 
@@ -270,6 +257,11 @@ class OtpService
     private function attemptsKey(string $email, string $scope): string
     {
         return 'otp:attempts:' . $scope . ':' . $email;
+    }
+
+    private function cooldownKey(string $email, string $scope): string
+    {
+        return 'otp:cd:' . $scope . ':' . $email;
     }
 
     private function lockKey(string $email, string $scope): string

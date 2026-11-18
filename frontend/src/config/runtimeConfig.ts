@@ -7,7 +7,7 @@ export interface RuntimeConfig {
 let runtimeConfig: RuntimeConfig | null = null;
 
 const BACKEND_URL =
-  import.meta.env.VITE_API_URL || "https://peso-sf2h.onrender.com";
+  import.meta.env.VITE_API_URL || "http://localhost:5173/";
 
 export const loadRuntimeConfig = async (): Promise<RuntimeConfig> => {
   if (runtimeConfig !== null) {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import "bootstrap/dist/css/bootstrap.min.css";
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
 import NotFound from "./pages/NotFound";
 import Navbar from "./components/Navbar";
 import UserManagement from "./components/Users/UserManagement";
@@ -31,6 +31,12 @@ import TupadPage from "./pages/tupad";
 import OjtPage from "./pages/ojt";
 import TurnstileGate from './services/turnstilegate';
 import QuarterlyReportPage from "./pages/Quarterlyreport";
+
+// ── New Laravel admin (jobs + applicants) ───────────────────────────────────
+import AdminLogin from "./Admin/AdminLogin";
+import AdminLayout from "./Admin/AdminLayout";
+import AdminApplicants from "./Admin/AdminApplicants";
+import AdminJobs from "./Admin/AdminJobs";
 
 // ---------------------------
 // PESO LOGO LOADING SCREEN
@@ -223,7 +229,6 @@ const router = createBrowserRouter([
     ),
   },
   { path: "/", element: <RouteLoader><PesoLanding /></RouteLoader> },
-  { path: "*", element: <RouteLoader><NotFound /></RouteLoader> },
   {
     path: "/dashboard",
     element: (
@@ -237,8 +242,24 @@ const router = createBrowserRouter([
       </ProtectedRoute>
     ),
   },
+
+  // ── NEW admin (Laravel): login, applicants, jobs ────────────────────────
+  // Has its own login + token check inside AdminLayout, so no ProtectedRoute.
+  { path: "/admin/login", element: <RouteLoader><AdminLogin /></RouteLoader> },
   {
-    path: "/Admin",
+    path: "/admin",
+    element: <RouteLoader><AdminLayout /></RouteLoader>,
+    children: [
+      { index: true, element: <Navigate to="applicants" replace /> },
+      { path: "applicants", element: <AdminApplicants /> },
+      { path: "jobs", element: <AdminJobs /> },
+    ],
+  },
+
+  // ── OLD admin dashboard (Apps Script version), moved so it doesn't clash
+  // with /admin (React Router ignores case). Delete once nothing needs it. ──
+  {
+    path: "/legacy-admin",
     element: (
       <ProtectedRoute allowedRoles={["admin"]}>
         <RouteLoader>
@@ -249,6 +270,8 @@ const router = createBrowserRouter([
       </ProtectedRoute>
     ),
   },
+
+  { path: "*", element: <RouteLoader><NotFound /></RouteLoader> },
 ]);
 
 // ---------------------------

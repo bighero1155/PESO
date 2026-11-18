@@ -7,32 +7,67 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\DB; 
 
+/**
+ * User management for the PESO portal (employers + the admin).
+ *   - index / store / destroy: admin only (routes are behind EnsureAdmin)
+ *   - show / update: the user themselves, or an admin
+ * Nobody can create or promote an admin through the API: the admin account
+ * comes from the seeder. Applicants have no accounts. The old game fields
+ * (coins, score, rank, leaderboard) were removed; their columns are still in
+ * the table, just unused.
+ */
 class UserController extends Controller
 {
-    /**
-     * Store a new user.
-     */
+    private const COLUMNS = [
+        'user_id', 'first_name', 'middle_name', 'last_name', 'age', 'address',
+        'school', 'section', 'contact_number', 'username', 'email', 'role', 'last_login_at',
+    ];
+
+    private function isAdmin(Request $request): bool
+    {
+        return $request->user()?->role === 'admin';
+    }
+
+    /** Self or admin; anyone else gets a 403. */
+    private function canAccess(Request $request, $user_id): bool
+    {
+        return $this->isAdmin($request) || (string) $request->user()->user_id === (string) $user_id;
+    }
+
+    private function forbidden()
+    {
+        return response()->json(['message' => 'You are not allowed to do that.'], 403);
+    }
+
+    // ── Admin: list users ─────────────────────────────────────────────────────
+    public function index(Request $request)
+    {
+        $query = User::whereNull('deleted_at');
+
+        if ($request->filled('role')) {
+            $query->where('role', $request->role);
+        }
+
+        return response()->json($query->orderBy('last_name')->get(self::COLUMNS));
+    }
+
+    // ── Admin: create an employer ─────────────────────────────────────────────
     public function store(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'first_name'      => 'nullable|string|max:55',
-            'middle_name'     => 'nullable|string|max:55',
-            'last_name'       => 'nullable|string|max:55',
-            'age'             => 'required|string|max:3',
-            'address'         => 'nullable|string|max:255',
-            'school'          => 'nullable|string|max:255',
-            'contact_number'  => 'nullable|string|max:55',
-            'username'        => 'required|string|max:55|unique:users,username',
-            'section'         => 'nullable|string|max:55',
-            'email'           => 'nullable|email',
-            'password'        => 'required|string',
-            'role'            => 'required|in:applicant,employer',
-            'coins'           => 'nullable|integer|min:0',
-            'total_score'     => 'nullable|integer|min:0',
-            'avatar'          => 'nullable|string|max:255',
-            'rank'            => 'nullable|string|max:55',
+            'first_name'     => 'nullable|string|max:55',
+            'middle_name'    => 'nullable|string|max:55',
+            'last_name'      => 'nullable|string|max:55',
+            'age'            => 'required|string|max:3',
+            'address'        => 'nullable|string|max:255',
+            'school'         => 'nullable|string|max:255',
+            'contact_number' => 'nullable|string|max:55|unique:users,contact_number',
+            'username'       => 'required|string|max:55|unique:users,username',
+            'section'        => 'nullable|string|max:55',
+            'email'          => 'required|email|unique:users,email',
+            'password'       => 'required|string|min:8',
+            'role'           => 'required|in:employer',
         ]);
 
         if ($validator->fails()) {
@@ -40,193 +75,113 @@ class UserController extends Controller
         }
 
         $user = User::create([
-            'first_name'      => $request->first_name,
-            'middle_name'     => $request->middle_name,
-            'last_name'       => $request->last_name,
-            'age'             => $request->age,
-            'address'         => $request->address,
-            'school'          => $request->school,
-            'contact_number'  => $request->contact_number,
-            'username'        => $request->username,
-            'section'         => $request->section,
-            'email'           => $request->email,
-            'password'        => Hash::make($request->password),
-            'role'            => $request->role,
-            'coins'           => $request->coins ?? 0,
-            'total_score'     => $request->total_score ?? 0,
-            'avatar'          => $request->avatar,
-            'rank'            => $request->rank ?? 'Beginner',
+            'first_name'        => $request->first_name,
+            'middle_name'       => $request->middle_name,
+            'last_name'         => $request->last_name,
+            'age'               => $request->age,
+            'address'           => $request->address,
+            'school'            => $request->school,
+            'contact_number'    => $request->contact_number,
+            'username'          => strtolower($request->username),
+            'section'           => $request->section,
+            'email'             => $request->email,
+            'password'          => Hash::make($request->password),
+            'role'              => $request->role,
+            'email_verified_at' => now(),
         ]);
 
-        return response()->json(['message' => 'User created successfully', 'user' => $user], 201);
+        return response()->json([
+            'message' => 'User created successfully',
+            'user'    => $user->only(self::COLUMNS),
+        ], 201);
     }
 
-    /**
-     * Display all users excluding soft-deleted ones.
-     */
-    public function index(Request $request)
+    // ── Self or admin: view one profile ───────────────────────────────────────
+    public function show(Request $request, $user_id)
     {
-        $query = User::whereNull('deleted_at');
-        
-        if ($request->has('role')) {
-            $query->where('role', $request->role);
+        if (! $this->canAccess($request, $user_id)) {
+            return $this->forbidden();
         }
 
-        $users = $query->get([
-            'user_id',
-            'first_name',
-            'middle_name',
-            'last_name',
-            'age',
-            'address',
-            'school',
-            'contact_number',
-            'username',
-            'section',
-            'email',
-            'role',
-            'coins',
-            'total_score',
-            'avatar',
-            'rank',
-            'last_login_at',
-            'deleted_at'
-        ]);
+        $user = User::select(self::COLUMNS)->find($user_id);
 
-        return response()->json($users);
+        return $user
+            ? response()->json($user)
+            : response()->json(['message' => 'User not found'], 404);
     }
 
-    /**
-     * Show a single user profile.
-     */
-    public function show($user_id)
+    // ── Self or admin: update ─────────────────────────────────────────────────
+    // A normal user can change their profile details and password only.
+    // An admin can also change username, email and role (employer only),
+    // but never an admin's role.
+    public function update(Request $request, $user_id)
     {
-        $user = User::select(
-            'user_id',
-            'first_name',
-            'middle_name',
-            'last_name',
-            'age',
-            'address',
-            'school',
-            'contact_number',
-            'username',
-            'section',
-            'email',
-            'role',
-            'coins',
-            'total_score',
-            'avatar',
-            'rank'
-        )->find($user_id);
+        if (! $this->canAccess($request, $user_id)) {
+            return $this->forbidden();
+        }
 
-        if (!$user) {
+        $user = User::find($user_id);
+        if (! $user) {
             return response()->json(['message' => 'User not found'], 404);
         }
 
-        return response()->json($user);
-    }
+        $asAdmin = $this->isAdmin($request);
 
-    /**
-     * Update a user.
-     */
-    public function update(Request $request, $user_id)
-    {
-        $validator = Validator::make($request->all(), [
-            'first_name'      => 'nullable|string|max:55',
-            'middle_name'     => 'nullable|string|max:55',
-            'last_name'       => 'nullable|string|max:55',
-            'age'             => 'required|string|max:3',
-            'address'         => 'nullable|string|max:255',
-            'school'          => 'nullable|string|max:255',
-            'contact_number'  => 'nullable|string|max:55|unique:users,contact_number,' . $user_id . ',user_id',
-            'username'        => 'required|string|max:55|unique:users,username,' . $user_id . ',user_id',
-            'section'         => 'nullable|string|max:55',
-            'email'           => 'nullable|email|unique:users,email,' . $user_id . ',user_id',
-            'password'        => 'nullable|string',
-            'role'            => 'required|in:applicant,employer',
-            'coins'           => 'nullable|integer|min:0',
-            'total_score'     => 'nullable|integer|min:0',
-            'avatar'          => 'nullable|string|max:255',
-            'rank'            => 'nullable|string|max:55',
-        ]);
+        $rules = [
+            'first_name'     => 'nullable|string|max:55',
+            'middle_name'    => 'nullable|string|max:55',
+            'last_name'      => 'nullable|string|max:55',
+            'age'            => 'sometimes|required|string|max:3',
+            'address'        => 'nullable|string|max:255',
+            'school'         => 'nullable|string|max:255',
+            'section'        => 'nullable|string|max:55',
+            'contact_number' => 'nullable|string|max:55|unique:users,contact_number,' . $user_id . ',user_id',
+            'password'       => 'nullable|string|min:8',
+        ];
+        $fields = ['first_name', 'middle_name', 'last_name', 'age', 'address', 'school', 'section', 'contact_number'];
 
+        if ($asAdmin) {
+            $rules['username'] = 'sometimes|required|string|max:55|unique:users,username,' . $user_id . ',user_id';
+            $rules['email']    = 'sometimes|required|email|unique:users,email,' . $user_id . ',user_id';
+            $rules['role']     = 'sometimes|required|in:employer';
+            array_push($fields, 'username', 'email', 'role');
+        }
+
+        $validator = Validator::make($request->all(), $rules);
         if ($validator->fails()) {
             return response()->json(['errors' => $validator->errors()], 422);
         }
 
-        $user = User::find($user_id);
+        $data = $request->only($fields);
 
-        if (!$user) {
-            return response()->json(['message' => 'User not found'], 404);
+        // An admin account's role is never changed through the API.
+        if ($user->role === 'admin') {
+            unset($data['role']);
         }
-
-        $updateData = $request->only([
-            'first_name',
-            'middle_name',
-            'last_name',
-            'age',
-            'address',
-            'school',
-            'contact_number',
-            'username',
-            'section',
-            'email',
-            'role',
-            'coins',
-            'total_score',
-            'avatar',
-            'rank',
-        ]);
-
+        if (isset($data['username'])) {
+            $data['username'] = strtolower($data['username']);
+        }
         if ($request->filled('password')) {
-            $updateData['password'] = Hash::make($request->password);
+            $data['password'] = Hash::make($request->password);
         }
 
-        $user->update($updateData);
+        $user->update($data);
 
         return response()->json([
             'message' => 'User updated successfully',
-            'user' => $user
+            'user'    => $user->only(self::COLUMNS),
         ]);
     }
 
-    /**
-     * Update user total_score (from game progress).
-     */
-    public function updateScore(Request $request, $user_id)
-    {
-        $validator = Validator::make($request->all(), [
-            'total_score' => 'required|integer|min:0',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
-        }
-
-        $user = User::find($user_id);
-        if (!$user) {
-            return response()->json(['message' => 'User not found'], 404);
-        }
-
-        $user->total_score = $request->total_score;
-        $user->save();
-
-        return response()->json([
-            'message' => 'Total score updated successfully',
-            'total_score' => $user->total_score
-        ]);
-    }
-
-    /**
-     * Soft delete a user.
-     */
-    public function destroy($user_id)
+    // ── Admin: soft delete (never an admin, never yourself) ───────────────────
+    public function destroy(Request $request, $user_id)
     {
         $user = User::find($user_id);
-
-        if (!$user) {
+        if (! $user) {
             return response()->json(['message' => 'User not found'], 404);
+        }
+        if ($user->role === 'admin' || (string) $request->user()->user_id === (string) $user_id) {
+            return response()->json(['message' => 'This account cannot be deleted.'], 422);
         }
 
         $user->delete();
@@ -234,100 +189,20 @@ class UserController extends Controller
         return response()->json(['message' => 'User soft deleted successfully']);
     }
 
-    /**
-     * Leaderboard with combined game + shared quiz scores
-     */
-    public function leaderboard()
-    {
-        // Get all applicants with game scores
-        $users = User::where('role', 'applicant')
-            ->select([
-                'user_id',
-                'username',
-                'first_name',
-                'total_score as game_score',
-                'avatar'
-            ])
-            ->get()
-            ->map(function ($user) {
-                // Get shared quiz scores from database
-                $sharedQuizScore = DB::table('shared_quiz_participants')
-                    ->where('student_id', $user->user_id)
-                    ->whereNotNull('finished_at')
-                    ->sum('score');
-
-                $combinedScore = ($user->game_score ?? 0) + ($sharedQuizScore ?? 0);
-
-                return [
-                    'user_id' => $user->user_id,
-                    'username' => $user->username ?: $user->first_name ?: 'Unknown',
-                    'avatar' => $user->avatar,
-                    'total_score' => (int) ($user->game_score ?? 0),
-                    'shared_quiz_score' => (int) ($sharedQuizScore ?? 0),
-                    'combined_score' => (int) $combinedScore,
-                ];
-            })
-            ->sortByDesc('combined_score')
-            ->values()
-            ->map(function ($user, $index) {
-                $rank = 'Beginner';
-                
-                if ($user['combined_score'] > 0) {
-                    if ($index === 0) {
-                        $rank = 'Legendary';
-                    } elseif ($index === 1) {
-                        $rank = 'Master';
-                    } elseif ($index === 2) {
-                        $rank = 'Diamond';
-                    } elseif ($user['combined_score'] >= 1000) {
-                        $rank = 'Platinum';
-                    } elseif ($user['combined_score'] >= 500) {
-                        $rank = 'Gold';
-                    } elseif ($user['combined_score'] >= 200) {
-                        $rank = 'Silver';
-                    } elseif ($user['combined_score'] >= 100) {
-                        $rank = 'Bronze';
-                    } else {
-                        $rank = 'Beginner';
-                    }
-                }
-
-                $user['rank'] = $rank;
-                return $user;
-            });
-
-        return response()->json($users);
-    }
-
+    // ── Public: minimal profile (kept from the old API) ───────────────────────
     public function publicProfile($user_id)
     {
-        $user = User::select('user_id', 'username', 'avatar', 'role')
-            ->find($user_id);
+        $user = User::select('user_id', 'username', 'avatar', 'role')->find($user_id);
 
-        if (!$user) {
+        if (! $user) {
             return response()->json(['message' => 'User not found'], 404);
         }
 
         return response()->json([
-            'user_id' => $user->user_id,
+            'user_id'  => $user->user_id,
             'username' => $user->username,
-            'avatar' => $user->avatar
-                ? asset('storage/' . $user->avatar)
-                : null,
-            'role' => $user->role,
-        ]);
-    }
-
-    public function getQuizScore($user_id)
-    {
-        $sharedQuizScore = DB::table('shared_quiz_participants')
-            ->where('student_id', $user_id)
-            ->whereNotNull('finished_at')
-            ->sum('score');
-
-        return response()->json([
-            'user_id' => $user_id,
-            'shared_quiz_score' => (int) ($sharedQuizScore ?? 0),
+            'avatar'   => $user->avatar ? asset('storage/' . $user->avatar) : null,
+            'role'     => $user->role,
         ]);
     }
 }

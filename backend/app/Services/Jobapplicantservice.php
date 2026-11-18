@@ -9,18 +9,21 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
  * Everything for the Jobs flow that is not HTTP:
  *   1. allowed values, regexes and small helpers (was the top of Jobs.gs)
  *   2. the "Welcome back" summary (buildApplicantSummary_)
- *   3. employer + applicant emails and referral status (notifyEmployersAndApplicant_)
+ *   3. employer + applicant emails (sent through the Apps Script relay) and referral status
  * Keep the lists in sync with Jobs.tsx.
  */
 class JobApplicantService
 {
+    public function __construct(private RelayMailer $relay)
+    {
+    }
+
     // ── 1. Rules ──────────────────────────────────────────────────────────────
 
     public const EDUCATION = [
@@ -263,22 +266,22 @@ class JobApplicantService
         ];
     }
 
-    /** "09123456789" -> "0912•••6789". Short numbers show only the last 2 digits. */
+    /** "09123456789" -> "0912•••6789". Numbers of 8 characters or fewer show only the last 2 digits. */
     private function maskContact(string $contact): string
     {
         $c   = preg_replace('/\s+/', '', $contact) ?? '';
         $len = strlen($c);
 
-        if ($len <= 6) {
+        if ($len <= 8) {
             return $len > 2 ? str_repeat('•', $len - 2) . substr($c, -2) : '•••';
         }
 
         return substr($c, 0, 4) . str_repeat('•', $len - 8) . substr($c, -4);
     }
 
-    // ── 3. Referral emails ────────────────────────────────────────────────────
+    // ── 3. Referral emails (through the Apps Script relay) ───────────────────
     // ONE email per employer, then a confirmation to the applicant. The result
-    // is stored on applications.referral_status (replaces the Referral Log tab).
+    // is stored on applications.referral_status.
     // Never throws: a mail problem must not undo a saved application.
     // Runs synchronously; if submits get slow, wrap the call in
     // dispatch(fn () => ...)->afterResponse().
@@ -302,37 +305,78 @@ class JobApplicantService
             $groups[$key]['apps'][] = $app;
         }
 
+        $applicantData = $this->applicantPayload($applicant);
+
         foreach ($groups as $group) {
-            $apps    = $group['apps'];
-            $to      = $group['to'];
-            $subject = 'New Job Application – ' . implode(', ', array_map(fn ($a) => $a->position, $apps));
+            $apps   = $group['apps'];
+            $to     = $group['to'];
+            $result = $this->safeRelay(fn () => $this->relay->referral($to, $applicantData, $this->positionsPayload($apps)));
 
-            try {
-                Mail::html($this->employerHtml($applicant, $apps), function ($m) use ($to, $subject) {
-                    $m->to($to)->subject($subject);
-                });
-
-                foreach ($apps as $a) {
+            foreach ($apps as $a) {
+                if ($result['success']) {
                     $this->mark($a, 'sent');
-                }
-            } catch (Throwable $e) {
-                Log::error("[Referral] Employer email failed ($to): " . $e->getMessage());
-
-                foreach ($apps as $a) {
-                    $this->mark($a, 'failed', $e->getMessage());
+                } else {
+                    Log::error("[Referral] Employer email failed ($to): " . $result['error']);
+                    $this->mark($a, 'failed', $result['error']);
                 }
             }
         }
 
-        try {
-            $count = $applications->count();
+        // Confirmation to the applicant: only logged if it fails.
+        $confirmation = $this->safeRelay(fn () => $this->relay->confirmation(
+            $applicant->email,
+            $applicantData,
+            $this->positionsPayload($applications->all())
+        ));
 
-            Mail::html($this->applicantHtml($applicant, $applications), function ($m) use ($applicant, $count) {
-                $m->to($applicant->email)
-                  ->subject("Application Received – {$count} Position(s) via PESO Capiz");
-            });
+        if (! $confirmation['success']) {
+            Log::error('[Referral] Applicant confirmation failed: ' . $confirmation['error']);
+        }
+    }
+
+    /** Re-sends ONE application's employer email (no applicant confirmation). Never throws. */
+    public function retryEmployer(Application $app): void
+    {
+        $app->loadMissing('applicant', 'job');
+
+        // The employer email may have been added to the job after the application was saved.
+        if (trim((string) $app->employer_email) === '' && $app->job) {
+            $app->employer_email = $app->job->employer_email;
+        }
+
+        $to = trim((string) $app->employer_email);
+        if ($to === '' || ! filter_var($to, FILTER_VALIDATE_EMAIL)) {
+            $this->mark($app, 'no-employer');
+
+            return;
+        }
+
+        $result = $this->safeRelay(fn () => $this->relay->referral(
+            $to,
+            $this->applicantPayload($app->applicant),
+            $this->positionsPayload([$app])
+        ));
+
+        if ($result['success']) {
+            $this->mark($app, 'sent');
+        } else {
+            Log::error("[Referral] Retry failed ($to): " . $result['error']);
+            $this->mark($app, 'failed', $result['error']);
+        }
+    }
+
+    /** RelayMailer never throws, but anything unexpected must not break a saved application. */
+    private function safeRelay(Closure $call): array
+    {
+        try {
+            $result = $call();
+
+            return [
+                'success' => ($result['success'] ?? false) === true,
+                'error'   => (string) ($result['error'] ?? RelayMailer::SEND_FAILED),
+            ];
         } catch (Throwable $e) {
-            Log::error('[Referral] Applicant confirmation failed: ' . $e->getMessage());
+            return ['success' => false, 'error' => $e->getMessage()];
         }
     }
 
@@ -350,69 +394,29 @@ class JobApplicantService
         return trim(preg_replace('/\s+/', ' ', "{$a->first_name} {$a->middle_name} {$a->last_name}") ?? '');
     }
 
-    private function resumeHtml(Applicant $a): string
+    /** Plain data for the relay; the relay script builds the email HTML itself. */
+    private function applicantPayload(Applicant $a): array
     {
-        return $a->resume_link
-            ? '<a href="' . e($a->resume_link) . '">' . e($a->resume_link) . '</a>'
-            : 'No resume provided';
+        return [
+            'fullName'            => $this->fullName($a),
+            'email'               => (string) $a->email,
+            'contact'             => (string) $a->contact,
+            'address'             => (string) $a->address,
+            'preferredOccupation' => (string) $a->preferred_occupation,
+            'educationLabel'      => self::EDUCATION[(int) $a->education_rank] ?? '',
+            'resumeLink'          => (string) $a->resume_link,
+        ];
     }
 
-    private function employerHtml(Applicant $a, array $apps): string
+    /** @param iterable<Application> $apps */
+    private function positionsPayload(iterable $apps): array
     {
-        $positions = implode('', array_map(
-            fn ($x) => '<li><strong>' . e($x->position) . '</strong> (' . e($x->company) . ')</li>',
-            $apps
-        ));
+        $out = [];
 
-        return
-            '<div style="font-family: Arial, sans-serif;">' .
-                '<p>Mabuhay!</p>' .
-                '<p>Dear Ma’am/Sir,</p>' .
-                '<p>Good day!</p>' .
-                '<p>A new applicant has submitted an application through the PESO Capiz Online Job Matching System and has been matched with your available vacancy for the following position(s):</p>' .
-                '<ul>' . $positions . '</ul>' .
-                '<p><strong>Applicant Details:</strong></p>' .
-                '<ul>' .
-                    '<li><strong>Name:</strong> ' . e($this->fullName($a)) . '</li>' .
-                    '<li><strong>Email:</strong> ' . e($a->email) . '</li>' .
-                    '<li><strong>Contact:</strong> ' . e($a->contact) . '</li>' .
-                    '<li><strong>Address:</strong> ' . e($a->address) . '</li>' .
-                    '<li><strong>Preferred Occupation:</strong> ' . e($a->preferred_occupation) . '</li>' .
-                    '<li><strong>Highest Education Attainment:</strong> ' . e(self::EDUCATION[(int) $a->education_rank] ?? '') . '</li>' .
-                    '<li><strong>Resume:</strong> ' . $this->resumeHtml($a) . '</li>' .
-                '</ul>' .
-                '<p>Kindly review the applicant\'s qualifications and contact the applicant directly should you wish to proceed with further assessment or interview.</p>' .
-                '<p>Thank you for your continued partnership in providing full, decent and gainful employment opportunities to Capisnon job seekers.</p>' .
-                '<p>Sincerely,</p>' .
-                '<p>PESO Capiz</p>' .
-            '</div>';
-    }
+        foreach ($apps as $x) {
+            $out[] = ['company' => (string) $x->company, 'position' => (string) $x->position];
+        }
 
-    private function applicantHtml(Applicant $a, Collection $apps): string
-    {
-        $rows = $apps->map(
-            fn ($x) => '<li><strong>' . e($x->position) . '</strong> at ' . e($x->company) . '</li>'
-        )->implode('');
-
-        return
-            '<div style="font-family: Arial, sans-serif;">' .
-                '<h2>Mabuhay!</h2>' .
-                '<p>Dear ' . e($this->fullName($a)) . ',</p>' .
-                '<p>Thank you for submitting your application through the PESO Capiz Online Job Matching System.</p>' .
-                '<p>We are pleased to inform you that we have successfully received your application for the following position(s):</p>' .
-                '<ul>' . $rows . '</ul>' .
-                '<p><strong>Your Details:</strong></p>' .
-                '<ul>' .
-                    '<li><strong>Email:</strong> ' . e($a->email) . '</li>' .
-                    '<li><strong>Contact Number:</strong> ' . e($a->contact) . '</li>' .
-                    '<li><strong>Address:</strong> ' . e($a->address) . '</li>' .
-                    '<li><strong>Resume:</strong> ' . $this->resumeHtml($a) . '</li>' .
-                '</ul>' .
-                '<p>Your application has been forwarded to the respective employer(s) for review. ' .
-                'Please wait for further communication, as the employer may contact you via email or your provided contact number. Kindly ensure your lines are open and your email is regularly checked.</p>' .
-                '<p>For inquiries, visit our Facebook Page <a href="https://www.facebook.com/PESOCapiz">PESOCapiz</a>.</p>' .
-                '<p>Regards,</p>' .
-                '<p>PESO Capiz</p>' .
-            '</div>';
+        return $out;
     }
 }

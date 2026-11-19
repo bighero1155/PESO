@@ -1,7 +1,8 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Turnstile } from "@marsidev/react-turnstile";
 import pesoLogo from "/assets/peso-logo.png";
+import isEmail from "validator/lib/isEmail";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import PesoNavbar from "./PesoNavbar";
 import {
   EDUCATION_LEVELS,
@@ -22,8 +23,8 @@ import {
   FOUR_PS_OPTIONS,
   LANGUAGE_OPTIONS,
   DEGREE_OPTIONS,
+  JOBS_SUBMIT_URL,
   LIMITS,
-  TURNSTILE_SITE_KEY,
   isValidGDriveLink,
   getStep1Issues,
   getMatchPercent,
@@ -33,15 +34,14 @@ import {
   type FormState,
   type JobResult,
   type ReturningApplicant,
-  type FlowMode,
 } from "./Jobs";
+import { useEmailVerification } from "../../email/Emailverification";
 import Footer from "../pages/Footer";
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface JobsDesignProps {
-  step: 0 | 1 | 2;
-  mode: FlowMode;
+  step: 1 | 2;
   isMobile: boolean;
   form: FormState;
   jobs: JobListing[];
@@ -58,40 +58,23 @@ export interface JobsDesignProps {
   formTopRef: React.RefObject<HTMLDivElement | null>;
   appliedJobIds: string[];
   step1Attempted: boolean;
-
-  // Email verification (step 0)
-  verified: boolean;
-  otpStage: "email" | "code";
-  otpSending: boolean;
-  otpVerifying: boolean;
-  otpError: string | null;
-  otpInfo: string | null;
-  resendIn: number;
-  turnstileKey: number;
-  hasTurnstileToken: boolean;
-  onEmailChange: (value: string) => void;
-  onTurnstileToken: (token: string | null) => void;
-  onSendCode: () => void;
-  onVerifyCode: (code: string) => void;
-  onResetVerification: () => void;
-
-  // Returning applicant
+  emailVerified: boolean;
+  // Returning applicant (email already in the sheet). null = new applicant.
   returningApplicant: ReturningApplicant | null;
-  detailsSaving: boolean;
-  detailsError: string | null;
-  detailsSuccess: string | null;
-  onStartAddPositions: () => void;
-  onUpdateDetails: (contact: string, resumeLink: string) => void;
-
   onUpdateForm: (patch: Partial<FormState>) => void;
   onToggleSkill: (skill: string) => void;
   onToggleLanguage: (lang: string) => void;
   onToggleChosenJob: (id: string) => void;
   onRetryJobs: () => void;
+  onEmailVerified: (email: string, token: string, returningApplicant: ReturningApplicant | null) => void;
+  onChangeEmail: () => void;
   onNext: () => void;
   onBack: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onNavigateHome: () => void;
+  // Returning applicant actions
+  onSubmitReturning: () => void;
+  onUpdateDetails: (patch: { contact?: string; resumeLink?: string }) => Promise<{ success: boolean; error?: string }>;
 }
 
 // ── Shared design tokens ───────────────────────────────────────────────────────
@@ -166,32 +149,6 @@ const primaryButtonStyle = (disabled: boolean): React.CSSProperties => ({
   letterSpacing: 0.3,
 });
 
-const secondaryButtonStyle = (disabled: boolean): React.CSSProperties => ({
-  background: "transparent",
-  border: "1.5px solid rgba(26,29,94,0.2)",
-  color: disabled ? COLORS.mutedText : COLORS.navy,
-  cursor: disabled ? "not-allowed" : "pointer",
-  padding: "11px 20px",
-  minHeight: 44,
-  borderRadius: 8,
-  fontWeight: 700,
-  fontSize: "0.88rem",
-  fontFamily: "'Source Sans 3', sans-serif",
-  transition: "all 0.15s",
-});
-
-const linkButtonStyle: React.CSSProperties = {
-  background: "none",
-  border: "none",
-  padding: 0,
-  color: COLORS.red,
-  fontWeight: 700,
-  fontSize: "0.82rem",
-  cursor: "pointer",
-  textDecoration: "underline",
-  fontFamily: "'Source Sans 3', sans-serif",
-};
-
 const microLabel: React.CSSProperties = {
   color: COLORS.navy,
   fontSize: "0.7rem",
@@ -201,7 +158,8 @@ const microLabel: React.CSSProperties = {
   marginBottom: 10,
 };
 
-const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
+// Same rule the server uses for contact numbers (Jobs.gs PHONE_RE).
+const PHONE_RE = /^[+0-9][0-9 ()+-]{6,19}$/;
 
 // ── Responsive CSS ─────────────────────────────────────────────────────────────
 // Inline styles can't use media queries, so the layout tweaks for small screens
@@ -713,6 +671,213 @@ function HoverOption({
   );
 }
 
+// ── Inline email verification widget ──────────────────────────────────────────
+
+const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
+
+interface InlineEmailVerificationProps {
+  formLabel: string;
+  otpUrl: string;
+  onVerified: (email: string, token: string, returningApplicant: ReturningApplicant | null) => void;
+  onChangeEmail: () => void;
+}
+
+function InlineEmailVerification({
+  formLabel, otpUrl, onVerified, onChangeEmail,
+}: InlineEmailVerificationProps) {
+  const [email, setEmail]     = useState("");
+  const [code, setCode]       = useState("");
+  const [cfToken, setCfToken] = useState("");
+  const tsRef = useRef<TurnstileInstance>(null);
+  // NOTE: useEmailVerification must also return `returningApplicant`
+  // (the value the server sends back from verifyOtp). See the hook change.
+  const { status, error, token, returningApplicant, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
+
+  const emailValid    = isEmail(email.trim());
+  const editingEmail  = status === "idle" || status === "sending" || status === "error";
+  const showCodeEntry = status === "sent" || status === "verifying";
+
+  const canSend = emailValid && !!cfToken && status !== "sending";
+
+  useEffect(() => {
+    if (status === "verified" && token) {
+      onVerified(email.trim(), token, returningApplicant ?? null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, token]);
+
+  const handleSend = () => {
+    if (!canSend) return;
+    sendCode(email.trim(), formLabel, cfToken);
+    setCfToken("");
+    tsRef.current?.reset();
+  };
+
+  const handleVerify = () => {
+    if (code.length === 6 && status !== "verifying") verifyCode(email.trim(), code.trim());
+  };
+
+  if (status === "verified") {
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 10,
+          padding: "10px 14px",
+          borderRadius: 8,
+          border: "1.5px solid rgba(63,174,90,0.35)",
+          background: "rgba(63,174,90,0.06)",
+          boxSizing: "border-box",
+          minHeight: 44,
+        }}
+      >
+        <span style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+          ✓ {email.trim()}
+        </span>
+        <button
+          type="button"
+          onClick={onChangeEmail}
+          style={{ background: "transparent", border: "none", color: COLORS.red, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input
+          type="email"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          maxLength={LIMITS.email}
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
+          placeholder="juandelacruz@gmail.com"
+          disabled={!editingEmail}
+          style={{ ...inputStyle, flex: "1 1 180px", minWidth: 0, opacity: editingEmail ? 1 : 0.7, boxSizing: "border-box" }}
+        />
+        {editingEmail && (
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={!canSend}
+            style={{
+              flex: "1 1 auto",
+              minHeight: 44,
+              background: !canSend ? "#ccc" : COLORS.red,
+              color: "white",
+              border: "none",
+              padding: "0 18px",
+              borderRadius: 8,
+              fontWeight: 700,
+              fontSize: "0.85rem",
+              cursor: !canSend ? "not-allowed" : "pointer",
+              fontFamily: "'Source Sans 3', sans-serif",
+              transition: "background 0.15s",
+            }}
+          >
+            {status === "sending" ? "Sending…" : "Send Code"}
+          </button>
+        )}
+      </div>
+
+      <div style={{ marginTop: 10, maxWidth: "100%", overflow: "hidden" }}>
+        {TURNSTILE_SITE_KEY ? (
+          <Turnstile
+            ref={tsRef}
+            siteKey={TURNSTILE_SITE_KEY}
+            options={TURNSTILE_OPTIONS}
+            onSuccess={setCfToken}
+            onExpire={() => setCfToken("")}
+            onError={() => setCfToken("")}
+          />
+        ) : (
+          <p style={{ color: COLORS.red, fontSize: "0.78rem", margin: 0 }}>
+            ⚠️ Security check is not configured. Please contact PESO Capiz.
+          </p>
+        )}
+        {TURNSTILE_SITE_KEY && emailValid && !cfToken && editingEmail && (
+          <p style={{ color: COLORS.mutedText, fontSize: "0.76rem", margin: "6px 0 0" }}>
+            Running security check…
+          </p>
+        )}
+      </div>
+
+      {showCodeEntry && (
+        <div style={{ marginTop: 10, animation: "expandDown 0.15s ease both" }}>
+          <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", margin: "0 0 8px", wordBreak: "break-word" }}>
+            Code sent to <strong style={{ color: COLORS.navy }}>{email.trim()}</strong>. Check your inbox (and spam folder).
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input
+              value={code}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              onKeyDown={e => { if (e.key === "Enter") handleVerify(); }}
+              placeholder="6-digit code"
+              autoFocus
+              style={{ ...inputStyle, flex: "1 1 140px", minWidth: 0, letterSpacing: 4, fontWeight: 700, textAlign: "center", boxSizing: "border-box" }}
+            />
+            <button
+              type="button"
+              onClick={handleVerify}
+              disabled={code.length !== 6 || status === "verifying"}
+              style={{
+                flex: "1 1 auto",
+                minHeight: 44,
+                background: code.length !== 6 ? "#ccc" : COLORS.navy,
+                color: "white",
+                border: "none",
+                padding: "0 18px",
+                borderRadius: 8,
+                fontWeight: 700,
+                fontSize: "0.85rem",
+                cursor: code.length !== 6 ? "not-allowed" : "pointer",
+                fontFamily: "'Source Sans 3', sans-serif",
+                transition: "background 0.15s",
+              }}
+            >
+              {status === "verifying" ? "Verifying…" : "Verify"}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={cooldown > 0 || status === "verifying" || !cfToken}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: cooldown > 0 || !cfToken ? COLORS.mutedText : COLORS.red,
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              cursor: cooldown > 0 || !cfToken ? "default" : "pointer",
+              fontFamily: "'Source Sans 3', sans-serif",
+              padding: "10px 0 4px",
+            }}
+          >
+            {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <p style={{ color: COLORS.red, fontSize: "0.78rem", marginTop: 8, marginBottom: 0, lineHeight: 1.5 }}>
+          ⚠️ {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ── Applications Closed page ──────────────────────────────────────────────────
 // Shown automatically when there are no open positions (every position is
 // deactivated or expired). It disappears on its own once a position is added
@@ -784,7 +949,6 @@ function ApplicationsClosed({
 
 export default function JobsDesign({
   step,
-  mode,
   isMobile,
   form,
   jobs,
@@ -801,59 +965,37 @@ export default function JobsDesign({
   formTopRef,
   appliedJobIds,
   step1Attempted,
-  verified,
-  otpStage,
-  otpSending,
-  otpVerifying,
-  otpError,
-  otpInfo,
-  resendIn,
-  turnstileKey,
-  hasTurnstileToken,
-  onEmailChange,
-  onTurnstileToken,
-  onSendCode,
-  onVerifyCode,
-  onResetVerification,
+  emailVerified,
   returningApplicant,
-  detailsSaving,
-  detailsError,
-  detailsSuccess,
-  onStartAddPositions,
-  onUpdateDetails,
   onUpdateForm,
   onToggleSkill,
   onToggleLanguage,
   onToggleChosenJob,
   onRetryJobs,
+  onEmailVerified,
+  onChangeEmail,
   onNext,
   onBack,
   onSubmit,
   onNavigateHome,
+  onSubmitReturning,
+  onUpdateDetails,
 }: JobsDesignProps) {
 
   // Closed only once the list has loaded successfully and nothing is open.
   // A load error keeps the form visible so the "Try again" message can show.
   const noOpenPositions = !jobsLoading && !jobsError && jobs.length === 0;
 
-  if (noOpenPositions) {
+  // A returning applicant who just applied can still see their card even if
+  // the last open position was filled, so the closed page only shows otherwise.
+  if (noOpenPositions && !returningApplicant) {
     return <ApplicationsClosed isMobile={isMobile} onNavigateHome={onNavigateHome} />;
   }
 
   const anyQualified = qualifiedResults.length > 0;
   const allQualified = jobResults.length > 0 && jobResults.every(r => r.status === "qualified");
 
-  const step1Issues = step1Attempted ? getStep1Issues(form) : [];
-
-  const isReturning = mode === "returning";
-
-  const cardStyle: React.CSSProperties = {
-    background: "white",
-    borderRadius: 14,
-    boxShadow: "0 8px 32px rgba(26,29,94,0.08)",
-    padding: isMobile ? "24px 20px" : "32px 36px",
-    animation: "slideIn 0.3s ease both",
-  };
+  const step1Issues = step1Attempted ? getStep1Issues(form, emailVerified) : [];
 
   return (
     <>
@@ -895,54 +1037,51 @@ export default function JobsDesign({
         <header className="peso-header" style={{ background: COLORS.navy, padding: "10px 24px" }}>
           <div className="peso-header-inner" style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: 12, minHeight: 34 }}>
             <span style={{ color: "white", fontSize: "0.9rem", fontWeight: 700, letterSpacing: 0.5 }}>Pre-Application</span>
-            <div className="peso-steps">
-              <StepPill
-                number={1}
-                label={isReturning ? "Welcome Back" : "Your Info"}
-                active={isReturning ? step === 0 : step === 1}
-                done={step === 2}
-              />
-              <div className="peso-step-connector" style={{ width: 24, height: 1, background: "rgba(255,255,255,0.3)" }} />
-              <StepPill number={2} label="Job Match" active={step === 2} done={false} />
-            </div>
+            {returningApplicant ? (
+              <div className="peso-steps">
+                <span style={{ fontSize: "0.75rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: COLORS.navy, background: COLORS.gold, padding: "4px 12px", borderRadius: 99, whiteSpace: "nowrap" }}>
+                  Returning Applicant
+                </span>
+              </div>
+            ) : (
+              <div className="peso-steps">
+                <StepPill number={1} label="Your Info" active={step === 1} done={step === 2} />
+                <div className="peso-step-connector" style={{ width: 24, height: 1, background: "rgba(255,255,255,0.3)" }} />
+                <StepPill number={2} label="Job Match" active={step === 2} done={false} />
+              </div>
+            )}
           </div>
         </header>
 
         <div style={{ maxWidth: 1180, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
-          {step === 0 && (
-            <div ref={formTopRef} style={{ scrollMarginTop: 80, maxWidth: 680, margin: "0 auto" }}>
-              <div key="step0" className="peso-card" style={cardStyle}>
-                <VerifyStep
-                  email={form.email}
-                  verified={verified}
-                  otpStage={otpStage}
-                  otpSending={otpSending}
-                  otpVerifying={otpVerifying}
-                  otpError={otpError}
-                  otpInfo={otpInfo}
-                  resendIn={resendIn}
-                  turnstileKey={turnstileKey}
-                  hasTurnstileToken={hasTurnstileToken}
-                  returningApplicant={returningApplicant}
-                  detailsSaving={detailsSaving}
-                  detailsError={detailsError}
-                  detailsSuccess={detailsSuccess}
-                  onEmailChange={onEmailChange}
-                  onTurnstileToken={onTurnstileToken}
-                  onSendCode={onSendCode}
-                  onVerifyCode={onVerifyCode}
-                  onResetVerification={onResetVerification}
-                  onStartAddPositions={onStartAddPositions}
-                  onUpdateDetails={onUpdateDetails}
-                />
-              </div>
+          {returningApplicant ? (
+            <div ref={formTopRef} style={{ scrollMarginTop: 80, maxWidth: 860, margin: "0 auto" }}>
+              <ReturningApplicantView
+                applicant={returningApplicant}
+                email={form.email}
+                isMobile={isMobile}
+                form={form}
+                jobs={jobs}
+                jobsLoading={jobsLoading}
+                jobsError={jobsError}
+                onRetryJobs={onRetryJobs}
+                chosenJobIds={chosenJobIds}
+                submitting={submitting}
+                submitError={submitError}
+                submitSuccess={submitSuccess}
+                onUpdateForm={onUpdateForm}
+                onToggleSkill={onToggleSkill}
+                onToggleChosenJob={onToggleChosenJob}
+                onChangeEmail={onChangeEmail}
+                onUpdateDetails={onUpdateDetails}
+                onSubmitReturning={onSubmitReturning}
+                onNavigateHome={onNavigateHome}
+              />
             </div>
-          )}
-
-          {step === 1 && (
+          ) : step === 1 ? (
             <div style={{ display: "flex", gap: isMobile ? 18 : 28, flexWrap: "wrap", flexDirection: isMobile ? "column" : "row" }}>
               <div ref={formTopRef} style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0, scrollMarginTop: 80 }}>
-                <div key="step1" className="peso-card" style={cardStyle}>
+                <div key="step1" className="peso-card" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                   <Step1Card
                     form={form}
                     jobs={jobs}
@@ -950,22 +1089,10 @@ export default function JobsDesign({
                     isMobile={isMobile}
                     onUpdateForm={onUpdateForm}
                     onToggleLanguage={onToggleLanguage}
-                    onResetVerification={onResetVerification}
                     onNext={onNext}
                     onNavigateHome={onNavigateHome}
-                    verified={verified}
-                    otpStage={otpStage}
-                    otpSending={otpSending}
-                    otpVerifying={otpVerifying}
-                    otpError={otpError}
-                    otpInfo={otpInfo}
-                    resendIn={resendIn}
-                    turnstileKey={turnstileKey}
-                    hasTurnstileToken={hasTurnstileToken}
-                    onEmailChange={onEmailChange}
-                    onTurnstileToken={onTurnstileToken}
-                    onSendCode={onSendCode}
-                    onVerifyCode={onVerifyCode}
+                    onEmailVerified={onEmailVerified}
+                    onChangeEmail={onChangeEmail}
                   />
                 </div>
               </div>
@@ -977,13 +1104,10 @@ export default function JobsDesign({
                 isMobile={isMobile}
               />
             </div>
-          )}
-
-          {step === 2 && (
+          ) : (
             <div ref={formTopRef} style={{ scrollMarginTop: 80 }}>
-              <div key="step2" className="peso-card" style={cardStyle}>
+              <div key="step2" className="peso-card" style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "24px 20px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
                 <Step2Card
-                  mode={mode}
                   form={form}
                   jobs={jobs}
                   jobsLoading={jobsLoading}
@@ -1032,397 +1156,561 @@ function StepPill({ number, label, active, done }: { number: number; label: stri
   );
 }
 
-// ── Step 0: verify email (+ "Welcome back" for known emails) ─────────────────
+// ── Returning applicant: "Welcome back" view ──────────────────────────────────
+// Shown instead of Step 1 / Step 2 once the server says the verified email is
+// already in the sheet. Three parts: a summary card (with editable contact and
+// resume link), the list of past applications, and a picker for new positions.
 
-interface VerifyStepProps {
+interface ReturningApplicantViewProps {
+  applicant: ReturningApplicant;
   email: string;
-  verified: boolean;
-  otpStage: "email" | "code";
-  otpSending: boolean;
-  otpVerifying: boolean;
-  otpError: string | null;
-  otpInfo: string | null;
-  resendIn: number;
-  turnstileKey: number;
-  hasTurnstileToken: boolean;
-  returningApplicant: ReturningApplicant | null;
-  detailsSaving: boolean;
-  detailsError: string | null;
-  detailsSuccess: string | null;
-  onEmailChange: (value: string) => void;
-  onTurnstileToken: (token: string | null) => void;
-  onSendCode: () => void;
-  onVerifyCode: (code: string) => void;
-  onResetVerification: () => void;
-  onStartAddPositions: () => void;
-  onUpdateDetails: (contact: string, resumeLink: string) => void;
+  isMobile: boolean;
+  form: FormState;
+  jobs: JobListing[];
+  jobsLoading: boolean;
+  jobsError: string | null;
+  onRetryJobs: () => void;
+  chosenJobIds: string[];
+  submitting: boolean;
+  submitError: string | null;
+  submitSuccess: boolean;
+  onUpdateForm: (patch: Partial<FormState>) => void;
+  onToggleSkill: (skill: string) => void;
+  onToggleChosenJob: (id: string) => void;
+  onChangeEmail: () => void;
+  onUpdateDetails: (patch: { contact?: string; resumeLink?: string }) => Promise<{ success: boolean; error?: string }>;
+  onSubmitReturning: () => void;
+  onNavigateHome: () => void;
 }
 
-function VerifyStep(props: VerifyStepProps) {
-  const {
-    email, verified, otpStage, otpSending, otpVerifying, otpError, otpInfo,
-    resendIn, turnstileKey, hasTurnstileToken, returningApplicant,
-    onEmailChange, onTurnstileToken, onSendCode, onVerifyCode, onResetVerification,
-  } = props;
+function ReturningApplicantView({
+  applicant, email, isMobile, form, jobs, jobsLoading, jobsError, onRetryJobs,
+  chosenJobIds, submitting, submitError, submitSuccess,
+  onUpdateForm, onToggleSkill, onToggleChosenJob, onChangeEmail,
+  onUpdateDetails, onSubmitReturning, onNavigateHome,
+}: ReturningApplicantViewProps) {
 
-  // Known email, code already proven: show the welcome-back card instead.
-  if (verified && returningApplicant) {
-    return (
-      <WelcomeBack
-        email={email}
-        applicant={returningApplicant}
-        detailsSaving={props.detailsSaving}
-        detailsError={props.detailsError}
-        detailsSuccess={props.detailsSuccess}
-        onStartAddPositions={props.onStartAddPositions}
-        onUpdateDetails={props.onUpdateDetails}
-        onResetVerification={onResetVerification}
-      />
-    );
-  }
+  // The server decides eligibility from the saved education; this only mirrors
+  // it so people aren't offered positions it would refuse.
+  const savedEducationRank = EDUCATION_LEVELS.find(l => l.label === applicant.education)?.rank ?? 0;
 
-  const needsTurnstile = !!TURNSTILE_SITE_KEY;
-  const securityReady  = !needsTurnstile || hasTurnstileToken;
+  const sortedJobs = useMemo(() => {
+    const applied = new Set(applicant.appliedJobIds);
+    return [...jobs].sort((a, b) => Number(applied.has(a.id)) - Number(applied.has(b.id)));
+  }, [jobs, applicant.appliedJobIds]);
 
-  const sendDisabled   = otpSending || !email.trim() || !securityReady || resendIn > 0;
+  const newJobs = jobs.filter(j => !applicant.appliedJobIds.includes(j.id));
+  const submitDisabled = chosenJobIds.length === 0 || submitting || !form.consentGiven;
+  const consentError = !form.consentGiven && chosenJobIds.length > 0 && !!submitError;
 
-  const turnstileWidget = needsTurnstile ? (
-    <div style={{ minHeight: 65 }}>
-      <Turnstile
-        key={turnstileKey}
-        siteKey={TURNSTILE_SITE_KEY as string}
-        options={TURNSTILE_OPTIONS}
-        onSuccess={token => onTurnstileToken(token)}
-        onExpire={() => onTurnstileToken(null)}
-        onError={() => onTurnstileToken(null)}
-      />
-    </div>
-  ) : null;
+  const cardStyle: React.CSSProperties = {
+    background: "white",
+    borderRadius: 14,
+    boxShadow: "0 8px 32px rgba(26,29,94,0.08)",
+    padding: isMobile ? "24px 20px" : "32px 36px",
+    animation: "slideIn 0.3s ease both",
+  };
 
   return (
-    <>
-      <span style={labelCaps}>Step 1</span>
-      <h1 style={pageHeading}>Verify Your Email</h1>
-      <p style={pageSubtext}>
-        Enter the email address you want to use for your application. We will send you a
-        6-digit code to confirm it is yours. If you have applied before, you will be able to
-        see your past application and add new positions.
-      </p>
+    <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 18 : 24 }}>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        {otpStage === "email" ? (
-          <>
-            <Field label="Email Address" required>
-              <input
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                autoCapitalize="none"
-                autoCorrect="off"
-                maxLength={LIMITS.email}
-                style={fieldInputStyle(!!otpError && !otpInfo)}
-                value={email}
-                onChange={e => onEmailChange(e.target.value)}
-                onKeyDown={e => { if (e.key === "Enter" && !sendDisabled) { e.preventDefault(); onSendCode(); } }}
-                placeholder="juandelacruz@gmail.com"
-              />
-            </Field>
+      <div>
+        <button
+          type="button"
+          onClick={onNavigateHome}
+          style={{
+            background: "transparent",
+            border: "1.5px solid rgba(26,29,94,0.15)",
+            color: COLORS.navy,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "10px 14px",
+            minHeight: 40,
+            borderRadius: 7,
+            fontWeight: 700,
+            fontSize: "0.82rem",
+            fontFamily: "'Source Sans 3', sans-serif",
+            transition: "all 0.15s",
+          }}
+          onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
+          onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}
+        >
+          ← Back to Home
+        </button>
+      </div>
 
-            {turnstileWidget}
+      <ApplicantSummaryCard
+        applicant={applicant}
+        email={email}
+        isMobile={isMobile}
+        onChangeEmail={onChangeEmail}
+        onUpdateDetails={onUpdateDetails}
+      />
 
-            {otpError && <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: 0 }}>{otpError}</p>}
-
-            <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-              <button
-                type="button"
-                className="peso-primary-btn"
-                disabled={sendDisabled}
-                onClick={onSendCode}
-                style={primaryButtonStyle(sendDisabled)}
-                onMouseEnter={e => { if (!sendDisabled) e.currentTarget.style.background = COLORS.redHover; }}
-                onMouseLeave={e => { if (!sendDisabled) e.currentTarget.style.background = COLORS.red; }}
-              >
-                {otpSending && (
-                  <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-                )}
-                {otpSending ? "Sending…" : "Send verification code"}
-              </button>
-            </div>
-
-            {needsTurnstile && !hasTurnstileToken && email.trim() && (
-              <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", margin: 0 }}>
-                Complete the security check above to enable the button.
-              </p>
-            )}
-          </>
+      <div className="peso-card" style={cardStyle}>
+        <span style={labelCaps}>Your Applications</span>
+        <h2 style={{ ...pageHeading, fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)" }}>Positions you've applied for</h2>
+        {applicant.positions.length === 0 ? (
+          <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>No positions recorded yet.</p>
         ) : (
-          <CodeEntry
-            email={email}
-            otpVerifying={otpVerifying}
-            otpSending={otpSending}
-            otpError={otpError}
-            otpInfo={otpInfo}
-            resendIn={resendIn}
-            securityReady={securityReady}
-            turnstileWidget={turnstileWidget}
-            onVerifyCode={onVerifyCode}
-            onSendCode={onSendCode}
-            onResetVerification={onResetVerification}
-          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
+            {applicant.positions.map(p => (
+              <PastPositionRow key={p.label} label={p.label} status={p.status} />
+            ))}
+          </div>
         )}
       </div>
-    </>
-  );
-}
 
-function CodeEntry({
-  email,
-  otpVerifying,
-  otpSending,
-  otpError,
-  otpInfo,
-  resendIn,
-  securityReady,
-  turnstileWidget,
-  onVerifyCode,
-  onSendCode,
-  onResetVerification,
-}: {
-  email: string;
-  otpVerifying: boolean;
-  otpSending: boolean;
-  otpError: string | null;
-  otpInfo: string | null;
-  resendIn: number;
-  securityReady: boolean;
-  turnstileWidget: React.ReactNode;
-  onVerifyCode: (code: string) => void;
-  onSendCode: () => void;
-  onResetVerification: () => void;
-}) {
-  // Local to this component: it only exists while the code box is on screen.
-  const [code, setCode] = useState("");
+      <div className="peso-card" style={cardStyle}>
+        <span style={labelCaps}>Apply for More</span>
+        <h2 style={{ ...pageHeading, fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)" }}>New open positions</h2>
+        <p style={{ ...pageSubtext, marginBottom: 20 }}>
+          You don't need to fill out the form again. We'll use the details already on file.
+          Select the positions you'd like to add and confirm the skills required for each.
+        </p>
 
-  const verifyDisabled = otpVerifying || code.length !== 6;
-  const resendDisabled = otpSending || resendIn > 0 || !securityReady;
-
-  return (
-    <>
-      <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, padding: "12px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-        <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.9rem", wordBreak: "break-all" }}>{email}</span>
-        <button type="button" style={linkButtonStyle} onClick={onResetVerification}>Use a different email</button>
-      </div>
-
-      <Field label="6-digit code" required>
-        <input
-          type="text"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          autoFocus
-          style={{ ...fieldInputStyle(!!otpError), fontSize: "1.4rem", letterSpacing: 8, textAlign: "center", fontWeight: 700 }}
-          value={code}
-          onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          onKeyDown={e => { if (e.key === "Enter" && !verifyDisabled) { e.preventDefault(); onVerifyCode(code); } }}
-          placeholder="••••••"
-        />
-      </Field>
-
-      {otpInfo && !otpError && (
-        <p style={{ color: COLORS.greenText, fontWeight: 600, fontSize: "0.84rem", margin: 0, lineHeight: 1.5 }}>{otpInfo}</p>
-      )}
-      {otpError && <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: 0 }}>{otpError}</p>}
-
-      <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-        <button
-          type="button"
-          className="peso-primary-btn"
-          disabled={verifyDisabled}
-          onClick={() => onVerifyCode(code)}
-          style={primaryButtonStyle(verifyDisabled)}
-          onMouseEnter={e => { if (!verifyDisabled) e.currentTarget.style.background = COLORS.redHover; }}
-          onMouseLeave={e => { if (!verifyDisabled) e.currentTarget.style.background = COLORS.red; }}
-        >
-          {otpVerifying && (
-            <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
-          )}
-          {otpVerifying ? "Verifying…" : "Verify code"}
-        </button>
-        <button
-          type="button"
-          disabled={resendDisabled}
-          onClick={onSendCode}
-          style={{ ...secondaryButtonStyle(resendDisabled), marginTop: 8 }}
-        >
-          {otpSending ? "Sending…" : resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
-        </button>
-      </div>
-
-      {turnstileWidget}
-
-      <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", margin: 0, lineHeight: 1.5 }}>
-        Can't find the email? Check your spam or junk folder. The code expires in 5 minutes.
-      </p>
-    </>
-  );
-}
-
-// ── Welcome back (known email) ────────────────────────────────────────────────
-
-const POSITION_STATUS: Record<"" | "sent" | "failed" | "no-employer", { label: string; color: string; bg: string }> = {
-  sent:          { label: "✓ Sent to employer", color: COLORS.greenText, bg: "rgba(63,174,90,0.12)" },
-  failed:        { label: "Being processed",    color: COLORS.amberText, bg: "rgba(245,200,66,0.2)" },
-  "no-employer": { label: "Being processed",    color: COLORS.amberText, bg: "rgba(245,200,66,0.2)" },
-  "":            { label: "Being processed",    color: COLORS.amberText, bg: "rgba(245,200,66,0.2)" },
-};
-
-function WelcomeBack({
-  email,
-  applicant,
-  detailsSaving,
-  detailsError,
-  detailsSuccess,
-  onStartAddPositions,
-  onUpdateDetails,
-  onResetVerification,
-}: {
-  email: string;
-  applicant: ReturningApplicant;
-  detailsSaving: boolean;
-  detailsError: string | null;
-  detailsSuccess: string | null;
-  onStartAddPositions: () => void;
-  onUpdateDetails: (contact: string, resumeLink: string) => void;
-  onResetVerification: () => void;
-}) {
-  const [contact, setContact]       = useState("");
-  const [resumeLink, setResumeLink] = useState("");
-  const [editOpen, setEditOpen]     = useState(false);
-
-  const infoRow = (label: string, value: React.ReactNode) => (
-    <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.86rem" }}>
-      <span style={{ color: COLORS.bodyText }}>{label}</span>
-      <span style={{ color: COLORS.navy, fontWeight: 600, textAlign: "right", minWidth: 0, wordBreak: "break-word" }}>{value}</span>
-    </div>
-  );
-
-  return (
-    <>
-      <span style={labelCaps}>Email verified ✓</span>
-      <h1 style={pageHeading}>Welcome back{applicant.name ? `, ${applicant.name}` : ""}!</h1>
-      <p style={pageSubtext}>
-        We found your earlier application for <strong>{email}</strong>. You do not need to fill in your details again.
-        You can apply for more positions or update your contact number or resume.
-      </p>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-        <div style={{ background: "rgba(26,29,94,0.04)", border: "1px solid rgba(26,29,94,0.08)", borderRadius: 10, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 8 }}>
-          <h5 style={microLabel}>Your saved details</h5>
-          {applicant.appliedOn && infoRow("First applied on", applicant.appliedOn)}
-          {infoRow("Contact number", applicant.contactMasked || "—")}
-          {infoRow("Education", applicant.education || "—")}
-          {infoRow("Preferred occupation", applicant.preferredOccupation || "—")}
-          {infoRow(
-            "Resume",
-            applicant.resumeLink
-              ? <a href={applicant.resumeLink} target="_blank" rel="noopener noreferrer" style={{ color: COLORS.red }}>Open link ↗</a>
-              : "Not provided"
-          )}
-        </div>
-
-        <div>
-          <h5 style={microLabel}>Positions you applied for</h5>
-          {applicant.positions.length === 0 ? (
-            <p style={{ color: COLORS.mutedText, fontSize: "0.86rem", margin: 0 }}>No positions yet.</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          {jobsLoading ? (
+            <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>Loading available positions…</p>
+          ) : jobsError ? (
+            <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px" }}>
+              <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: "0 0 8px" }}>
+                We couldn't load the available positions. {jobsError}
+              </p>
+              <button type="button" onClick={onRetryJobs}
+                style={{ background: COLORS.navy, color: "white", border: "none", padding: "10px 18px", borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}>
+                Try again
+              </button>
+            </div>
+          ) : newJobs.length === 0 ? (
+            <div style={{ background: "rgba(26,29,94,0.04)", border: "1.5px dashed rgba(26,29,94,0.15)", borderRadius: 10, padding: "18px 20px" }}>
+              <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", margin: "0 0 4px" }}>
+                You've already applied to every open position.
+              </p>
+              <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", lineHeight: 1.6, margin: 0 }}>
+                Come back and verify your email again whenever a new position opens.
+              </p>
+            </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {applicant.positions.map((p, i) => {
-                const s = POSITION_STATUS[p.status] ?? POSITION_STATUS[""];
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {sortedJobs.map(j => {
+                const isApplied = applicant.appliedJobIds.includes(j.id);
+                const educationOk = savedEducationRank === 0 || savedEducationRank >= j.minEducationRank;
                 return (
-                  <div key={`${p.label}-${i}`} style={{ border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 8, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    <span style={{ color: COLORS.navy, fontWeight: 600, fontSize: "0.88rem", minWidth: 0, wordBreak: "break-word" }}>{p.label}</span>
-                    <span style={{ fontSize: "0.72rem", fontWeight: 800, padding: "3px 10px", borderRadius: 99, color: s.color, background: s.bg, flexShrink: 0 }}>{s.label}</span>
-                  </div>
+                  <ReturningJobCard
+                    key={j.id}
+                    job={j}
+                    isChosen={chosenJobIds.includes(j.id)}
+                    isApplied={isApplied}
+                    educationOk={educationOk}
+                    form={form}
+                    onToggleChosenJob={onToggleChosenJob}
+                    onToggleSkill={onToggleSkill}
+                  />
                 );
               })}
             </div>
           )}
-        </div>
 
-        <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <button
-            type="button"
-            className="peso-primary-btn"
-            onClick={onStartAddPositions}
-            style={primaryButtonStyle(false)}
-            onMouseEnter={e => { e.currentTarget.style.background = COLORS.redHover; }}
-            onMouseLeave={e => { e.currentTarget.style.background = COLORS.red; }}
-          >
-            Apply for more positions
-            <span style={{ fontSize: "1rem" }}>→</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setEditOpen(v => !v)}
-            style={{ ...secondaryButtonStyle(false), marginTop: 8 }}
-          >
-            {editOpen ? "Close" : "Update contact or resume"}
-          </button>
-        </div>
+          {newJobs.length > 0 && !jobsLoading && !jobsError && (
+            <>
+              <SectionDivider title="Data Privacy Consent" />
 
-        {editOpen && (
-          <div style={{ border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 10, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 14, animation: "expandDown 0.18s ease both" }}>
-            <p style={{ color: COLORS.bodyText, fontSize: "0.84rem", lineHeight: 1.5, margin: 0 }}>
-              Fill in only what you want to change. Employers who already received your application are not emailed again.
-            </p>
-            <Field label="New contact number" hint="Optional">
-              <input
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                maxLength={LIMITS.contact}
-                style={inputStyle}
-                value={contact}
-                onChange={e => setContact(e.target.value)}
-                placeholder="09XXXXXXXXX"
+              <ConsentBox
+                checked={form.consentGiven}
+                onChange={checked => onUpdateForm({ consentGiven: checked })}
+                highlightError={consentError}
               />
-            </Field>
-            <Field label="New resume (Google Drive link)" hint="Optional">
-              <input
-                type="url"
-                inputMode="url"
-                autoCapitalize="none"
-                autoCorrect="off"
-                maxLength={LIMITS.resume}
-                style={inputStyle}
-                value={resumeLink}
-                onChange={e => setResumeLink(e.target.value)}
-                placeholder="https://drive.google.com/file/d/…"
-              />
-            </Field>
 
-            {detailsError && <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.84rem", margin: 0 }}>{detailsError}</p>}
-            {detailsSuccess && <p style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.84rem", margin: 0, lineHeight: 1.5 }}>✅ {detailsSuccess}</p>}
+              {submitError && !submitSuccess && (
+                <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
+                  <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", margin: 0 }}>⚠️ {submitError}</p>
+                </div>
+              )}
 
-            <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                disabled={detailsSaving}
-                onClick={() => onUpdateDetails(contact, resumeLink)}
-                style={{ ...primaryButtonStyle(detailsSaving), marginTop: 0 }}
-              >
-                {detailsSaving ? "Saving…" : "Save changes"}
-              </button>
-            </div>
-          </div>
-        )}
+              {submitSuccess && (
+                <ResultsBanner tone="success">
+                  <h4 style={resultsHeading(COLORS.greenText, 4)}>
+                    ✅ Your new application has been submitted!
+                  </h4>
+                  <p style={{ color: COLORS.bodyText, fontSize: "0.88rem", lineHeight: 1.6, margin: 0 }}>
+                    The new position(s) now appear under "Positions you've applied for" above. Please check your email for confirmation.
+                  </p>
+                </ResultsBanner>
+              )}
 
-        <p style={{ margin: 0, fontSize: "0.82rem", color: COLORS.mutedText }}>
-          Not you?{" "}
-          <button type="button" style={linkButtonStyle} onClick={onResetVerification}>Use a different email</button>
-        </p>
+              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="peso-primary-btn"
+                  onClick={onSubmitReturning}
+                  disabled={submitDisabled}
+                  style={primaryButtonStyle(submitDisabled)}
+                  onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
+                  onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}>
+                  {submitting && (
+                    <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />
+                  )}
+                  {submitting
+                    ? "Submitting…"
+                    : chosenJobIds.length > 0
+                      ? `Apply to ${chosenJobIds.length} position${chosenJobIds.length === 1 ? "" : "s"}`
+                      : "Apply to selected positions"}
+                </button>
+                <button
+                  type="button"
+                  onClick={onNavigateHome}
+                  style={{ marginTop: 8, background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
+                >
+                  Back to Home
+                </button>
+              </div>
+
+              {chosenJobIds.length === 0 && !submitSuccess && (
+                <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", marginTop: -4, marginBottom: 0 }}>
+                  Select at least one position to enable submission.
+                </p>
+              )}
+            </>
+          )}
+        </div>
       </div>
-    </>
+    </div>
+  );
+}
+
+// ── Returning applicant: summary card with inline contact/resume editor ───────
+
+function formatAppliedDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "").trim());
+  if (!m) return iso || "—";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric" });
+}
+
+function ApplicantSummaryCard({
+  applicant, email, isMobile, onChangeEmail, onUpdateDetails,
+}: {
+  applicant: ReturningApplicant;
+  email: string;
+  isMobile: boolean;
+  onChangeEmail: () => void;
+  onUpdateDetails: (patch: { contact?: string; resumeLink?: string }) => Promise<{ success: boolean; error?: string }>;
+}) {
+  const [editing, setEditing]   = useState(false);
+  const [contact, setContact]   = useState("");
+  const [resume, setResume]     = useState("");
+  const [saving, setSaving]     = useState(false);
+  const [err, setErr]           = useState<string | null>(null);
+  const [savedNote, setSavedNote] = useState(false);
+
+  const contactTrimmed = contact.trim();
+  const resumeTrimmed  = resume.trim();
+  const contactBad = !!contactTrimmed && !PHONE_RE.test(contactTrimmed);
+  const resumeBad  = !!resumeTrimmed && !isValidGDriveLink(resumeTrimmed);
+
+  const startEdit = () => {
+    setEditing(true);
+    setErr(null);
+    setSavedNote(false);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+    setContact("");
+    setResume("");
+    setErr(null);
+  };
+
+  const save = async () => {
+    if (saving) return;
+    if (!contactTrimmed && !resumeTrimmed) {
+      setErr("Enter a new contact number or resume link to update.");
+      return;
+    }
+    if (contactBad) { setErr("Please enter a valid contact number."); return; }
+    if (resumeBad)  { setErr("Resume link must be a valid Google Drive link."); return; }
+
+    setSaving(true);
+    setErr(null);
+    try {
+      const patch: { contact?: string; resumeLink?: string } = {};
+      if (contactTrimmed) patch.contact = contactTrimmed;
+      if (resumeTrimmed)  patch.resumeLink = resumeTrimmed;
+      const res = await onUpdateDetails(patch);
+      if (res.success) {
+        setEditing(false);
+        setContact("");
+        setResume("");
+        setSavedNote(true);
+      } else {
+        setErr(res.error || "We couldn't update your details. Please try again.");
+      }
+    } catch {
+      setErr("We couldn't update your details. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const safeResumeHref = applicant.resumeLink && isValidGDriveLink(applicant.resumeLink) ? applicant.resumeLink : "";
+
+  const smallBtn = (primary: boolean, disabled = false): React.CSSProperties => ({
+    background: disabled ? "#ccc" : primary ? COLORS.red : "transparent",
+    color: primary ? "white" : COLORS.navy,
+    border: primary ? "none" : "1.5px solid rgba(26,29,94,0.15)",
+    padding: "0 18px",
+    minHeight: 40,
+    borderRadius: 7,
+    fontWeight: 700,
+    fontSize: "0.82rem",
+    cursor: disabled ? "not-allowed" : "pointer",
+    fontFamily: "'Source Sans 3', sans-serif",
+  });
+
+  return (
+    <div style={{ background: "white", borderRadius: 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", overflow: "hidden", animation: "slideIn 0.3s ease both" }}>
+      <div style={{ background: COLORS.navy, padding: isMobile ? "20px 20px 18px" : "26px 36px 22px" }}>
+        <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
+          Welcome Back
+        </span>
+        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.4rem, 4vw, 1.9rem)", color: "white", lineHeight: 1.2, margin: "0 0 10px", wordBreak: "break-word" }}>
+          {applicant.name || "Applicant"}
+        </h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600, wordBreak: "break-all", minWidth: 0 }}>
+            ✓ {email}
+          </span>
+          <button
+            type="button"
+            onClick={onChangeEmail}
+            style={{ background: "transparent", border: "none", color: COLORS.gold, fontWeight: 700, fontSize: "0.8rem", cursor: "pointer", padding: "6px 2px", fontFamily: "'Source Sans 3', sans-serif" }}
+          >
+            Use a different email
+          </button>
+        </div>
+      </div>
+
+      <div style={{ padding: isMobile ? "20px 20px 24px" : "26px 36px 30px" }}>
+        <p style={{ color: COLORS.bodyText, fontSize: "0.9rem", lineHeight: 1.65, margin: "0 0 20px" }}>
+          We found your earlier application. Here's what we have on file.
+        </p>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px 24px" }}>
+          <SummaryItem label="First applied" value={formatAppliedDate(applicant.appliedOn)} />
+          <SummaryItem label="Preferred occupation" value={applicant.preferredOccupation || "—"} />
+          <SummaryItem label="Highest education" value={applicant.education || "—"} />
+          <SummaryItem label="Contact number" value={applicant.contactMasked || "—"} />
+          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
+            <p style={{ ...microLabel, color: COLORS.mutedText, marginBottom: 4 }}>Resume</p>
+            {safeResumeHref ? (
+              <a href={safeResumeHref} target="_blank" rel="noopener noreferrer" style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.9rem", textDecoration: "underline" }}>
+                View submitted resume ↗
+              </a>
+            ) : (
+              <span style={{ color: COLORS.mutedText, fontSize: "0.9rem" }}>Not provided</span>
+            )}
+          </div>
+        </div>
+
+        <div style={{ borderTop: "1px solid rgba(26,29,94,0.08)", marginTop: 22, paddingTop: 18 }}>
+          {!editing ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <button type="button" onClick={startEdit} style={{ ...smallBtn(false), display: "flex", alignItems: "center", gap: 6 }}>
+                ✏️ Update contact number or resume
+              </button>
+              {savedNote && (
+                <span style={{ color: COLORS.greenText, fontSize: "0.82rem", fontWeight: 700 }}>
+                  ✓ Details updated. Future applications will use the new details.
+                </span>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14, animation: "expandDown 0.18s ease both" }}>
+              <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", margin: 0, lineHeight: 1.55 }}>
+                Fill in only what you want to change. Employers who already received your application won't be emailed again.
+              </p>
+              <Field label="New contact number" hint="Leave blank to keep the current one" error={contactBad ? "Please enter a valid contact number." : undefined}>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={LIMITS.contact}
+                  style={fieldInputStyle(contactBad)}
+                  value={contact}
+                  onChange={e => setContact(e.target.value)}
+                  placeholder="09XXXXXXXXX"
+                />
+              </Field>
+              <Field
+                label="New resume (Google Drive link)"
+                hint="Leave blank to keep the current one"
+                error={resumeBad ? "Resume link must be a valid Google Drive link." : undefined}
+              >
+                <input
+                  type="url"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  maxLength={LIMITS.resume}
+                  style={fieldInputStyle(resumeBad)}
+                  value={resume}
+                  onChange={e => setResume(e.target.value)}
+                  placeholder="https://drive.google.com/file/d/…"
+                />
+                <p style={{ margin: "6px 0 0", fontSize: "0.78rem", color: COLORS.mutedText, lineHeight: 1.5 }}>
+                  Must be set to <em>"Anyone with the link"</em>.
+                </p>
+              </Field>
+
+              {err && <p style={{ color: COLORS.red, fontSize: "0.82rem", fontWeight: 600, margin: 0 }}>⚠️ {err}</p>}
+
+              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button type="button" onClick={save} disabled={saving} style={smallBtn(true, saving)}>
+                  {saving ? "Saving…" : "Save changes"}
+                </button>
+                <button type="button" onClick={cancelEdit} disabled={saving} style={smallBtn(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <p style={{ ...microLabel, color: COLORS.mutedText, marginBottom: 4 }}>{label}</p>
+      <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", margin: 0, wordBreak: "break-word" }}>{value}</p>
+    </div>
+  );
+}
+
+function PastPositionRow({ label, status }: { label: string; status: "sent" | "failed" | "no-employer" | "" }) {
+  const badge =
+    status === "sent"
+      ? { text: "✓ Sent to employer", color: COLORS.greenText, bg: "rgba(63,174,90,0.12)" }
+      : status === "failed"
+        ? { text: "Delivery failed", color: COLORS.red, bg: "rgba(192,21,26,0.08)" }
+        : status === "no-employer"
+          ? { text: "Awaiting employer contact", color: COLORS.amberText, bg: "rgba(245,200,66,0.18)" }
+          : { text: "Recorded", color: COLORS.bodyText, bg: "rgba(26,29,94,0.07)" };
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 8, padding: "12px 14px", background: "rgba(26,29,94,0.02)" }}>
+      <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.9rem", flex: "1 1 200px", minWidth: 0, wordBreak: "break-word" }}>
+        {label}
+      </span>
+      <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 0.8, textTransform: "uppercase", padding: "3px 10px", borderRadius: 99, color: badge.color, background: badge.bg, flexShrink: 0 }}>
+        {badge.text}
+      </span>
+    </div>
+  );
+}
+
+// ── Returning applicant: position card ────────────────────────────────────────
+// Simpler than JobOptionCard: no eligibility meter and no education/resume
+// status rows, because those details already live on the applicant's record.
+
+function ReturningJobCard({
+  job, isChosen, isApplied, educationOk, form, onToggleChosenJob, onToggleSkill,
+}: {
+  job: JobListing;
+  isChosen: boolean;
+  isApplied: boolean;
+  educationOk: boolean;
+  form: FormState;
+  onToggleChosenJob: (id: string) => void;
+  onToggleSkill: (skill: string) => void;
+}) {
+  const locked = isApplied || !educationOk;
+  const requiredEducation = EDUCATION_LEVELS.find(e => e.rank === job.minEducationRank)?.label || "—";
+
+  const borderColor = isApplied ? "rgba(63,174,90,0.4)"
+    : !educationOk ? "rgba(26,29,94,0.1)"
+    : isChosen ? "rgba(26,29,94,0.25)" : "rgba(26,29,94,0.1)";
+  const bgColor = isApplied ? "rgba(63,174,90,0.05)"
+    : !educationOk ? "rgba(26,29,94,0.03)"
+    : isChosen ? "rgba(26,29,94,0.04)" : "transparent";
+
+  return (
+    <div style={{ border: `1.5px solid ${borderColor}`, borderRadius: 8, background: bgColor, transition: "all 0.18s", overflow: "hidden", opacity: locked ? 0.7 : 1 }}>
+      <label style={{ display: "flex", alignItems: "flex-start", gap: 12, padding: "12px 14px", cursor: locked ? "default" : "pointer", flexWrap: "wrap" }}>
+        {isApplied ? (
+          <span style={{ width: 18, height: 18, borderRadius: 4, flexShrink: 0, marginTop: 2, background: COLORS.green, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.7rem", color: "white", fontWeight: 900 }}>✓</span>
+        ) : (
+          <input
+            type="checkbox"
+            checked={isChosen}
+            disabled={locked}
+            onChange={() => { if (!locked) onToggleChosenJob(job.id); }}
+            style={{ width: 20, height: 20, accentColor: COLORS.navy, cursor: locked ? "not-allowed" : "pointer", marginTop: 1, flexShrink: 0 }}
+          />
+        )}
+        <div style={{ flex: "1 1 140px", minWidth: 0 }}>
+          <span style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", display: "block" }}>{job.position}</span>
+          <span style={{ color: COLORS.bodyText, fontSize: "0.82rem" }}>
+            {job.company}{job.salaryRange ? <>&nbsp;•&nbsp;{job.salaryRange}</> : null}
+          </span>
+          {!locked && <ExpiryNote job={job} />}
+          {!isApplied && !educationOk && (
+            <span style={{ display: "block", color: COLORS.mutedText, fontSize: "0.78rem", marginTop: 3 }}>
+              Requires {requiredEducation} or higher.
+            </span>
+          )}
+        </div>
+        {isApplied ? (
+          <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", padding: "3px 10px", borderRadius: 99, color: COLORS.greenText, background: "rgba(63,174,90,0.12)", flexShrink: 0, alignSelf: "center" }}>
+            Already applied
+          </span>
+        ) : !educationOk ? (
+          <span style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", padding: "3px 10px", borderRadius: 99, color: COLORS.red, background: "rgba(192,21,26,0.08)", flexShrink: 0, alignSelf: "center" }}>
+            Requirement not met
+          </span>
+        ) : null}
+      </label>
+
+      {isChosen && !locked && (
+        <div className="peso-job-details" style={{ padding: "4px 14px 16px 44px", animation: "expandDown 0.2s ease both" }}>
+          {job.description && (
+            <p style={{ color: COLORS.bodyText, fontSize: "0.86rem", lineHeight: 1.6, margin: "0 0 14px" }}>{job.description}</p>
+          )}
+
+          <div style={{ background: "rgba(26,29,94,0.04)", border: "1px solid rgba(26,29,94,0.08)", borderRadius: 8, padding: "12px 14px", marginBottom: 12 }}>
+            <h5 style={microLabel}>Requirements</h5>
+            <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 7 }}>
+              <RequirementRow label="Education" value={requiredEducation} />
+              {job.requiredSkills.length > 0 && (
+                <RequirementRow label="Other" value={job.requiredSkills.join(", ")} />
+              )}
+              {job.expiresOn && (
+                <RequirementRow label="Applications close" value={expiryLabel(job).replace(/^Apply until /, "")} />
+              )}
+            </ul>
+          </div>
+
+          {job.requiredSkills.length > 0 && (
+            <div>
+              <p style={microLabel}>(please check if you possess the skills required for the position)</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+                {job.requiredSkills.map(skill => (
+                  <label key={skill} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", fontSize: "0.9rem", color: COLORS.navy, fontWeight: 600, minHeight: 28 }}>
+                    <input type="checkbox" checked={form.skills.includes(skill)} onChange={() => onToggleSkill(skill)} style={{ width: 19, height: 19, flexShrink: 0, accentColor: COLORS.red, cursor: "pointer" }} />
+                    <span style={{ minWidth: 0, wordBreak: "break-word" }}>{skill}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1694,129 +1982,6 @@ function WordCountHint({ value }: { value: string }) {
   );
 }
 
-// ── Email field with inline verification (lives inside Personal Information) ──
-
-function EmailVerifyField({
-  email, verified, otpStage, otpSending, otpVerifying, otpError, otpInfo, resendIn,
-  turnstileKey, hasTurnstileToken, issue,
-  onEmailChange, onTurnstileToken, onSendCode, onVerifyCode, onResetVerification,
-}: {
-  email: string; verified: boolean; otpStage: "email" | "code";
-  otpSending: boolean; otpVerifying: boolean; otpError: string | null; otpInfo: string | null;
-  resendIn: number; turnstileKey: number; hasTurnstileToken: boolean; issue?: string;
-  onEmailChange: (v: string) => void; onTurnstileToken: (t: string | null) => void;
-  onSendCode: () => void; onVerifyCode: (code: string) => void; onResetVerification: () => void;
-}) {
-  const [code, setCode] = useState("");
-
-  const needsTurnstile = !!TURNSTILE_SITE_KEY;
-  const securityReady  = !needsTurnstile || hasTurnstileToken;
-  const inCode         = otpStage === "code" && !verified;
-  const locked         = verified || inCode;
-  const shownError     = verified ? undefined : (otpError ?? issue);
-
-  const sendDisabled   = otpSending || !email.trim() || !securityReady || resendIn > 0;
-  const verifyDisabled = otpVerifying || code.length !== 6;
-  const resendDisabled = otpSending || resendIn > 0 || !securityReady;
-
-  const turnstileWidget = needsTurnstile ? (
-    <div style={{ minHeight: 65 }}>
-      <Turnstile
-        key={turnstileKey}
-        siteKey={TURNSTILE_SITE_KEY as string}
-        options={TURNSTILE_OPTIONS}
-        onSuccess={t => onTurnstileToken(t)}
-        onExpire={() => onTurnstileToken(null)}
-        onError={() => onTurnstileToken(null)}
-      />
-    </div>
-  ) : null;
-
-  return (
-    <Field label={verified ? "Email Address (verified ✓)" : "Email Address"} required style={{ flex: "1 1 240px" }} error={shownError}>
-      <input
-        type="email"
-        inputMode="email"
-        autoComplete="email"
-        autoCapitalize="none"
-        autoCorrect="off"
-        maxLength={LIMITS.email}
-        readOnly={locked}
-        style={{ ...fieldInputStyle(!!shownError), ...(locked ? { background: "#f4f5fa", cursor: "not-allowed" } : {}) }}
-        value={email}
-        onChange={e => onEmailChange(e.target.value)}
-        placeholder="juandelacruz@gmail.com"
-      />
-
-      {verified && (
-        <p style={{ margin: "5px 0 0", fontSize: "0.78rem", color: COLORS.mutedText }}>
-          Not your email?{" "}
-          <button type="button" style={linkButtonStyle} onClick={onResetVerification}>Change</button>
-        </p>
-      )}
-
-      {!verified && !inCode && (
-        <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
-          {turnstileWidget}
-          <button
-            type="button"
-            disabled={sendDisabled}
-            onClick={onSendCode}
-            style={{ ...secondaryButtonStyle(sendDisabled), alignSelf: "flex-start" }}
-          >
-            {otpSending ? "Sending…" : "Send verification code"}
-          </button>
-          <p style={{ margin: 0, fontSize: "0.76rem", color: COLORS.mutedText, lineHeight: 1.5 }}>
-            We will email you a 6-digit code to confirm this address.
-          </p>
-        </div>
-      )}
-
-      {inCode && (
-        <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
-          {otpInfo && !otpError && (
-            <p style={{ margin: 0, color: COLORS.greenText, fontWeight: 600, fontSize: "0.82rem", lineHeight: 1.5 }}>{otpInfo}</p>
-          )}
-          <input
-            type="text"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            style={{ ...fieldInputStyle(!!otpError), fontSize: "1.2rem", letterSpacing: 6, textAlign: "center", fontWeight: 700 }}
-            value={code}
-            onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-            onKeyDown={e => { if (e.key === "Enter" && !verifyDisabled) { e.preventDefault(); onVerifyCode(code); } }}
-            placeholder="6-digit code"
-          />
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              type="button"
-              disabled={verifyDisabled}
-              onClick={() => onVerifyCode(code)}
-              style={{ ...primaryButtonStyle(verifyDisabled), marginTop: 0 }}
-            >
-              {otpVerifying ? "Verifying…" : "Verify code"}
-            </button>
-            <button
-              type="button"
-              disabled={resendDisabled}
-              onClick={onSendCode}
-              style={secondaryButtonStyle(resendDisabled)}
-            >
-              {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
-            </button>
-            <button type="button" style={linkButtonStyle} onClick={onResetVerification}>Use a different email</button>
-          </div>
-          {turnstileWidget}
-          <p style={{ margin: 0, fontSize: "0.76rem", color: COLORS.mutedText, lineHeight: 1.5 }}>
-            Can't find it? Check your spam or junk folder. The code expires in 5 minutes.
-          </p>
-        </div>
-      )}
-    </Field>
-  );
-}
-
 // ── Step 1 card ───────────────────────────────────────────────────────────────
 
 interface Step1CardProps {
@@ -1826,33 +1991,23 @@ interface Step1CardProps {
   isMobile: boolean;
   onUpdateForm: (patch: Partial<FormState>) => void;
   onToggleLanguage: (lang: string) => void;
-  onResetVerification: () => void;
   onNext: () => void;
   onNavigateHome: () => void;
-
-  // Inline email verification
-  verified: boolean;
-  otpStage: "email" | "code";
-  otpSending: boolean;
-  otpVerifying: boolean;
-  otpError: string | null;
-  otpInfo: string | null;
-  resendIn: number;
-  turnstileKey: number;
-  hasTurnstileToken: boolean;
-  onEmailChange: (value: string) => void;
-  onTurnstileToken: (token: string | null) => void;
-  onSendCode: () => void;
-  onVerifyCode: (code: string) => void;
+  onEmailVerified: (email: string, token: string, returningApplicant: ReturningApplicant | null) => void;
+  onChangeEmail: () => void;
 }
 
 function Step1Card({
   form, jobs, step1Issues,
-  onUpdateForm, onToggleLanguage, onResetVerification, onNext,
-  verified, otpStage, otpSending, otpVerifying, otpError, otpInfo, resendIn,
-  turnstileKey, hasTurnstileToken,
-  onEmailChange, onTurnstileToken, onSendCode, onVerifyCode,
+  onUpdateForm, onToggleLanguage, onNext,
+  onEmailVerified, onChangeEmail,
 }: Step1CardProps) {
+  const [emailWidgetKey, setEmailWidgetKey] = useState(0);
+
+  const handleEmailChangeClick = () => {
+    onChangeEmail();
+    setEmailWidgetKey(k => k + 1);
+  };
 
   // Dropdown suggestions built from the admin-managed jobs. Uppercased to match
   // the uppercase text the inputs store. Applicants can still type their own.
@@ -1876,7 +2031,6 @@ function Step1Card({
   const firstNameIssue  = firstIssue("First name");
   const middleNameIssue = firstIssue("Middle name");
   const lastNameIssue   = firstIssue("Last name");
-  const emailIssue      = firstIssue("Email address", "Please enter a valid email", "Temporary/disposable", "Did you mean");
   const contactIssue    = firstIssue("Contact number", "Please enter a valid contact number");
   const addressIssue    = firstIssue("Address");
   const birthdayIssue   = firstIssue("Birthday", "Please enter a valid birthday", "You must be at least");
@@ -1942,24 +2096,20 @@ function Step1Card({
         </div>
 
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-          <EmailVerifyField
-            email={form.email}
-            verified={verified}
-            otpStage={otpStage}
-            otpSending={otpSending}
-            otpVerifying={otpVerifying}
-            otpError={otpError}
-            otpInfo={otpInfo}
-            resendIn={resendIn}
-            turnstileKey={turnstileKey}
-            hasTurnstileToken={hasTurnstileToken}
-            issue={emailIssue}
-            onEmailChange={onEmailChange}
-            onTurnstileToken={onTurnstileToken}
-            onSendCode={onSendCode}
-            onVerifyCode={onVerifyCode}
-            onResetVerification={onResetVerification}
-          />
+          <Field
+            label="Email Address"
+            required
+            style={{ flex: "1 1 240px" }}
+            error={hasIssue("Please verify your email before continuing.") ? "Please verify your email before continuing." : undefined}
+          >
+            <InlineEmailVerification
+              key={emailWidgetKey}
+              formLabel="Job Application"
+              otpUrl={JOBS_SUBMIT_URL}
+              onVerified={onEmailVerified}
+              onChangeEmail={handleEmailChangeClick}
+            />
+          </Field>
           <Field label="Contact Number" required style={{ flex: "1 1 180px" }} error={contactIssue}>
             <input type="tel" inputMode="tel" autoComplete="tel" maxLength={LIMITS.contact} style={fieldInputStyle(!!contactIssue)} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
           </Field>
@@ -2224,7 +2374,6 @@ function Step1Card({
 // ── Step 2 card ───────────────────────────────────────────────────────────────
 
 interface Step2CardProps {
-  mode: FlowMode;
   form: FormState;
   jobs: JobListing[];
   jobsLoading: boolean;
@@ -2250,27 +2399,24 @@ interface Step2CardProps {
 }
 
 function Step2Card({
-  mode, form, jobs, jobsLoading, jobsError, onRetryJobs,
+  form, jobs, jobsLoading, jobsError, onRetryJobs,
   chosenJobIds, jobResults, submitted, submitting, submitError, submitSuccess,
   qualifiedResults, notQualifiedResults, anyQualified, allQualified,
   onUpdateForm, onToggleSkill, onToggleChosenJob, onBack, onSubmit, appliedJobIds,
 }: Step2CardProps) {
-  const isReturning   = mode === "returning";
   const resumeTrimmed = form.resumeLink.trim();
   const resumeValid   = !!resumeTrimmed && isValidGDriveLink(resumeTrimmed);
 
-  // Returning applicants already gave these details, so only new applicants
-  // need a valid resume link before submitting.
   const submitDisabled =
     chosenJobIds.length === 0 ||
     submitting ||
     !form.consentGiven ||
-    (!isReturning && !resumeValid);
+    !resumeValid;
 
   const consentError = submitted && !form.consentGiven;
-  const schoolError  = !isReturning && submitted && !form.school.trim();
-  const degreeError  = !isReturning && submitted && !form.degree.trim();
-  const resumeError  = !isReturning && submitted && !resumeValid;
+  const schoolError  = submitted && !form.school.trim();
+  const degreeError  = submitted && !form.degree.trim();
+  const resumeError  = submitted && !resumeValid;
 
   const educationOptions = EDUCATION_LEVELS.map(lvl => ({
     value: String(lvl.rank),
@@ -2284,15 +2430,13 @@ function Step2Card({
     fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s",
   };
 
-  const savedEducation = EDUCATION_LEVELS.find(e => e.rank === form.education)?.label ?? "";
-
   return (
     <>
       <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
         <button type="button" onClick={onBack} style={navBtnBase}
           onMouseEnter={e => { e.currentTarget.style.background = "rgba(26,29,94,0.04)"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.3)"; }}
           onMouseLeave={e => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.borderColor = "rgba(26,29,94,0.15)"; }}>
-          {isReturning ? "← Back to Welcome" : "← Back to Your Info"}
+          ← Back to Your Info
         </button>
       </div>
 
@@ -2301,96 +2445,80 @@ function Step2Card({
 
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
 
-        {isReturning ? (
-          <>
-            <SectionDivider title="Your Saved Details" />
-            <div style={{ background: "rgba(26,29,94,0.04)", border: "1px solid rgba(26,29,94,0.08)", borderRadius: 10, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 7 }}>
-              <RequirementRow label="Email" value={form.email} />
-              <RequirementRow label="Education" value={savedEducation || "—"} />
-              <ResumeStatusRow resumeLink={form.resumeLink} />
-              <p style={{ margin: "6px 0 0", fontSize: "0.78rem", color: COLORS.mutedText, lineHeight: 1.5 }}>
-                We use the details from your earlier application. To change your contact number or resume, go back to the welcome page.
-              </p>
-            </div>
-          </>
-        ) : (
-          <>
-            <SectionDivider title="Eligibility Info" />
+        <SectionDivider title="Eligibility Info" />
 
-            <Field label="Educational Attainment" required>
-              <ScrollSelect
-                value={form.education === 0 ? "" : String(form.education)}
-                placeholder="Select your highest attainment"
-                options={educationOptions}
-                onChange={v => onUpdateForm({ education: v === "" ? 0 : Number(v) })}
-                hasError={false}
-                visibleRows={6}
-              />
-            </Field>
+        <Field label="Educational Attainment" required>
+          <ScrollSelect
+            value={form.education === 0 ? "" : String(form.education)}
+            placeholder="Select your highest attainment"
+            options={educationOptions}
+            onChange={v => onUpdateForm({ education: v === "" ? 0 : Number(v) })}
+            hasError={false}
+            visibleRows={6}
+          />
+        </Field>
 
-            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-              <Field label="School" required style={{ flex: "1 1 240px" }} error={schoolError ? "School name is required." : undefined}>
-                <input
-                  style={fieldInputStyle(schoolError)}
-                  value={form.school}
-                  maxLength={LIMITS.school}
-                  onChange={e => onUpdateForm({ school: e.target.value })}
-                  placeholder="e.g. Filamer Christian University"
-                />
-              </Field>
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+          <Field label="School" required style={{ flex: "1 1 240px" }} error={schoolError ? "School name is required." : undefined}>
+            <input
+              style={fieldInputStyle(schoolError)}
+              value={form.school}
+              maxLength={LIMITS.school}
+              onChange={e => onUpdateForm({ school: e.target.value })}
+              placeholder="e.g. Filamer Christian University"
+            />
+          </Field>
 
-              <Field
-                label="Degree / Course"
-                required
-                hint="Pick from list or type your own"
-                style={{ flex: "1 1 240px" }}
-                error={degreeError ? "Degree/Course is required." : undefined}
-              >
-                <DegreeCombobox
-                  value={form.degree}
-                  onChange={v => onUpdateForm({ degree: v })}
-                  hasError={degreeError}
-                />
-              </Field>
-            </div>
+          <Field
+            label="Degree / Course"
+            required
+            hint="Pick from list or type your own"
+            style={{ flex: "1 1 240px" }}
+            error={degreeError ? "Degree/Course is required." : undefined}
+          >
+            <DegreeCombobox
+              value={form.degree}
+              onChange={v => onUpdateForm({ degree: v })}
+              hasError={degreeError}
+            />
+          </Field>
+        </div>
 
-            <Field
-              label="Resume (Google Drive Link)"
-              required
-              hint="Must be set to 'Anyone with the link'"
-              error={
-                resumeError
-                  ? (!resumeTrimmed
-                      ? "Resume link is required."
-                      : "Resume link must be a valid Google Drive link.")
-                  : undefined
-              }
-            >
-              <div style={{ position: "relative" }}>
-                <input
-                  type="url"
-                  inputMode="url"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  maxLength={LIMITS.resume}
-                  style={{ ...inputStyle, paddingRight: resumeTrimmed ? "40px" : "14px", border: resumeError ? "1.5px solid #c0151a" : resumeTrimmed ? resumeValid ? "1.5px solid #3fae5a" : "1.5px solid #c0151a" : inputBorder, transition: "border-color 0.2s" }}
-                  value={form.resumeLink}
-                  onChange={e => onUpdateForm({ resumeLink: e.target.value })}
-                  placeholder="https://drive.google.com/file/d/…"
-                />
-                {resumeTrimmed && (
-                  <span style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", fontSize: "1rem", lineHeight: 1, pointerEvents: "none" }}>
-                    {resumeValid ? "✅" : "❌"}
-                  </span>
-                )}
-              </div>
-              <p style={{ margin: "6px 0 0", fontSize: "0.78rem", color: COLORS.mutedText, lineHeight: 1.5 }}>
-                Go to <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer" style={{ color: COLORS.navy, fontWeight: 600 }}>Google Drive</a>{" "}
-                → right-click your resume → <em>Share</em> → <em>"Anyone with the link"</em> → copy &amp; paste here.
-              </p>
-            </Field>
-          </>
-        )}
+        <Field
+          label="Resume (Google Drive Link)"
+          required
+          hint="Must be set to 'Anyone with the link'"
+          error={
+            resumeError
+              ? (!resumeTrimmed
+                  ? "Resume link is required."
+                  : "Resume link must be a valid Google Drive link.")
+              : undefined
+          }
+        >
+          <div style={{ position: "relative" }}>
+            <input
+              type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              maxLength={LIMITS.resume}
+              style={{ ...inputStyle, paddingRight: resumeTrimmed ? "40px" : "14px", border: resumeError ? "1.5px solid #c0151a" : resumeTrimmed ? resumeValid ? "1.5px solid #3fae5a" : "1.5px solid #c0151a" : inputBorder, transition: "border-color 0.2s" }}
+              value={form.resumeLink}
+              onChange={e => onUpdateForm({ resumeLink: e.target.value })}
+              placeholder="https://drive.google.com/file/d/…"
+            />
+            {resumeTrimmed && (
+              <span style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", fontSize: "1rem", lineHeight: 1, pointerEvents: "none" }}>
+                {resumeValid ? "✅" : "❌"}
+              </span>
+            )}
+          </div>
+          <p style={{ margin: "6px 0 0", fontSize: "0.78rem", color: COLORS.mutedText, lineHeight: 1.5 }}>
+            Go to <a href="https://drive.google.com" target="_blank" rel="noopener noreferrer" style={{ color: COLORS.navy, fontWeight: 600 }}>Google Drive</a>{" "}
+            → right-click your resume → <em>Share</em> → <em>"Anyone with the link"</em> → copy &amp; paste here.
+          </p>
+        </Field>
 
         <Field label="Available Vacancies" required>
           <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginBottom: 10, marginTop: -4 }}>
@@ -2460,11 +2588,11 @@ function Step2Card({
           {submitting ? "Submitting…" : "Submit Application"}
         </button>
 
-        {!submitted && chosenJobIds.length > 0 && (!isReturning && !resumeValid || !form.consentGiven) && (
+        {!submitted && chosenJobIds.length > 0 && (!resumeValid || !form.consentGiven) && (
           <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", marginTop: -4 }}>
-            {!isReturning && !resumeValid && !form.consentGiven
+            {!resumeValid && !form.consentGiven
               ? "Please provide a valid resume link and agree to the Data Privacy Consent above to enable submission."
-              : !isReturning && !resumeValid
+              : !resumeValid
                 ? "Please provide a valid Google Drive resume link above to enable submission."
                 : "Please agree to the Data Privacy Consent above to enable submission."}
           </p>
@@ -2521,9 +2649,7 @@ function Step2Card({
                   </div>
                 );
               })}
-              <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginTop: 4, marginBottom: 0 }}>
-                {isReturning ? "You can go back to the welcome page, then check again." : "You can go back and update your details, then check again."}
-              </p>
+              <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginTop: 4, marginBottom: 0 }}>You can go back and update your details, then check again.</p>
             </ResultsBanner>
           )}
         </div>
@@ -2730,7 +2856,7 @@ function ResumeStatusRow({ resumeLink }: { resumeLink: string }) {
   const empty = !resumeLink.trim();
   const valid = !empty && isValidGDriveLink(resumeLink.trim());
   return (
-    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem", listStyle: "none" }}>
+    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem" }}>
       <span style={{ color: COLORS.bodyText }}>Resume</span>
       <span style={{ color: empty ? COLORS.mutedText : valid ? COLORS.greenText : COLORS.red, fontWeight: 600, textAlign: "right", transition: "color 0.2s" }}>
         {empty ? "Not provided" : valid ? "✅ Valid Google Drive link" : "❌ Not a valid Drive link"}
@@ -2753,7 +2879,7 @@ function EducationBackgroundStatusRow({ school, degree }: { school: string; degr
 
 function RequirementRow({ label, value }: { label: string; value: string }) {
   return (
-    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem", listStyle: "none" }}>
+    <li style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 16px", fontSize: "0.84rem" }}>
       <span style={{ color: COLORS.bodyText }}>{label}</span>
       <span style={{ color: COLORS.navy, fontWeight: 600, textAlign: "right", minWidth: 0, wordBreak: "break-word" }}>{value}</span>
     </li>

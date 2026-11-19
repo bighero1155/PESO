@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
@@ -20,8 +20,8 @@ export interface JobListing {
   description: string;
   /**
    * "YYYY-MM-DD", the last day applications are accepted (Philippine time).
-   * Empty string = the position never expires. Set by the admin; the server
-   * (JobApplicantController) re-checks it on submit.
+   * Empty string = the position never expires. Set by the admin in the Master
+   * Dashboard; the server (Jobs.gs) re-checks it on submit.
    */
   expiresOn: string;
 }
@@ -66,19 +66,25 @@ export interface JobResult {
   issues: string[];
 }
 
-/** What the "Welcome back" card shows (answer of /otp/verify and /jobs/add-positions). */
+/** Delivery state of one past application, from the Referral Log tab. */
+export type ReferralStatus = "sent" | "failed" | "no-employer" | "";
+
+/**
+ * What the server sends back after a verified email that is ALREADY in the
+ * sheet (see buildApplicantSummary_ in Jobs.gs). The contact number is masked.
+ */
 export interface ReturningApplicant {
   name: string;
-  appliedOn: string;            // "YYYY-MM-DD"
+  /** "YYYY-MM-DD", the date of the first application. */
+  appliedOn: string;
   contactMasked: string;
   resumeLink: string;
-  education: string;            // education label
+  education: string;
   preferredOccupation: string;
-  positions: { label: string; status: "" | "sent" | "failed" | "no-employer" }[];
+  positions: { label: string; status: ReferralStatus }[];
+  /** IDs of jobs (open or not) this applicant already applied to. */
   appliedJobIds: string[];
 }
-
-export type FlowMode = "new" | "returning";
 
 // ── Data ─────────────────────────────────────────────────────────────────────
 
@@ -102,7 +108,7 @@ export const DISABILITY_OPTIONS = ["None", "Yes"];
 export const EMPLOYMENT_STATUS_OPTIONS = ["Employed", "Unemployed"];
 
 // ── Employment sub-options ────────────────────────────────────────────────────
-// These lists must match JobApplicantService (EMPLOYED_TYPES / UNEMPLOYED_REASONS)
+// These lists must match EMPLOYED_TYPE_OK / UNEMPLOYED_REASON_OK in Jobs.gs
 // exactly (same spelling, same capitalisation).
 
 export const EMPLOYED_TYPE_OPTIONS = [
@@ -137,8 +143,8 @@ export const UNEMPLOYED_REASON_OPTIONS = [
 /** Unemployed reasons that also need typed details (country for abroad, text for Others). */
 export const UNEMPLOYED_NEEDS_DETAIL = [UNEMPLOYED_ABROAD, "Others"];
 
-// Same limits as JobApplicantService (MAX_FREE_TEXT_WORDS, MAX_FREE_TEXT_CHARS,
-// MIN/MAX_MONTHS). Change them in both places.
+// Same limits as Jobs.gs (MAX_FREE_TEXT_WORDS, MAX_FREE_TEXT_CHARS,
+// MIN/MAX_MONTHS_LOOKING). Change them in both places.
 export const MAX_FREE_TEXT_WORDS = 150;
 export const MAX_FREE_TEXT_CHARS = 1000;
 export const MIN_MONTHS_LOOKING  = 0;
@@ -146,7 +152,7 @@ export const MAX_MONTHS_LOOKING  = 250;
 
 /**
  * Number of words in a typed box. Whitespace runs count as one space and the
- * ends are trimmed, exactly like the server does.
+ * ends are trimmed, exactly like clean_ + wordCount_ do on the server.
  */
 export function countWords(value: string): number {
   const t = String(value ?? "").replace(/\s+/g, " ").trim();
@@ -217,10 +223,10 @@ export const DEGREE_OPTIONS = [
 ];
 
 // ── Field limits & format rules ───────────────────────────────────────────────
-// These mirror the checks in the Laravel controller, so mistakes are caught in
-// the browser before a round trip. The server still enforces all of them. If
-// you change a number here, change it in JobApplicantController too (and the
-// maxLength on the inputs in JobsDesign.tsx comes from LIMITS).
+// These mirror the checks in Jobs.gs, so mistakes are caught in the browser
+// before a round trip. The server still enforces all of them. If you change a
+// number here, change it in Jobs.gs too (and the maxLength on the inputs in
+// JobsDesign.tsx comes from LIMITS).
 
 export const LIMITS = {
   name: 60,
@@ -241,34 +247,21 @@ export const LIMITS = {
 const NAME_RE = /^[^0-9<>=@#$%^&*()[\]{}|\\~"`;:?!+_]+$/;
 
 // Phone: digits, spaces, +, -, () — 7 to 20 characters, starting with a digit or +.
-export const PHONE_RE = /^[+0-9][0-9 ()+-]{6,19}$/;
+const PHONE_RE = /^[+0-9][0-9 ()+-]{6,19}$/;
 
 export const MIN_APPLICANT_AGE = 18;
 export const MAX_APPLICANT_AGE = 100;
 
-// ── Email verification (OTP) ──────────────────────────────────────────────────
-// Cloudflare Turnstile site key (public). The widget lives in JobsDesign; the
-// server checks the token through the Apps Script relay.
-export const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
-
-/** Seconds before "Resend code" works again (the server enforces 60 as well). */
-export const OTP_RESEND_SECONDS = 60;
-
-const OTP_SCOPE = "jobs";
-const OTP_FORM_LABEL = "PESO Capiz Job Application";
-
-const NO_VERIFY_MESSAGE = "Your email verification has expired. Please verify your email again.";
-
 // ── Position expiration (per job) ─────────────────────────────────────────────
-// Each position can carry its own "Expires On" date. A position accepts
-// applications through the END of that day (Philippine time). The server hides
-// expired positions and refuses them on submit, so these helpers only keep the
-// page honest while it is open (for example, a position that expires at
-// midnight while someone is filling in the form). They can't be used to bypass
-// the real check.
+// Each position can carry its own "Expires On" date, set by the admin in the
+// Master Dashboard. A position accepts applications through the END of that day
+// (Philippine time). The server (Jobs.gs) hides expired positions and refuses
+// them on submit, so these helpers only keep the page honest while it is open
+// (for example, a position that expires at midnight while someone is filling
+// in the form). They can't be used to bypass the real check.
 //
-// There is no global application deadline: the page closes by itself when no
-// open positions are left (see JobsDesign).
+// There is no global application deadline anymore: the page closes by itself
+// when no open positions are left (see JobsDesign).
 
 /** Today's date (YYYY-MM-DD) in Philippine time. */
 export function todayManila(): string {
@@ -349,64 +342,25 @@ const EMPTY_FORM: FormState = {
   consentGiven: false,
 };
 
-// ── Laravel API ───────────────────────────────────────────────────────────────
-// VITE_API_URL is the backend root, e.g. http://127.0.0.1:8000 (the same value
-// axiosInstance.ts uses). "/api" is added here, and a trailing "/api" in the
-// variable is tolerated.
-//   GET  {API}/jobs                  open positions
-//   POST {API}/otp/send              email a 6-digit code (needs a Turnstile token)
-//   POST {API}/otp/verify            check the code, get a verification token
-//   POST {API}/jobs/apply            NEW applicant (needs the token)
-//   POST {API}/jobs/add-positions    RETURNING applicant adds positions (needs the token)
-//   POST {API}/jobs/update-details   RETURNING applicant changes contact / resume (needs the token)
+// ── Apps Script Web App endpoint ──────────────────────────────────────────────
+// One URL handles: getJobs, sendOtp, verifyOtp, addPositions, updateDetails,
+// and the final submission of a new application.
 
-const API_BASE = `${(
-  (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
-).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
+export const JOBS_SUBMIT_URL =
+  "https://script.google.com/macros/s/AKfycbwFYUipthBAvHaFRyHzL43XUp1l7hWkB4aAyw16Tp0aXZTvgYcYvZrg2PKbUNAvCPSxfA/exec";
 
-export const JOBS_API = `${API_BASE}/jobs`;
-const OTP_API = `${API_BASE}/otp`;
-
-const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
-
-interface ApiData {
-  success?: boolean;
-  error?: string;
-  message?: string;
-  token?: string;
-  returningApplicant?: ReturningApplicant | null;
-}
-
-interface ApiResult {
-  status: number;            // 0 = the request never got an answer
-  data: ApiData | null;
-}
-
-async function postJson(url: string, body: unknown): Promise<ApiResult> {
-  try {
-    const res  = await fetch(url, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
-    const data = (await res.json().catch(() => null)) as ApiData | null;
-    return { status: res.status, data };
-  } catch {
-    return { status: 0, data: null };
-  }
-}
-
-/** Laravel sends { error } for our messages and { message } for throttling / framework errors. */
-function errorFrom(r: ApiResult): string {
-  if (r.status === 0) return "Network error — please check your connection and try again.";
-  if (r.status === 429) return "Too many attempts. Please wait a moment and try again.";
-  return r.data?.error || r.data?.message || "Something went wrong. Please try again.";
-}
-
-// ── Fetch jobs (admin-managed, stored in the job_listings table) ──────────────
+// ── Fetch jobs (admin-managed, stored in the "Jobs" sheet tab) ────────────────
 // The server only returns OPEN jobs (switched on and not expired) and never
 // includes employer emails.
 
 export async function fetchJobs(): Promise<JobListing[]> {
-  const res  = await fetch(JOBS_API, { headers: { Accept: "application/json" } });
-  const data = await res.json().catch(() => null);
-  if (!data?.success) throw new Error(data?.error || data?.message || "Could not load available positions.");
+  const res = await fetch(JOBS_SUBMIT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "getJobs" }),
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error || "Could not load available positions.");
 
   return (data.jobs as JobListing[]).map(j => ({
     ...j,
@@ -421,47 +375,53 @@ export async function fetchJobs(): Promise<JobListing[]> {
   }));
 }
 
-// ── Email verification calls ──────────────────────────────────────────────────
+// ── Returning applicant: parse the server summary ────────────────────────────
+// The summary arrives from the server (verifyOtp, addPositions, updateDetails).
+// This turns anything unexpected into safe values so the card never crashes.
 
-/** POST /api/otp/send. Always resolves; never throws. */
-export async function sendOtp(
-  email: string,
-  turnstileToken: string
-): Promise<{ success: boolean; error?: string }> {
-  const r = await postJson(`${OTP_API}/send`, {
-    scope: OTP_SCOPE,
-    email: email.trim().toLowerCase(),
-    turnstileToken,
-    formLabel: OTP_FORM_LABEL,
-  });
-  return r.data?.success ? { success: true } : { success: false, error: errorFrom(r) };
-}
+export function normalizeReturningApplicant(raw: unknown): ReturningApplicant | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
 
-/** POST /api/otp/verify. Always resolves; never throws. */
-export async function verifyOtp(
-  email: string,
-  code: string
-): Promise<{ success: boolean; error?: string; token?: string; returningApplicant?: ReturningApplicant | null }> {
-  const r = await postJson(`${OTP_API}/verify`, {
-    scope: OTP_SCOPE,
-    email: email.trim().toLowerCase(),
-    code: code.trim(),
-  });
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const statusOf = (v: unknown): ReferralStatus =>
+    v === "sent" || v === "failed" || v === "no-employer" ? v : "";
 
-  if (r.data?.success && typeof r.data.token === "string") {
-    return { success: true, token: r.data.token, returningApplicant: r.data.returningApplicant ?? null };
-  }
-  return { success: false, error: errorFrom(r) };
+  const positions = Array.isArray(r.positions)
+    ? r.positions
+        .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
+        .map(p => ({ label: str(p.label), status: statusOf(p.status) }))
+        .filter(p => p.label)
+    : [];
+
+  const appliedJobIds = Array.isArray(r.appliedJobIds)
+    ? r.appliedJobIds.filter((id): id is string => typeof id === "string")
+    : [];
+
+  return {
+    name: str(r.name),
+    appliedOn: str(r.appliedOn),
+    contactMasked: str(r.contactMasked),
+    resumeLink: str(r.resumeLink),
+    education: str(r.education),
+    preferredOccupation: str(r.preferredOccupation),
+    positions,
+    appliedJobIds,
+  };
 }
 
 // ── Payload builder ───────────────────────────────────────────────────────────
 // Only job IDS are sent. The server looks up company/position/employer email
-// from the database itself, so the browser can't spoof them.
+// from the Jobs sheet itself, so the browser can't spoof them.
 //
 // Only the employment answers that belong to the chosen status are sent. The
 // server ignores the rest anyway; this just keeps the request clean.
 
-export function buildSubmissionPayload(form: FormState, chosenJobIds: string[], verificationToken: string) {
+export function buildSubmissionPayload(
+  form: FormState,
+  chosenJobIds: string[],
+  verificationToken: string
+) {
   const isEmployed   = form.employmentStatus === "Employed";
   const isUnemployed = form.employmentStatus === "Unemployed";
 
@@ -469,10 +429,11 @@ export function buildSubmissionPayload(form: FormState, chosenJobIds: string[], 
   const unemployedNeedsDetail = isUnemployed && UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
 
   return {
+    verificationToken: verificationToken,
     firstName: form.firstName.trim(),
     middleName: form.middleName.trim(),
     lastName: form.lastName.trim(),
-    email: form.email.trim().toLowerCase(),
+    email: form.email.trim(),
     contact: form.contact.trim(),
     address: form.address.trim(),
     birthday: form.birthday,
@@ -498,74 +459,89 @@ export function buildSubmissionPayload(form: FormState, chosenJobIds: string[], 
     skills: form.skills,
     resumeLink: form.resumeLink.trim(),
     chosenJobIds,
-    // The server requires this and stores consent_given_at.
-    consentGiven: form.consentGiven,
-    // Proof that this browser verified the email (the server checks it).
-    verificationToken,
   };
 }
 
-// ── Submissions ───────────────────────────────────────────────────────────────
+// ── Submission ────────────────────────────────────────────────────────────────
 
-interface SubmitResult {
-  success: boolean;
-  error?: string;
-  /** 401 = the verification token is missing or expired. */
-  status: number;
-  returningApplicant?: ReturningApplicant | null;
-}
-
-function toSubmitResult(r: ApiResult): SubmitResult {
-  if (r.data?.success) {
-    return { success: true, status: r.status, returningApplicant: r.data.returningApplicant ?? null };
-  }
-  return { success: false, status: r.status, error: errorFrom(r) };
-}
-
-/** POST /api/jobs/apply (NEW applicant). Always resolves; never throws. */
 export async function submitApplication(
   form: FormState,
   chosenJobIds: string[],
   verificationToken: string
-): Promise<SubmitResult> {
-  return toSubmitResult(
-    await postJson(`${JOBS_API}/apply`, buildSubmissionPayload(form, chosenJobIds, verificationToken))
-  );
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch(JOBS_SUBMIT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(buildSubmissionPayload(form, chosenJobIds, verificationToken)),
+    });
+    const data = await res.json();
+
+    if (data.success) return { success: true };
+    return { success: false, error: data.error || "Something went wrong. Please try again." };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
 }
 
-/** POST /api/jobs/add-positions (RETURNING applicant). Always resolves; never throws. */
-export async function submitAddPositions(
+// ── Returning applicant: add positions / update details ──────────────────────
+// Both calls need the email-verification token. Neither one re-sends the whole
+// form: the server reuses what is already in the applicant's row.
+
+export interface ReturningResult {
+  success: boolean;
+  error?: string;
+  returningApplicant?: ReturningApplicant | null;
+}
+
+async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
+  try {
+    const res = await fetch(JOBS_SUBMIT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
+    }
+    return { success: false, error: data.error || "Something went wrong. Please try again." };
+  } catch (err) {
+    return { success: false, error: (err as Error).message };
+  }
+}
+
+/** Adds NEW positions to an existing applicant's row (and emails only those employers). */
+export function addPositionsRequest(
   email: string,
+  verificationToken: string,
   chosenJobIds: string[],
-  skills: string[],
-  verificationToken: string
-): Promise<SubmitResult> {
-  return toSubmitResult(
-    await postJson(`${JOBS_API}/add-positions`, {
-      email: email.trim().toLowerCase(),
-      chosenJobIds,
-      skills,
-      consentGiven: true,   // the box is checked before this is called
-      verificationToken,
-    })
-  );
+  skills: string[]
+): Promise<ReturningResult> {
+  return postReturning({
+    action: "addPositions",
+    email: email.trim(),
+    verificationToken,
+    chosenJobIds,
+    skills,
+  });
 }
 
-/** POST /api/jobs/update-details (contact number and/or resume link). Always resolves; never throws. */
-export async function submitUpdateDetails(
+/** Changes only the contact number and/or the resume link on the applicant's row. */
+export function updateDetailsRequest(
   email: string,
-  contact: string,
-  resumeLink: string,
-  verificationToken: string
-): Promise<SubmitResult> {
-  return toSubmitResult(
-    await postJson(`${JOBS_API}/update-details`, {
-      email: email.trim().toLowerCase(),
-      contact: contact.trim(),
-      resumeLink: resumeLink.trim(),
-      verificationToken,
-    })
-  );
+  verificationToken: string,
+  patch: { contact?: string; resumeLink?: string }
+): Promise<ReturningResult> {
+  const body: Record<string, unknown> = {
+    action: "updateDetails",
+    email: email.trim(),
+    verificationToken,
+  };
+  if (patch.contact)    body.contact = patch.contact.trim();
+  if (patch.resumeLink) body.resumeLink = patch.resumeLink.trim();
+  return postReturning(body);
 }
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -624,33 +600,9 @@ export function findLikelyDomainTypo(value: string): string | null {
 }
 
 /**
- * The first problem with an email address, or null when it is fine. Used by the
- * verification step and by getStep1Issues. The messages start with fixed text
- * because JobsDesign matches them by prefix:
- *   "Email address" / "Please enter a valid email" / "Temporary/disposable" / "Did you mean"
- */
-export function getEmailIssue(email: string): string | null {
-  const v = email.trim();
-
-  if (!v) return "Email address is required.";
-  if (v.length > LIMITS.email || !isEmail(v)) return "Please enter a valid email address.";
-  if (isDisposableEmail(v)) {
-    return "Temporary/disposable email addresses are not allowed. Please use a permanent email.";
-  }
-
-  const suggestedDomain = findLikelyDomainTypo(v);
-  if (suggestedDomain) {
-    const [localPart] = v.split("@");
-    return `Did you mean ${localPart}@${suggestedDomain}? Please double-check your email for typos.`;
-  }
-
-  return null;
-}
-
-/**
  * Google Drive / Docs link that points at a real file or folder. Same rule as
- * JobApplicantService::isDriveLink: https only, a Drive/Docs host, a file or
- * folder id of at least 10 characters, no spaces, and no longer than LIMITS.resume.
+ * isDriveLink_ in Jobs.gs: https only, a Drive/Docs host, a file or folder id of
+ * at least 10 characters, no spaces, and no longer than LIMITS.resume.
  */
 export function isValidGDriveLink(value: string): boolean {
   const v = value.trim();
@@ -762,8 +714,12 @@ function getEmploymentIssues(form: FormState): string[] {
   return issues;
 }
 
-export function getStep1Issues(form: FormState): string[] {
+export function getStep1Issues(form: FormState, emailVerified: boolean): string[] {
   const issues: string[] = [];
+
+  if (!emailVerified) {
+    issues.push("Please verify your email before continuing.");
+  }
 
   if (!form.firstName.trim()) issues.push("First name is required.");
   if (!form.middleName.trim()) issues.push("Middle name is required.");
@@ -785,8 +741,19 @@ export function getStep1Issues(form: FormState): string[] {
     }
   }
 
-  const emailIssue = getEmailIssue(form.email);
-  if (emailIssue) issues.push(emailIssue);
+  if (!form.email.trim()) {
+    issues.push("Email address is required.");
+  } else if (form.email.trim().length > LIMITS.email || !isEmail(form.email.trim())) {
+    issues.push("Please enter a valid email address.");
+  } else if (isDisposableEmail(form.email.trim())) {
+    issues.push("Temporary/disposable email addresses are not allowed. Please use a permanent email.");
+  } else {
+    const suggestedDomain = findLikelyDomainTypo(form.email.trim());
+    if (suggestedDomain) {
+      const [localPart] = form.email.trim().split("@");
+      issues.push(`Did you mean ${localPart}@${suggestedDomain}? Please double-check your email for typos.`);
+    }
+  }
 
   if (!form.contact.trim()) {
     issues.push("Contact number is required.");
@@ -842,8 +809,8 @@ export function getStep1Issues(form: FormState): string[] {
   return issues;
 }
 
-export function getPersonalIssues(form: FormState): string[] {
-  const issues = getStep1Issues(form);
+export function getPersonalIssues(form: FormState, emailVerified: boolean): string[] {
+  const issues = getStep1Issues(form, emailVerified);
 
   if (!form.school.trim()) {
     issues.push("School name is required.");
@@ -892,6 +859,42 @@ export function getJobIssues(job: JobListing, form: FormState): string[] {
   return issues;
 }
 
+/**
+ * First problem found when a returning applicant picks positions. The server
+ * checks all of this again (education comes from the saved row there); this
+ * only saves a round trip and gives a clear message.
+ */
+export function getReturningIssue(
+  jobs: JobListing[],
+  chosenIds: string[],
+  skills: string[],
+  applicant: ReturningApplicant,
+  consentGiven: boolean
+): string | null {
+  if (chosenIds.length === 0) return "Please select at least one position to apply for.";
+
+  const savedRank = EDUCATION_LEVELS.find(l => l.label === applicant.education)?.rank ?? 0;
+
+  for (const id of chosenIds) {
+    const job = jobs.find(j => j.id === id);
+    if (!job) return "One or more of the selected positions is no longer available. Please refresh the page.";
+    if (isJobExpired(job)) {
+      return `Applications for ${job.position} at ${job.company} have closed.`;
+    }
+    if (savedRank !== 0 && savedRank < job.minEducationRank) {
+      const required = EDUCATION_LEVELS.find(e => e.rank === job.minEducationRank)?.label;
+      return `${job.position} at ${job.company} requires at least: ${required}.`;
+    }
+    const missing = job.requiredSkills.filter(s => !skills.includes(s));
+    if (missing.length > 0) {
+      return `Please confirm the required skills for ${job.position} at ${job.company}: ${missing.join(", ")}.`;
+    }
+  }
+
+  if (!consentGiven) return "You must agree to the data privacy consent before submitting.";
+  return null;
+}
+
 export function getMatchPercent(job: JobListing, form: FormState): number {
   let passed = 0;
   const total = 4;
@@ -905,18 +908,17 @@ export function getMatchPercent(job: JobListing, form: FormState): number {
 }
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
-// Only the form draft is saved in the browser (with email, contact and address
-// left out). Which positions someone already applied to is NOT stored here: the
-// server knows it from the database (by email), so it can't be bypassed by
-// clearing browser data. The verification token is never saved: it lives in
-// memory only, so every visit starts at the "Verify email" step. After a
-// successful submission the whole draft is wiped.
+// Only the form draft and the current step are saved in the browser (with email,
+// contact and address left out). Which positions someone already applied to is
+// NOT stored here: Jobs.gs knows it from the sheet (by email), so it can't be
+// bypassed by clearing browser data. After a successful submission the whole
+// draft is wiped.
 
-// Old keys from earlier versions. They are never read or written now; they are
-// only removed in clearAllDraft so nothing is left behind in browsers that have them.
+// Old key from earlier versions. It is never read or written now; it is only
+// removed in clearAllDraft so nothing is left behind in browsers that have it.
 const LEGACY_LS_APPLIED = "peso_applied_job_ids";
-const LEGACY_LS_STEP    = "peso_form_step";
 const LS_FORM           = "peso_form_draft";
+const LS_STEP           = "peso_form_step";
 
 const SENSITIVE_FIELDS: (keyof FormState)[] = ["email", "contact", "address"];
 
@@ -936,11 +938,19 @@ function saveForm(form: FormState): void {
   } catch { /* silent */ }
 }
 
+function loadStep(): 1 | 2 {
+  try { return localStorage.getItem(LS_STEP) === "2" ? 2 : 1; }
+  catch { return 1; }
+}
+function saveStep(step: 1 | 2): void {
+  try { localStorage.setItem(LS_STEP, String(step)); } catch { /* silent */ }
+}
+
 function clearAllDraft(): void {
   try {
     localStorage.removeItem(LEGACY_LS_APPLIED);
-    localStorage.removeItem(LEGACY_LS_STEP);
     localStorage.removeItem(LS_FORM);
+    localStorage.removeItem(LS_STEP);
   } catch { /* silent */ }
 }
 
@@ -949,9 +959,7 @@ function clearAllDraft(): void {
 export default function Jobs() {
   const navigate = useNavigate();
 
-  // 1 = personal info (the email is verified inside this form), 2 = job matching.
-  // 0 = "Welcome back" card, only for returning applicants after they verify.
-  const [step, setStep]                   = useState<0 | 1 | 2>(1);
+  const [step, setStep]                   = useState<1 | 2>(() => loadStep());
   const [isMobile, setIsMobile]           = useState(false);
   const [chosenJobIds, setChosenJobIds]   = useState<string[]>([]);
   const [form, setForm]                   = useState<FormState>(() => loadForm());
@@ -961,7 +969,7 @@ export default function Jobs() {
   const [submitError, setSubmitError]     = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
-  // Admin-managed jobs, loaded from the Laravel API (open positions only).
+  // Admin-managed jobs, loaded from Apps Script (open positions only).
   const [jobs, setJobs]                   = useState<JobListing[]>([]);
   const [jobsLoading, setJobsLoading]     = useState(true);
   const [jobsError, setJobsError]         = useState<string | null>(null);
@@ -975,23 +983,14 @@ export default function Jobs() {
   const [appliedJobIds, setAppliedJobIds] = useState<string[]>([]);
   const [step1Attempted, setStep1Attempted] = useState(false);
 
-  // ── Email verification state (memory only) ──────────────────────────────
-  const [mode, setMode]                         = useState<FlowMode>("new");
+  // Email verification state — intentionally NOT persisted.
+  const [emailVerified, setEmailVerified]         = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
-  const [returning, setReturning]               = useState<ReturningApplicant | null>(null);
-  const [otpStage, setOtpStage]                 = useState<"email" | "code">("email");
-  const [otpSending, setOtpSending]             = useState(false);
-  const [otpVerifying, setOtpVerifying]         = useState(false);
-  const [otpError, setOtpError]                 = useState<string | null>(null);
-  const [otpInfo, setOtpInfo]                   = useState<string | null>(null);
-  const [resendIn, setResendIn]                 = useState(0);
-  const [turnstileToken, setTurnstileToken]     = useState<string | null>(null);
-  const [turnstileKey, setTurnstileKey]         = useState(0);   // changing it remounts the widget
 
-  // Returning applicant: update contact / resume.
-  const [detailsSaving, setDetailsSaving]       = useState(false);
-  const [detailsError, setDetailsError]         = useState<string | null>(null);
-  const [detailsSuccess, setDetailsSuccess]     = useState<string | null>(null);
+  // Set when the verified email already has an application. While this is not
+  // null, JobsDesign shows the "Welcome back" view instead of Step 1 / Step 2.
+  // Not persisted either.
+  const [returningApplicant, setReturningApplicant] = useState<ReturningApplicant | null>(null);
 
   const formTopRef = useRef<HTMLDivElement>(null);
 
@@ -999,36 +998,13 @@ export default function Jobs() {
   const qualifiedResults    = jobResults.filter(r => r.status === "qualified");
   const notQualifiedResults = jobResults.filter(r => r.status === "not-qualified");
 
-  const verified = verificationToken !== null;
-
   // The list shown to applicants: the server already hides expired positions,
   // this also hides ones that expired after the list was loaded. When this list
   // is empty (and loading finished without an error), JobsDesign shows the
-  // "Applications closed" page.
+  // "Applications closed" page (except for returning applicants, who keep
+  // their card).
   // clockTick is read here only so the list is recomputed every minute.
   const visibleJobs = clockTick >= 0 ? jobs.filter(j => !isJobExpired(j)) : jobs;
-
-  // Every position the applicant already has: the ones from before (server) and
-  // the ones submitted during this visit.
-  const allAppliedIds = useMemo(
-    () => Array.from(new Set([...(returning?.appliedJobIds ?? []), ...appliedJobIds])),
-    [returning, appliedJobIds]
-  );
-
-  // Returning applicants don't retype their details, so the design and the
-  // qualification check get the saved education and resume instead. "on file"
-  // only makes the School/Degree row show as provided; it is never sent.
-  const effectiveForm = useMemo<FormState>(() => {
-    if (mode !== "returning" || !returning) return form;
-    const rank = EDUCATION_LEVELS.find(e => e.label === returning.education)?.rank ?? 0;
-    return {
-      ...form,
-      education: rank,
-      resumeLink: returning.resumeLink,
-      school: "on file",
-      degree: "on file",
-    };
-  }, [mode, returning, form]);
 
   // ── Effects ───────────────────────────────────────────────────────────────
   const loadJobs = useCallback(async () => {
@@ -1074,13 +1050,6 @@ export default function Jobs() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  // "Resend code" countdown.
-  useEffect(() => {
-    if (resendIn <= 0) return;
-    const t = setTimeout(() => setResendIn(s => s - 1), 1000);
-    return () => clearTimeout(t);
-  }, [resendIn]);
-
   const isMounted = useRef(false);
   useEffect(() => {
     if (!isMounted.current) { isMounted.current = true; return; }
@@ -1088,8 +1057,22 @@ export default function Jobs() {
   }, [form]);
 
   useEffect(() => {
+    if (!isMounted.current) return;
+    saveStep(step);
+  }, [step]);
+
+  useEffect(() => {
     formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [step]);
+
+  // Scroll to the top of the page when the "Welcome back" view appears.
+  useEffect(() => {
+    if (returningApplicant) {
+      formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    // Only when it switches between null and a value, not on every refresh of the summary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!returningApplicant]);
 
   // ── Handlers ──────────────────────────────────────────────────────────────
   const resetStatus = () => {
@@ -1097,24 +1080,6 @@ export default function Jobs() {
     setSubmitted(false);
     setSubmitError(null);
     setSubmitSuccess(false);
-  };
-
-  /** Forget the verification (expired token, different email, "use another email"). */
-  const resetVerification = (message?: string) => {
-    setVerificationToken(null);
-    setReturning(null);
-    setMode("new");
-    setOtpStage("email");
-    setOtpError(message ?? null);
-    setOtpInfo(null);
-    setResendIn(0);
-    setTurnstileToken(null);
-    setTurnstileKey(k => k + 1);
-    setDetailsError(null);
-    setDetailsSuccess(null);
-    setChosenJobIds([]);
-    setAppliedJobIds([]);
-    resetStatus();
   };
 
   const updateForm = (patch: Partial<FormState>) => {
@@ -1143,7 +1108,9 @@ export default function Jobs() {
   };
 
   const toggleChosenJob = (id: string) => {
-    if (allAppliedIds.includes(id)) return;
+    if (appliedJobIds.includes(id)) return;
+    // A position the returning applicant already has can't be ticked again.
+    if (returningApplicant?.appliedJobIds.includes(id)) return;
 
     // A position that closed while the page was open can't be ticked anymore.
     const job = jobs.find(j => j.id === id);
@@ -1155,164 +1122,47 @@ export default function Jobs() {
     resetStatus();
   };
 
-  // ── Step 0: verify email ──────────────────────────────────────────────────
-
-  /** Typing a different email throws away any code or verification for the old one. */
-  const handleEmailChange = (value: string) => {
-    const email = value.trim().toLowerCase();
-    if (email === form.email) return;
-
+  const handleEmailVerified = (
+    email: string,
+    token: string,
+    returning: ReturningApplicant | null
+  ) => {
     setForm(prev => ({ ...prev, email }));
-    if (verified || otpStage === "code") resetVerification();
-    setOtpError(null);
-  };
-
-  const handleSendCode = async () => {
-    if (otpSending || resendIn > 0) return;
-
-    const emailIssue = getEmailIssue(form.email);
-    if (emailIssue) {
-      setOtpError(emailIssue);
-      return;
-    }
-    if (TURNSTILE_SITE_KEY && !turnstileToken) {
-      setOtpError("Please complete the security check first.");
-      return;
-    }
-
-    setOtpSending(true);
-    setOtpError(null);
-    setOtpInfo(null);
-    const result = await sendOtp(form.email, turnstileToken ?? "");
-    setOtpSending(false);
-
-    // A Turnstile token works once: always get a fresh one for the next try.
-    setTurnstileToken(null);
-    setTurnstileKey(k => k + 1);
-
-    if (!result.success) {
-      setOtpError(result.error || "We could not send the code. Please try again.");
-      return;
-    }
-
-    setOtpStage("code");
-    setResendIn(OTP_RESEND_SECONDS);
-    setOtpInfo(`We sent a 6-digit code to ${form.email}. It expires in 5 minutes.`);
-  };
-
-  const handleVerifyCode = async (code: string) => {
-    if (otpVerifying) return;
-
-    const trimmed = code.trim();
-    if (!/^\d{6}$/.test(trimmed)) {
-      setOtpError("Please enter the 6-digit code.");
-      return;
-    }
-
-    setOtpVerifying(true);
-    setOtpError(null);
-    const result = await verifyOtp(form.email, trimmed);
-    setOtpVerifying(false);
-
-    if (!result.success || !result.token) {
-      setOtpError(result.error || "Incorrect or expired code. Please try again.");
-      return;
-    }
-
-    setVerificationToken(result.token);
-    setOtpInfo(null);
-    setOtpError(null);
-    setDetailsError(null);
-    setDetailsSuccess(null);
-
-    if (result.returningApplicant) {
-      // Known email: show the "Welcome back" view on step 0.
-      setReturning(result.returningApplicant);
-      setMode("returning");
-      setStep(0);
-    } else {
-      setReturning(null);
-      setMode("new");
-      setStep(1);
-    }
-  };
-
-  /** "Use a different email" on the code screen or the welcome-back card. */
-  const handleResetVerification = () => {
-    resetVerification();
-    setStep(1);
-  };
-
-  // ── Returning applicant ───────────────────────────────────────────────────
-
-  const handleStartAddPositions = () => {
-    if (!verified || !returning) return;
+    setVerificationToken(token);
+    setEmailVerified(true);
     resetStatus();
+
+    const summary = normalizeReturningApplicant(returning);
+    setReturningApplicant(summary);
+
+    if (summary) {
+      // Start the "add positions" flow clean: no leftover picks, no leftover
+      // skill ticks, and a fresh consent for sharing details with new employers.
+      setChosenJobIds([]);
+      setForm(prev => ({ ...prev, email, skills: [], consentGiven: false }));
+    }
+  };
+
+  const handleChangeEmail = () => {
+    setEmailVerified(false);
+    setVerificationToken(null);
+    setReturningApplicant(null);
     setChosenJobIds([]);
-    setForm(prev => ({ ...prev, skills: [], consentGiven: false }));
-    setStep(2);
+    resetStatus();
+    setForm(prev => ({ ...prev, email: "" }));
   };
-
-  const handleUpdateDetails = async (contact: string, resumeLink: string) => {
-    if (!verificationToken || detailsSaving) return;
-
-    const c = contact.trim();
-    const r = resumeLink.trim();
-
-    if (!c && !r) {
-      setDetailsError("Enter a new contact number or resume link to update.");
-      setDetailsSuccess(null);
-      return;
-    }
-    if (c && !PHONE_RE.test(c)) {
-      setDetailsError("Please enter a valid contact number (digits, +, spaces or dashes).");
-      setDetailsSuccess(null);
-      return;
-    }
-    if (r && !isValidGDriveLink(r)) {
-      setDetailsError("Resume link must be a valid Google Drive link.");
-      setDetailsSuccess(null);
-      return;
-    }
-
-    setDetailsSaving(true);
-    setDetailsError(null);
-    setDetailsSuccess(null);
-    const result = await submitUpdateDetails(form.email, c, r, verificationToken);
-    setDetailsSaving(false);
-
-    if (result.status === 401) {
-      resetVerification(NO_VERIFY_MESSAGE);
-      setStep(1);
-      return;
-    }
-    if (!result.success) {
-      setDetailsError(result.error || "Something went wrong. Please try again.");
-      return;
-    }
-
-    if (result.returningApplicant) setReturning(result.returningApplicant);
-    setDetailsSuccess("Your details were updated. Employers who already received your application are not emailed again.");
-  };
-
-  // ── Steps 1 and 2 ─────────────────────────────────────────────────────────
 
   const handleNext = () => {
     setStep1Attempted(true);
-    if (!verified) {
-      setOtpError("Please verify your email before continuing.");
-      return;
-    }
-    const issues = getStep1Issues(form);
+    const issues = getStep1Issues(form, emailVerified);
     if (issues.length > 0) return;
     setStep(2);
   };
 
   const handleBack = () => {
+    setStep(1);
     setStep1Attempted(false);
     resetStatus();
-    // Returning applicants came from the welcome-back view, new ones from step 1.
-    setStep(mode === "returning" ? 0 : 1);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1321,16 +1171,12 @@ export default function Jobs() {
     setSubmitError(null);
     setSubmitSuccess(false);
 
-    if (!verificationToken) {
-      resetVerification(NO_VERIFY_MESSAGE);
-      setStep(1);
+    if (!emailVerified || !verificationToken) {
+      setSubmitError("Please verify your email before submitting.");
       return;
     }
 
-    const returningMode = mode === "returning";
-    const checkForm     = returningMode ? effectiveForm : form;
-
-    const newJobIds = chosenJobIds.filter(id => !allAppliedIds.includes(id));
+    const newJobIds = chosenJobIds.filter(id => !appliedJobIds.includes(id));
 
     if (newJobIds.length === 0) {
       setSubmitError(
@@ -1341,14 +1187,11 @@ export default function Jobs() {
       return;
     }
 
-    // Returning applicants already gave their details: only consent is left to check.
-    const personalIssues = returningMode
-      ? (form.consentGiven ? [] : ["You must agree to the data privacy consent before submitting."])
-      : getPersonalIssues(form);
+    const personalIssues = getPersonalIssues(form, emailVerified);
 
     const results: JobResult[] = newJobIds.map(id => {
       const job = jobs.find(j => j.id === id);
-      const jobIssues = job ? getJobIssues(job, checkForm) : ["This position is no longer available."];
+      const jobIssues = job ? getJobIssues(job, form) : ["This position is no longer available."];
       const allIssues = [...personalIssues, ...jobIssues];
       return {
         jobId:  id,
@@ -1363,32 +1206,15 @@ export default function Jobs() {
     if (!allQualified) return;
 
     setSubmitting(true);
-    const result = returningMode
-      ? await submitAddPositions(form.email, newJobIds, form.skills, verificationToken)
-      : await submitApplication(form, newJobIds, verificationToken);
+    const result = await submitApplication(form, newJobIds, verificationToken);
     setSubmitting(false);
 
-    // The token expired (30 minutes) or was refused: verify the email again.
-    if (result.status === 401) {
-      resetVerification(NO_VERIFY_MESSAGE);
-      setStep(1);
-      return;
-    }
-
     if (result.success) {
-      const newApplied = Array.from(new Set([...allAppliedIds, ...newJobIds]));
+      const newApplied = Array.from(new Set([...appliedJobIds, ...newJobIds]));
       setAppliedJobIds(newApplied);   // in memory only, for this visit
-      clearAllDraft();                // wipe the saved form draft right away
+      clearAllDraft();                // wipe the saved form draft + step right away
       setSubmitSuccess(true);
       setChosenJobIds(prev => prev.filter(id => !newApplied.includes(id)));
-
-      // From now on this email has an application, so any further positions go
-      // through add-positions. (Needs apply() to answer with returningApplicant.)
-      if (result.returningApplicant) {
-        setReturning(result.returningApplicant);
-        setMode("returning");
-        setForm(prev => ({ ...prev, skills: [] }));
-      }
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
       // The server may have refused because a position was deactivated or expired
@@ -1397,13 +1223,68 @@ export default function Jobs() {
     }
   };
 
+  // ── Returning applicant: add new positions ────────────────────────────────
+  const handleSubmitReturning = async () => {
+    setSubmitError(null);
+    setSubmitSuccess(false);
+
+    if (!returningApplicant || !emailVerified || !verificationToken) {
+      setSubmitError("Your email verification has expired. Please verify your email again.");
+      return;
+    }
+
+    // Never send positions the applicant already has.
+    const newJobIds = chosenJobIds.filter(id => !returningApplicant.appliedJobIds.includes(id));
+
+    const issue = getReturningIssue(
+      jobs,
+      newJobIds,
+      form.skills,
+      returningApplicant,
+      form.consentGiven
+    );
+    if (issue) {
+      setSubmitError(issue);
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await addPositionsRequest(form.email, verificationToken, newJobIds, form.skills);
+    setSubmitting(false);
+
+    if (result.success) {
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setChosenJobIds([]);
+      setForm(prev => ({ ...prev, skills: [] }));
+      setSubmitSuccess(true);
+    } else {
+      setSubmitError(result.error || "Something went wrong. Please try again.");
+      // A position may have been closed or already added meanwhile: reload the list.
+      void loadJobs();
+    }
+  };
+
+  // ── Returning applicant: update contact number / resume link ──────────────
+  const handleUpdateDetails = async (
+    patch: { contact?: string; resumeLink?: string }
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!emailVerified || !verificationToken) {
+      return { success: false, error: "Your email verification has expired. Please verify your email again." };
+    }
+
+    const result = await updateDetailsRequest(form.email, verificationToken, patch);
+    if (result.success && result.returningApplicant) {
+      setReturningApplicant(result.returningApplicant);
+    }
+    return { success: result.success, error: result.error };
+  };
+
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <JobsDesign
       step={step}
-      mode={mode}
       isMobile={isMobile}
-      form={effectiveForm}
+      form={form}
       jobs={visibleJobs}
       jobsLoading={jobsLoading}
       jobsError={jobsError}
@@ -1417,35 +1298,15 @@ export default function Jobs() {
       notQualifiedResults={notQualifiedResults}
       formTopRef={formTopRef}
       step1Attempted={step1Attempted}
-      appliedJobIds={allAppliedIds}
-      // email verification (step 0)
-      verified={verified}
-      otpStage={otpStage}
-      otpSending={otpSending}
-      otpVerifying={otpVerifying}
-      otpError={otpError}
-      otpInfo={otpInfo}
-      resendIn={resendIn}
-      turnstileKey={turnstileKey}
-      hasTurnstileToken={turnstileToken !== null}
-      onEmailChange={handleEmailChange}
-      onTurnstileToken={setTurnstileToken}
-      onSendCode={handleSendCode}
-      onVerifyCode={handleVerifyCode}
-      onResetVerification={handleResetVerification}
-      // returning applicant
-      returningApplicant={returning}
-      detailsSaving={detailsSaving}
-      detailsError={detailsError}
-      detailsSuccess={detailsSuccess}
-      onStartAddPositions={handleStartAddPositions}
-      onUpdateDetails={handleUpdateDetails}
-      // form
+      emailVerified={emailVerified}
+      returningApplicant={returningApplicant}
       onUpdateForm={updateForm}
       onToggleSkill={toggleSkill}
       onToggleLanguage={toggleLanguage}
       onToggleChosenJob={toggleChosenJob}
       onRetryJobs={loadJobs}
+      onEmailVerified={handleEmailVerified}
+      onChangeEmail={handleChangeEmail}
       onNext={handleNext}
       onBack={handleBack}
       onSubmit={handleSubmit}
@@ -1453,6 +1314,9 @@ export default function Jobs() {
         clearAllDraft();
         navigate("/");
       }}
+      appliedJobIds={appliedJobIds}
+      onSubmitReturning={handleSubmitReturning}
+      onUpdateDetails={handleUpdateDetails}
     />
   );
 }

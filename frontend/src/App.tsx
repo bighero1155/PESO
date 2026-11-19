@@ -32,6 +32,9 @@ import OjtPage from "./pages/ojt";
 import TurnstileGate from './services/turnstilegate';
 import QuarterlyReportPage from "./pages/Quarterlyreport";
 
+// ── Employer dashboard (Apps Script + Sheets, email-code login) ─────────────
+import Employer from "./Employers/Employer";
+
 // ── New Laravel admin (jobs + applicants) ───────────────────────────────────
 import AdminLogin from "./Admin/AdminLogin";
 import AdminLayout from "./Admin/AdminLayout";
@@ -161,6 +164,10 @@ const router = createBrowserRouter([
 
   { path: "/schedule", element: <RouteLoader><CdspSchedulePage /></RouteLoader> },
   { path: "/jobvacancies", element: <RouteLoader><Jobs /></RouteLoader> },
+
+  // ── Employer dashboard (own email-code login, so no ProtectedRoute) ─────
+  { path: "/employer-portal", element: <RouteLoader><Employer /></RouteLoader> },
+
   { path: "/Jobfairschedules", element: <RouteLoader><JobFairSchedules /></RouteLoader> },
   { path: "/lraschedules", element: <RouteLoader><LraSchedules /></RouteLoader> },
   { path: "/sraschedules", element: <RouteLoader><SraSchedules /></RouteLoader> },

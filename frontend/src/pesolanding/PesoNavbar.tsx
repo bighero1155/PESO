@@ -311,6 +311,9 @@ function MobileDrawer({
             )}
           </div>
 
+          {/* EMPLOYER PORTAL */}
+          <a href="/employer-portal" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderLeft: "3px solid transparent", borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>Employer Portal</a>
+
           {/* CONTACT US */}
           <a href="/contact" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderLeft: "3px solid transparent", borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>Contact Us</a>
         </nav>
@@ -1060,6 +1063,8 @@ export default function PesoNavbar() {
                     setActiveLink("Other Programs")
                   }
                 />
+
+                <NavItem href="/employer-portal" label="Employer Portal" active={activeLink === "Employer Portal"} onClick={() => setActiveLink("Employer Portal")} />
 
                 <NavItem href="/contact" label="Contact Us" active={activeLink === "Contact Us"} onClick={() => setActiveLink("Contact Us")} />
               </ul>

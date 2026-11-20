@@ -54,9 +54,19 @@ export interface PositionValues {
   expiresOn: string;
 }
 
+export interface RegisterForm {
+  email: string;
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  position: string;
+  password: string;
+}
+
 export interface ActionResult {
   success: boolean;
   error?: string;
+  message?: string;
 }
 
 interface Session {
@@ -67,6 +77,7 @@ interface Session {
 type ApiResponse = {
   success: boolean;
   error?: string;
+  message?: string;
   token?: string;
   email?: string;
   dashboard?: EmployerDashboardData;
@@ -87,6 +98,8 @@ async function call(body: Record<string, unknown>): Promise<ApiResponse> {
     return { success: false, error: (err as Error).message || "Network error. Please try again." };
   }
 }
+
+const toResult = (r: ApiResponse): ActionResult => ({ success: r.success, error: r.error, message: r.message });
 
 const SESSION_KEY = "peso_employer_session";
 
@@ -117,30 +130,17 @@ const isExpiredError = (msg?: string) => !!msg && /session has expired/i.test(ms
 export default function Employer() {
   const navigate = useNavigate();
 
-  const [session, setSession]       = useState<Session | null>(() => loadSession());
-  const [dashboard, setDashboard]   = useState<EmployerDashboardData | null>(null);
-  const [loading, setLoading]       = useState(false);
-  const [loadError, setLoadError]   = useState<string | null>(null);
-
-  // Login
-  const [loginStep, setLoginStep]   = useState<"email" | "code">("email");
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginBusy, setLoginBusy]   = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [cooldown, setCooldown]     = useState(0);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown(c => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [cooldown]);
+  const [session, setSession]     = useState<Session | null>(() => loadSession());
+  const [dashboard, setDashboard] = useState<EmployerDashboardData | null>(null);
+  const [loading, setLoading]     = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice]       = useState<string | null>(null);   // shown on the sign-in card
 
   const signOut = useCallback((message?: string) => {
     saveSession(null);
     setSession(null);
     setDashboard(null);
-    setLoginStep("email");
-    setLoginError(message ?? null);
+    setNotice(message ?? null);
   }, []);
 
   // ── Authenticated calls ──
@@ -172,42 +172,46 @@ export default function Employer() {
     async (action: string, extra: Record<string, unknown>): Promise<ActionResult> => {
       const res = await authed(action, extra);
       if (res.success && res.dashboard) setDashboard(res.dashboard);
-      return { success: res.success, error: res.error };
+      return toResult(res);
     },
     [authed]
   );
 
-  // ── Login handlers ──
-  const sendCode = async (email: string, turnstileToken: string) => {
-    setLoginBusy(true);
-    setLoginError(null);
-    const res = await call({ action: "employerSendOtp", email, turnstileToken, formLabel: "Employer Dashboard" });
-    setLoginBusy(false);
-    if (res.success) {
-      setLoginEmail(email);
-      setLoginStep("code");
-      setCooldown(60);
-    } else {
-      setLoginError(res.error || "Could not send the code. Please try again.");
-    }
-  };
+  // ── Sign in (password first, then the emailed code) ──
+  const login = async (email: string, password: string, turnstileToken: string) =>
+    toResult(await call({ action: "employerLogin", email, password, turnstileToken }));
 
-  const verifyCode = async (code: string) => {
-    setLoginBusy(true);
-    setLoginError(null);
-    const res = await call({ action: "employerVerifyOtp", email: loginEmail, code });
-    setLoginBusy(false);
+  const verifyLogin = async (email: string, code: string): Promise<ActionResult> => {
+    const res = await call({ action: "employerVerifyOtp", email, code });
     if (res.success && res.token && res.email) {
       const s = { email: res.email, token: res.token };
       saveSession(s);
       setSession(s);
       setDashboard(res.dashboard ?? null);
       setLoadError(null);
-      setLoginStep("email");
-    } else {
-      setLoginError(res.error || "Could not verify the code. Please try again.");
+      setNotice(null);
     }
+    return toResult(res);
   };
+
+  // ── Register / forgot password ──
+  const registerSendCode = async (form: RegisterForm, turnstileToken: string) =>
+    toResult(await call({ action: "employerRegisterSendOtp", ...form, turnstileToken }));
+
+  const register = async (form: RegisterForm, code: string) =>
+    toResult(await call({ action: "employerRegister", ...form, code }));
+
+  const forgotSendCode = async (email: string, turnstileToken: string) =>
+    toResult(await call({ action: "employerForgotSendOtp", email, turnstileToken }));
+
+  const resetPassword = async (email: string, code: string, newPassword: string) =>
+    toResult(await call({ action: "employerResetPassword", email, code, newPassword }));
+
+  // ── Change password while signed in (needs a code too) ──
+  const sendChangeCode = async () => toResult(await authed("employerSendChangeOtp"));
+
+  const changePassword = async (code: string, newPassword: string) =>
+    toResult(await authed("employerChangePassword", { code, newPassword }));
 
   // ── Dashboard handlers ──
   const setStatus = (jobId: string, applicantEmail: string, status: ApplicationStatus, note: string) =>
@@ -228,13 +232,15 @@ export default function Employer() {
       dashboard={dashboard}
       loading={loading}
       loadError={loadError}
-      loginStep={loginStep}
-      loginBusy={loginBusy}
-      loginError={loginError}
-      cooldown={cooldown}
-      onSendCode={sendCode}
-      onVerifyCode={verifyCode}
-      onBackToEmail={() => { setLoginStep("email"); setLoginError(null); }}
+      notice={notice}
+      onLogin={login}
+      onVerifyLogin={verifyLogin}
+      onRegisterSendCode={registerSendCode}
+      onRegister={register}
+      onForgotSendCode={forgotSendCode}
+      onResetPassword={resetPassword}
+      onSendChangeCode={sendChangeCode}
+      onChangePassword={changePassword}
       onRefresh={() => { setLoadError(null); void refresh(); }}
       onSignOut={() => signOut()}
       onSetStatus={setStatus}

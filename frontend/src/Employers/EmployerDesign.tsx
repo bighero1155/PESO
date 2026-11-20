@@ -13,6 +13,7 @@ import {
   type EmployerDashboardData,
   type EmployerJob,
   type PositionValues,
+  type RegisterForm,
 } from "./Employer";
 
 // ── Props ────────────────────────────────────────────────────────────────────
@@ -22,13 +23,15 @@ export interface EmployerDesignProps {
   dashboard: EmployerDashboardData | null;
   loading: boolean;
   loadError: string | null;
-  loginStep: "email" | "code";
-  loginBusy: boolean;
-  loginError: string | null;
-  cooldown: number;
-  onSendCode: (email: string, turnstileToken: string) => void;
-  onVerifyCode: (code: string) => void;
-  onBackToEmail: () => void;
+  notice: string | null;
+  onLogin: (email: string, password: string, turnstileToken: string) => Promise<ActionResult>;
+  onVerifyLogin: (email: string, code: string) => Promise<ActionResult>;
+  onRegisterSendCode: (form: RegisterForm, turnstileToken: string) => Promise<ActionResult>;
+  onRegister: (form: RegisterForm, code: string) => Promise<ActionResult>;
+  onForgotSendCode: (email: string, turnstileToken: string) => Promise<ActionResult>;
+  onResetPassword: (email: string, code: string, newPassword: string) => Promise<ActionResult>;
+  onSendChangeCode: () => Promise<ActionResult>;
+  onChangePassword: (code: string, newPassword: string) => Promise<ActionResult>;
   onRefresh: () => void;
   onSignOut: () => void;
   onSetStatus: (jobId: string, applicantEmail: string, status: ApplicationStatus, note: string) => Promise<ActionResult>;
@@ -173,7 +176,7 @@ export default function EmployerDesign(props: EmployerDesignProps) {
         </header>
 
         <div style={{ maxWidth: 1180, margin: "0 auto", padding: "32px 20px 0" }}>
-          {signedIn ? <DashboardView {...props} /> : <LoginCard {...props} />}
+          {signedIn ? <DashboardView {...props} /> : <AuthCard {...props} />}
         </div>
       </div>
       <Footer />
@@ -181,53 +184,182 @@ export default function EmployerDesign(props: EmployerDesignProps) {
   );
 }
 
-// ── Login ────────────────────────────────────────────────────────────────────
+// ── Sign in / register / forgot password ─────────────────────────────────────
 
-function LoginCard({ loginStep, loginBusy, loginError, cooldown, onSendCode, onVerifyCode, onBackToEmail, onNavigateHome }: EmployerDesignProps) {
-  const [email, setEmail]     = useState("");
-  const [code, setCode]       = useState("");
-  const [cfToken, setCfToken] = useState("");
+type AuthMode = "login" | "register" | "forgot";
+
+const validPassword = (p: string) => p.length >= 8 && p.length <= 72 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
+const PASSWORD_HINT = "At least 8 characters, with a letter and a number.";
+
+function NoticeBox({ message }: { message: string }) {
+  return (
+    <div role="status" style={{ background: "rgba(63,174,90,0.08)", border: "1.5px solid rgba(63,174,90,0.3)", borderRadius: 10, padding: "12px 16px" }}>
+      <p style={{ color: C.greenText, fontWeight: 700, fontSize: "0.85rem", margin: 0 }}>{message}</p>
+    </div>
+  );
+}
+
+const linkBtn: React.CSSProperties = {
+  background: "none", border: "none", padding: "8px 0", fontWeight: 700, fontSize: "0.82rem", fontFamily: FONT, color: C.navy, cursor: "pointer",
+};
+
+function AuthCard(props: EmployerDesignProps) {
+  const { onNavigateHome } = props;
+  const [mode, setMode]           = useState<AuthMode>("login");
+  const [step, setStep]           = useState<"form" | "code">("form");
+  const [email, setEmail]         = useState("");
+  const [password, setPassword]   = useState("");
+  const [confirm, setConfirm]     = useState("");
+  const [firstName, setFirst]     = useState("");
+  const [middleName, setMiddle]   = useState("");
+  const [lastName, setLast]       = useState("");
+  const [position, setPosition]   = useState("");
+  const [code, setCode]           = useState("");
+  const [cfToken, setCfToken]     = useState("");
+  const [busy, setBusy]           = useState(false);
+  const [error, setError]         = useState<string | null>(null);
+  const [notice, setNotice]       = useState<string | null>(props.notice);
+  const [cooldown, setCooldown]   = useState(0);
   const tsRef = useRef<TurnstileInstance>(null);
 
-  const emailValid = isEmail(email.trim());
-  const canSend    = emailValid && !!cfToken && !loginBusy;
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
 
-  const send = () => {
-    if (!canSend) return;
-    onSendCode(email.trim(), cfToken);
-    setCfToken("");
-    tsRef.current?.reset();
+  const em = email.trim();
+  const emailValid = isEmail(em);
+  const pwMatch = password === confirm;
+
+  const formOk =
+    mode === "login"    ? emailValid && password.length > 0 :
+    mode === "register" ? emailValid && !!firstName.trim() && !!lastName.trim() && !!position.trim() && validPassword(password) && pwMatch :
+                          emailValid;
+  const canSend = formOk && !!cfToken && !busy;
+  const canVerify =
+    code.length === 6 && !busy && (mode !== "forgot" || (validPassword(password) && pwMatch));
+
+  const regForm = (): RegisterForm => ({
+    email: em, firstName: firstName.trim(), middleName: middleName.trim(), lastName: lastName.trim(), position: position.trim(), password,
+  });
+
+  const switchMode = (m: AuthMode) => {
+    setMode(m); setStep("form"); setPassword(""); setConfirm(""); setCode("");
+    setError(null); setNotice(null); setCooldown(0);
   };
-  const verify = () => { if (code.length === 6 && !loginBusy) onVerifyCode(code); };
+
+  const freshToken = () => { setCfToken(""); tsRef.current?.reset(); };
+
+  const sendCode = async () => {
+    if (!canSend) return;
+    setBusy(true); setError(null); setNotice(null);
+    let res: ActionResult;
+    if (mode === "login") res = await props.onLogin(em, password, cfToken);
+    else if (mode === "register") res = await props.onRegisterSendCode(regForm(), cfToken);
+    else res = await props.onForgotSendCode(em, cfToken);
+    setBusy(false);
+    freshToken();
+    if (res.success) { setStep("code"); setCode(""); setCooldown(60); }
+    else setError(res.error || "Could not send the code. Please try again.");
+  };
+
+  const verify = async () => {
+    if (!canVerify) return;
+    setBusy(true); setError(null);
+    let res: ActionResult;
+    if (mode === "login") res = await props.onVerifyLogin(em, code);
+    else if (mode === "register") res = await props.onRegister(regForm(), code);
+    else res = await props.onResetPassword(em, code, password);
+    setBusy(false);
+    if (!res.success) { setError(res.error || "Something went wrong. Please try again."); return; }
+    if (mode === "login") return;   // the page signs in and this card goes away
+    const msg = res.message || "Done. You can sign in now.";
+    switchMode("login");
+    setNotice(msg);
+  };
+
+  const titles: Record<AuthMode, string> = {
+    login: "Sign in to your employer dashboard",
+    register: "Create an employer account",
+    forgot: "Reset your password",
+  };
+  const subtitles: Record<AuthMode, string> = {
+    login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in.",
+    register: "Use your company email. We'll verify it with a 6-digit code. New accounts are turned on once PESO Capiz confirms your company.",
+    forgot: "Enter your account email and we'll send a 6-digit code to reset your password.",
+  };
+
+  const pwInput = (label: string, value: string, set: (v: string) => void, newPw: boolean) => (
+    <div>
+      <Label hint={newPw ? PASSWORD_HINT : undefined}>{label}</Label>
+      <input type="password" value={value} maxLength={72} onChange={e => set(e.target.value)}
+        autoComplete={newPw ? "new-password" : "current-password"} style={inputStyle} />
+    </div>
+  );
 
   return (
-    <div className="emp-card" style={{ ...card, maxWidth: 520, margin: "0 auto" }}>
+    <div className="emp-card" style={{ ...card, maxWidth: 560, margin: "0 auto" }}>
       <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.5rem, 4vw, 2rem)", color: C.navy, margin: "0 0 8px" }}>
-        Sign in to your employer dashboard
+        {titles[mode]}
       </h1>
-      <p style={{ color: C.body, fontSize: "0.92rem", lineHeight: 1.65, margin: "0 0 22px" }}>
-        Use the email address PESO Capiz has on file for your company. We'll send a 6-digit code to it.
-      </p>
+      <p style={{ color: C.body, fontSize: "0.92rem", lineHeight: 1.65, margin: "0 0 22px" }}>{subtitles[mode]}</p>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div>
-          <Label>Employer email</Label>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input
-              type="email" inputMode="email" autoCapitalize="none" autoCorrect="off"
-              value={email} disabled={loginStep === "code"}
-              onChange={e => setEmail(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter" && loginStep === "email") send(); }}
-              placeholder="hr@yourcompany.com"
-              style={{ ...inputStyle, flex: "1 1 200px", minWidth: 0, opacity: loginStep === "code" ? 0.7 : 1 }}
-            />
-            {loginStep === "email" && (
-              <button type="button" onClick={send} disabled={!canSend} style={{ ...btn("primary", !canSend), flex: "1 1 auto" }}>
-                {loginBusy ? "Sending…" : "Send code"}
-              </button>
+      <form onSubmit={e => { e.preventDefault(); if (step === "form") void sendCode(); else void verify(); }}
+        style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+
+        {notice && <NoticeBox message={notice} />}
+
+        {step === "form" && (
+          <>
+            <div>
+              <Label>{mode === "register" ? "Company email" : "Email"}</Label>
+              <input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" autoComplete="username"
+                value={email} onChange={e => setEmail(e.target.value)} placeholder="hr@yourcompany.com" style={inputStyle} />
+            </div>
+
+            {mode === "register" && (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
+                  <div><Label>First name *</Label><input value={firstName} maxLength={60} onChange={e => setFirst(e.target.value)} autoComplete="given-name" style={inputStyle} /></div>
+                  <div><Label hint="Optional">Middle name</Label><input value={middleName} maxLength={60} onChange={e => setMiddle(e.target.value)} style={inputStyle} /></div>
+                  <div><Label>Last name *</Label><input value={lastName} maxLength={60} onChange={e => setLast(e.target.value)} autoComplete="family-name" style={inputStyle} /></div>
+                </div>
+                <div><Label>Your position *</Label><input value={position} maxLength={100} onChange={e => setPosition(e.target.value)} placeholder="e.g. HR Officer" style={inputStyle} /></div>
+              </>
             )}
-          </div>
-        </div>
+
+            {mode !== "forgot" && pwInput(mode === "register" ? "Password *" : "Password", password, setPassword, mode === "register")}
+            {mode === "register" && (
+              <>
+                {pwInput("Confirm password *", confirm, setConfirm, true)}
+                {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
+              </>
+            )}
+          </>
+        )}
+
+        {step === "code" && (
+          <>
+            <p style={{ color: C.body, fontSize: "0.86rem", margin: 0 }}>
+              {mode === "forgot"
+                ? <>If an account exists for <strong style={{ color: C.navy }}>{em}</strong>, a code is on its way. </>
+                : <>We sent a 6-digit code to <strong style={{ color: C.navy }}>{em}</strong>. </>}
+              Check your inbox and spam folder.
+            </p>
+            <input value={code} inputMode="numeric" autoComplete="one-time-code" autoFocus
+              onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="6-digit code"
+              style={{ ...inputStyle, letterSpacing: 4, fontWeight: 700, textAlign: "center" }} />
+            {mode === "forgot" && (
+              <>
+                {pwInput("New password", password, setPassword, true)}
+                {pwInput("Confirm new password", confirm, setConfirm, true)}
+                {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
+              </>
+            )}
+          </>
+        )}
 
         <div style={{ maxWidth: "100%", overflow: "hidden" }}>
           {TURNSTILE_SITE_KEY ? (
@@ -238,41 +370,111 @@ function LoginCard({ loginStep, loginBusy, loginError, cooldown, onSendCode, onV
           )}
         </div>
 
-        {loginStep === "code" && (
-          <div>
-            <p style={{ color: C.body, fontSize: "0.84rem", margin: "0 0 8px" }}>
-              If <strong style={{ color: C.navy }}>{email.trim()}</strong> is registered, a code is on its way. Check your inbox and spam folder.
-            </p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <input
-                value={code} inputMode="numeric" autoComplete="one-time-code" autoFocus
-                onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                onKeyDown={e => { if (e.key === "Enter") verify(); }}
-                placeholder="6-digit code"
-                style={{ ...inputStyle, flex: "1 1 140px", minWidth: 0, letterSpacing: 4, fontWeight: 700, textAlign: "center" }}
-              />
-              <button type="button" onClick={verify} disabled={code.length !== 6 || loginBusy} style={{ ...btn("navy", code.length !== 6 || loginBusy), flex: "1 1 auto" }}>
-                {loginBusy ? "Verifying…" : "Verify and sign in"}
-              </button>
-            </div>
-            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 8 }}>
-              <button type="button" onClick={send} disabled={cooldown > 0 || loginBusy || !cfToken}
-                style={{ background: "none", border: "none", padding: "8px 0", fontWeight: 700, fontSize: "0.82rem", fontFamily: FONT, color: cooldown > 0 || !cfToken ? C.muted : C.red, cursor: cooldown > 0 || !cfToken ? "default" : "pointer" }}>
+        {error && <ErrorBox message={error} />}
+
+        {step === "form" ? (
+          <button type="submit" disabled={!canSend} style={btn("primary", !canSend)}>
+            {busy ? "Please wait…" : mode === "login" ? "Continue" : "Send code"}
+          </button>
+        ) : (
+          <>
+            <button type="submit" disabled={!canVerify} style={btn("navy", !canVerify)}>
+              {busy ? "Please wait…" : mode === "login" ? "Verify and sign in" : mode === "register" ? "Verify and create account" : "Change password"}
+            </button>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+              <button type="button" onClick={() => void sendCode()} disabled={cooldown > 0 || !canSend}
+                style={{ ...linkBtn, color: cooldown > 0 || !cfToken ? C.muted : C.red, cursor: cooldown > 0 || !cfToken ? "default" : "pointer" }}>
                 {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
               </button>
-              <button type="button" onClick={() => { setCode(""); onBackToEmail(); }}
-                style={{ background: "none", border: "none", padding: "8px 0", fontWeight: 700, fontSize: "0.82rem", fontFamily: FONT, color: C.navy, cursor: "pointer" }}>
-                Use a different email
-              </button>
+              <button type="button" onClick={() => { setStep("form"); setCode(""); setError(null); }} style={linkBtn}>Go back</button>
             </div>
-          </div>
+          </>
         )}
 
-        {loginError && <ErrorBox message={loginError} />}
+        {step === "form" && (
+          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+            {mode === "login" && (
+              <>
+                <button type="button" onClick={() => switchMode("register")} style={linkBtn}>Create an account</button>
+                <button type="button" onClick={() => switchMode("forgot")} style={linkBtn}>Forgot password?</button>
+              </>
+            )}
+            {mode !== "login" && <button type="button" onClick={() => switchMode("login")} style={linkBtn}>Back to sign in</button>}
+          </div>
+        )}
 
         <button type="button" onClick={onNavigateHome} style={{ ...btn("ghost"), alignSelf: "flex-start" }}>
           Back to home
         </button>
+      </form>
+    </div>
+  );
+}
+
+// ── Change password (signed in; needs an emailed code) ───────────────────────
+
+function ChangePasswordCard({ onSendChangeCode, onChangePassword, onClose }: {
+  onSendChangeCode: EmployerDesignProps["onSendChangeCode"];
+  onChangePassword: EmployerDesignProps["onChangePassword"];
+  onClose: () => void;
+}) {
+  const [step, setStep]       = useState<"start" | "code" | "done">("start");
+  const [code, setCode]       = useState("");
+  const [pw, setPw]           = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy]       = useState(false);
+  const [error, setError]     = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+
+  const canSave = code.length === 6 && validPassword(pw) && pw === confirm && !busy;
+
+  const send = async () => {
+    setBusy(true); setError(null);
+    const res = await onSendChangeCode();
+    setBusy(false);
+    if (res.success) setStep("code");
+    else setError(res.error || "Could not send the code. Please try again.");
+  };
+
+  const save = async () => {
+    if (!canSave) return;
+    setBusy(true); setError(null);
+    const res = await onChangePassword(code, pw);
+    setBusy(false);
+    if (res.success) { setMessage(res.message || "Your password was changed."); setStep("done"); }
+    else setError(res.error || "Could not change the password. Please try again.");
+  };
+
+  return (
+    <div className="emp-card" style={{ ...card, maxWidth: 560 }}>
+      <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.3rem", color: C.navy, margin: "0 0 12px" }}>Change password</h2>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {step === "start" && (
+          <>
+            <p style={{ color: C.body, fontSize: "0.88rem", margin: 0 }}>We'll email a 6-digit code to your account email first.</p>
+            <button type="button" onClick={() => void send()} disabled={busy} style={{ ...btn("navy", busy), alignSelf: "flex-start" }}>
+              {busy ? "Sending…" : "Send code"}
+            </button>
+          </>
+        )}
+        {step === "code" && (
+          <>
+            <input value={code} inputMode="numeric" autoComplete="one-time-code" autoFocus
+              onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit code"
+              style={{ ...inputStyle, letterSpacing: 4, fontWeight: 700, textAlign: "center" }} />
+            <div><Label hint={PASSWORD_HINT}>New password</Label>
+              <input type="password" value={pw} maxLength={72} autoComplete="new-password" onChange={e => setPw(e.target.value)} style={inputStyle} /></div>
+            <div><Label>Confirm new password</Label>
+              <input type="password" value={confirm} maxLength={72} autoComplete="new-password" onChange={e => setConfirm(e.target.value)} style={inputStyle} /></div>
+            {confirm && pw !== confirm && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
+            <button type="button" onClick={() => void save()} disabled={!canSave} style={{ ...btn("primary", !canSave), alignSelf: "flex-start" }}>
+              {busy ? "Saving…" : "Save new password"}
+            </button>
+          </>
+        )}
+        {step === "done" && <NoticeBox message={message} />}
+        {error && <ErrorBox message={error} />}
+        <button type="button" onClick={onClose} style={{ ...btn("ghost"), alignSelf: "flex-start" }}>{step === "done" ? "Close" : "Cancel"}</button>
       </div>
     </div>
   );
@@ -283,6 +485,7 @@ function LoginCard({ loginStep, loginBusy, loginError, cooldown, onSendCode, onV
 function DashboardView(props: EmployerDesignProps) {
   const { dashboard, loading, loadError, onRefresh, onSignOut, onNavigateHome } = props;
   const [filter, setFilter] = useState<"All" | ApplicationStatus>("All");
+  const [pwOpen, setPwOpen] = useState(false);
 
   const companies = dashboard?.companies ?? [];
   const jobs = companies.flatMap(c => c.jobs);
@@ -303,11 +506,16 @@ function DashboardView(props: EmployerDesignProps) {
         <button type="button" onClick={onRefresh} disabled={loading} style={btn("ghost", loading)}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
+        <button type="button" onClick={() => setPwOpen(v => !v)} style={btn("ghost")}>Change password</button>
         <button type="button" onClick={onSignOut} style={btn("ghost")}>Sign out</button>
         <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
       </div>
 
       {loadError && <ErrorBox message={loadError} />}
+
+      {pwOpen && (
+        <ChangePasswordCard onSendChangeCode={props.onSendChangeCode} onChangePassword={props.onChangePassword} onClose={() => setPwOpen(false)} />
+      )}
 
       {!dashboard && loading && <p style={{ color: C.muted, fontSize: "0.9rem" }}>Loading your positions…</p>}
 

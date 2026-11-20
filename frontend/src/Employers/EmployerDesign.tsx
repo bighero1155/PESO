@@ -286,7 +286,7 @@ function AuthCard(props: EmployerDesignProps) {
   };
   const subtitles: Record<AuthMode, string> = {
     login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in.",
-    register: "Use your company email. We'll verify it with a 6-digit code. New accounts are turned on once PESO Capiz confirms your company.",
+    register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. You'll see the positions PESO Capiz has linked to this email.",
     forgot: "Enter your account email and we'll send a 6-digit code to reset your password.",
   };
 
@@ -540,7 +540,7 @@ function DashboardView(props: EmployerDesignProps) {
 
           {companies.length === 0 && (
             <div className="emp-card" style={card}>
-              <p style={{ margin: 0, color: C.body }}>No positions are linked to this email yet.</p>
+              <p style={{ margin: 0, color: C.body }}>No positions are linked to this email yet. Please contact PESO Capiz to have your company added.</p>
             </div>
           )}
 

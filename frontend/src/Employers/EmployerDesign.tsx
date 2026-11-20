@@ -273,7 +273,7 @@ function AuthCard(props: EmployerDesignProps) {
     else res = await props.onResetPassword(em, code, password);
     setBusy(false);
     if (!res.success) { setError(res.error || "Something went wrong. Please try again."); return; }
-    if (mode === "login") return;   // the page signs in and this card goes away
+    if (mode === "login" || res.signedIn) return;   // the page signs in and this card goes away
     const msg = res.message || "Done. You can sign in now.";
     switchMode("login");
     setNotice(msg);

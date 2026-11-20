@@ -67,6 +67,7 @@ export interface ActionResult {
   success: boolean;
   error?: string;
   message?: string;
+  signedIn?: boolean;   // true when the server signed the person in (after register / password set)
 }
 
 interface Session {
@@ -80,6 +81,7 @@ type ApiResponse = {
   message?: string;
   token?: string;
   email?: string;
+  signedIn?: boolean;
   dashboard?: EmployerDashboardData;
 };
 
@@ -99,7 +101,7 @@ async function call(body: Record<string, unknown>): Promise<ApiResponse> {
   }
 }
 
-const toResult = (r: ApiResponse): ActionResult => ({ success: r.success, error: r.error, message: r.message });
+const toResult = (r: ApiResponse): ActionResult => ({ success: r.success, error: r.error, message: r.message, signedIn: r.signedIn });
 
 const SESSION_KEY = "peso_employer_session";
 
@@ -181,8 +183,8 @@ export default function Employer() {
   const login = async (email: string, password: string, turnstileToken: string) =>
     toResult(await call({ action: "employerLogin", email, password, turnstileToken }));
 
-  const verifyLogin = async (email: string, code: string): Promise<ActionResult> => {
-    const res = await call({ action: "employerVerifyOtp", email, code });
+  // Starts the session from a server response that carries a token (login, register, password set/reset).
+  const startSession = (res: ApiResponse): ActionResult => {
     if (res.success && res.token && res.email) {
       const s = { email: res.email, token: res.token };
       saveSession(s);
@@ -190,22 +192,26 @@ export default function Employer() {
       setDashboard(res.dashboard ?? null);
       setLoadError(null);
       setNotice(null);
+      return { ...toResult(res), signedIn: true };
     }
     return toResult(res);
   };
 
-  // ── Register / forgot password ──
+  const verifyLogin = async (email: string, code: string): Promise<ActionResult> =>
+    startSession(await call({ action: "employerVerifyOtp", email, code }));
+
+  // ── Register / forgot password (the verified code signs them straight in) ──
   const registerSendCode = async (form: RegisterForm, turnstileToken: string) =>
     toResult(await call({ action: "employerRegisterSendOtp", ...form, turnstileToken }));
 
   const register = async (form: RegisterForm, code: string) =>
-    toResult(await call({ action: "employerRegister", ...form, code }));
+    startSession(await call({ action: "employerRegister", ...form, code }));
 
   const forgotSendCode = async (email: string, turnstileToken: string) =>
     toResult(await call({ action: "employerForgotSendOtp", email, turnstileToken }));
 
   const resetPassword = async (email: string, code: string, newPassword: string) =>
-    toResult(await call({ action: "employerResetPassword", email, code, newPassword }));
+    startSession(await call({ action: "employerResetPassword", email, code, newPassword }));
 
   // ── Change password while signed in (needs a code too) ──
   const sendChangeCode = async () => toResult(await authed("employerSendChangeOtp"));

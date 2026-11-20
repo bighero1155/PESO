@@ -282,12 +282,12 @@ function AuthCard(props: EmployerDesignProps) {
   const titles: Record<AuthMode, string> = {
     login: "Sign in to your employer dashboard",
     register: "Create an employer account",
-    forgot: "Reset your password",
+    forgot: "Set or reset your password",
   };
   const subtitles: Record<AuthMode, string> = {
     login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in.",
     register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. You'll see the positions PESO Capiz has linked to this email.",
-    forgot: "Enter your account email and we'll send a 6-digit code to reset your password.",
+    forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
   };
 
   const pwInput = (label: string, value: string, set: (v: string) => void, newPw: boolean) => (
@@ -379,7 +379,7 @@ function AuthCard(props: EmployerDesignProps) {
         ) : (
           <>
             <button type="submit" disabled={!canVerify} style={btn("navy", !canVerify)}>
-              {busy ? "Please wait…" : mode === "login" ? "Verify and sign in" : mode === "register" ? "Verify and create account" : "Change password"}
+              {busy ? "Please wait…" : mode === "login" ? "Verify and sign in" : mode === "register" ? "Verify and create account" : "Save password"}
             </button>
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
               <button type="button" onClick={() => void sendCode()} disabled={cooldown > 0 || !canSend}

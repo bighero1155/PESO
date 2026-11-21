@@ -119,6 +119,37 @@ const EVENT_STATE_STYLE = {
   past: { text: "Past", color: C.muted, bg: "rgba(154,154,176,0.18)" },
 } as const;
 
+// One colour and name per module, so every card says which module it belongs to.
+const MODULE_STYLE = {
+  jobs: { label: "Job Matching", full: "Job Matching and Placement", color: C.navy, bg: "rgba(26,29,94,0.08)" },
+  fair: { label: "Job Fair", full: "Job Fair", color: C.red, bg: "rgba(192,21,26,0.08)" },
+  lra: { label: "LRA", full: "Local Recruitment Activity", color: C.greenText, bg: "rgba(63,174,90,0.14)" },
+  sra: { label: "SRA", full: "Special Recruitment Activity", color: C.amberText, bg: "rgba(245,200,66,0.22)" },
+} as const;
+
+type ModuleKey = keyof typeof MODULE_STYLE;
+
+function ModulePill({ kind }: { kind: ModuleKey }) {
+  const m = MODULE_STYLE[kind];
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "3px 10px", borderRadius: 99, fontSize: "0.72rem", fontWeight: 800, color: m.color, background: m.bg, whiteSpace: "nowrap" }}>
+      <span aria-hidden style={{ width: 8, height: 8, borderRadius: 99, background: m.color }} />
+      {m.label}
+    </span>
+  );
+}
+
+function ModuleHeading({ module, subtitle }: { module: ModuleKey; subtitle: string }) {
+  const m = MODULE_STYLE[module];
+  return (
+    <div id={`module-${module}`} style={{ scrollMarginTop: 70, borderLeft: `5px solid ${m.color}`, paddingLeft: 14 }}>
+      <div style={{ fontSize: "0.72rem", fontWeight: 800, color: m.color, letterSpacing: 0.8, textTransform: "uppercase" }}>{m.label} module</div>
+      <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: "2px 0 0" }}>{m.full}</h2>
+      <p style={{ color: C.body, fontSize: "0.86rem", margin: "4px 0 0", lineHeight: 1.6 }}>{subtitle}</p>
+    </div>
+  );
+}
+
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
 const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
 
@@ -497,6 +528,24 @@ function ChangePasswordCard({ onSendChangeCode, onChangePassword, onClose }: {
 
 // ── Dashboard ────────────────────────────────────────────────────────────────
 
+const EVENT_MODULES: EventKind[] = ["fair", "lra", "sra"];
+
+const MODULE_BLURB: Record<ModuleKey, string> = {
+  jobs: "Positions that jobseekers apply for online. See who applied and update their hiring status.",
+  fair: "Positions offered at Job Fair events. Jobseekers pre-register for the event and see your openings.",
+  lra: "Positions offered at Local Recruitment Activities (LRA). Jobseekers pre-register and see your openings.",
+  sra: "Positions offered at Special Recruitment Activities (SRA). Jobseekers pre-register and see your openings.",
+};
+
+function SubHeading({ text, hint }: { text: string; hint?: string }) {
+  return (
+    <div style={{ marginTop: 4 }}>
+      <div style={{ fontSize: "0.78rem", fontWeight: 800, color: C.navy, letterSpacing: 0.6, textTransform: "uppercase" }}>{text}</div>
+      {hint && <div style={{ fontSize: "0.82rem", color: C.body, marginTop: 2 }}>{hint}</div>}
+    </div>
+  );
+}
+
 function DashboardView(props: EmployerDesignProps) {
   const { dashboard, loading, loadError, onRefresh, onSignOut, onNavigateHome } = props;
   const [filter, setFilter] = useState<"All" | ApplicationStatus>("All");
@@ -511,6 +560,29 @@ function DashboardView(props: EmployerDesignProps) {
   const applicants = jobs.flatMap(j => j.applicants);
   const count = (s: ApplicationStatus) => applicants.filter(a => a.status === s).length;
 
+  const eventsOf = (k: EventKind) => events.filter(e => e.kind === k);
+  const joinOf = (k: EventKind) => (canJoin ? joinable.filter(e => e.kind === k) : []);
+
+  const sections: ModuleKey[] = [];
+  if (companies.length > 0) sections.push("jobs");
+  EVENT_MODULES.forEach(k => { if (eventsOf(k).length > 0 || joinOf(k).length > 0) sections.push(k); });
+
+  const summary = (k: ModuleKey): string => {
+    if (k === "jobs") {
+      const n = jobs.filter(j => j.state === "open").length;
+      return `${n} open position${n !== 1 ? "s" : ""}`;
+    }
+    const own = eventsOf(k).length;
+    const open = joinOf(k).length;
+    const parts: string[] = [];
+    if (own) parts.push(`${own} event${own !== 1 ? "s" : ""} you're in`);
+    if (open) parts.push(`${open} open to join`);
+    return parts.join(", ");
+  };
+
+  const goTo = (k: ModuleKey) =>
+    document.getElementById(`module-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
   const stats: { label: string; value: number; color: string }[] = [
     { label: "Open positions", value: jobs.filter(j => j.state === "open").length, color: C.navy },
     { label: "Applications", value: applicants.length, color: C.navy },
@@ -520,7 +592,7 @@ function DashboardView(props: EmployerDesignProps) {
   ];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
       <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <button type="button" onClick={onRefresh} disabled={loading} style={btn("ghost", loading)}>
           {loading ? "Refreshing…" : "Refresh"}
@@ -540,82 +612,100 @@ function DashboardView(props: EmployerDesignProps) {
 
       {dashboard && (
         <>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
-            {stats.map(s => (
-              <div key={s.label} style={{ ...card, padding: "16px 18px", borderTop: `4px solid ${s.color}` }}>
-                <div style={{ fontSize: "1.9rem", fontWeight: 900, color: s.color, lineHeight: 1 }}>{s.value}</div>
-                <div style={{ fontSize: "0.78rem", color: C.body, marginTop: 6 }}>{s.label}</div>
+          {sections.length > 1 && (
+            <div>
+              <SubHeading text="Your modules" hint="Tap a module to jump to it." />
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginTop: 10 }}>
+                {sections.map(k => {
+                  const m = MODULE_STYLE[k];
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => goTo(k)}
+                      style={{ ...card, padding: "14px 16px", textAlign: "left", border: "none", borderTop: `4px solid ${m.color}`, cursor: "pointer", fontFamily: FONT }}
+                    >
+                      <div style={{ fontSize: "0.72rem", fontWeight: 800, color: m.color, letterSpacing: 0.6, textTransform: "uppercase" }}>{m.label}</div>
+                      <div style={{ fontSize: "0.95rem", fontWeight: 800, color: C.navy, marginTop: 4 }}>{m.full}</div>
+                      <div style={{ fontSize: "0.8rem", color: C.body, marginTop: 4 }}>{summary(k)}</div>
+                    </button>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-
-          {companies.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <label htmlFor="emp-filter" style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy }}>Show applicants</label>
-              <select id="emp-filter" value={filter} onChange={e => setFilter(e.target.value as "All" | ApplicationStatus)} style={{ ...inputStyle, width: "auto", minWidth: 160 }}>
-                <option value="All">All statuses</option>
-                {APPLICATION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
             </div>
           )}
 
-          {companies.length === 0 && events.length === 0 && !canJoin && !dashboard.eventsError && (
+          {sections.length === 0 && !dashboard.eventsError && (
             <div className="emp-card" style={card}>
               <p style={{ margin: 0, color: C.body }}>No positions are linked to this email yet. Please contact PESO Capiz to have your company added.</p>
             </div>
           )}
 
-          {companies.map(c => (
-            <CompanySection key={c.company} company={c} filter={filter} {...props} />
-          ))}
+          {companies.length > 0 && (
+            <section aria-label={MODULE_STYLE.jobs.full} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <ModuleHeading module="jobs" subtitle={MODULE_BLURB.jobs} />
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
+                {stats.map(s => (
+                  <div key={s.label} style={{ ...card, padding: "16px 18px", borderTop: `4px solid ${s.color}` }}>
+                    <div style={{ fontSize: "1.9rem", fontWeight: 900, color: s.color, lineHeight: 1 }}>{s.value}</div>
+                    <div style={{ fontSize: "0.78rem", color: C.body, marginTop: 6 }}>{s.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <label htmlFor="emp-filter" style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy }}>Show applicants</label>
+                <select id="emp-filter" value={filter} onChange={e => setFilter(e.target.value as "All" | ApplicationStatus)} style={{ ...inputStyle, width: "auto", minWidth: 160 }}>
+                  <option value="All">All statuses</option>
+                  {APPLICATION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+
+              {companies.map(c => (
+                <CompanySection key={c.company} company={c} filter={filter} {...props} />
+              ))}
+            </section>
+          )}
 
           {dashboard.eventsError && <ErrorBox message={dashboard.eventsError} />}
 
-          {(events.length > 0 || canJoin) && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <div>
-                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: 0 }}>
-                  Recruitment events
-                </h2>
-                <p style={{ color: C.body, fontSize: "0.86rem", margin: "4px 0 0", lineHeight: 1.6 }}>
-                  {events.length > 0
-                    ? "Events where your company is listed. You can add, edit or remove your own positions until the event date. "
-                    : "Join an upcoming event by adding your first position. "}
-                  Changes show on the public event page within a minute.
-                </p>
-              </div>
-              {events.map(ev => (
-                <EventCard
-                  key={`${ev.kind}-${ev.id}`}
-                  event={ev}
-                  onAddEventPosition={props.onAddEventPosition}
-                  onUpdateEventPosition={props.onUpdateEventPosition}
-                  onRemoveEventPosition={props.onRemoveEventPosition}
+          {EVENT_MODULES.map(k => {
+            const own = eventsOf(k);
+            const open = joinOf(k);
+            if (own.length === 0 && open.length === 0) return null;
+            return (
+              <section key={k} aria-label={MODULE_STYLE[k].full} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+                <ModuleHeading
+                  module={k}
+                  subtitle={`${MODULE_BLURB[k]} You can add, edit or remove your own positions until the event date. Changes show on the public event page within a minute.`}
                 />
-              ))}
 
-              {canJoin && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  <div>
-                    <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.1rem, 3vw, 1.3rem)", color: C.navy, margin: 0 }}>
-                      Join an event
-                    </h3>
-                    <p style={{ color: C.body, fontSize: "0.84rem", margin: "4px 0 0", lineHeight: 1.6 }}>
-                      Upcoming events that are still open for registration. Pick one and add your first position to take part.
-                    </p>
-                  </div>
-                  {joinable.map(ev => (
-                    <JoinEventCard
-                      key={`${ev.kind}-${ev.id}`}
-                      event={ev}
-                      companies={joinCompanies}
-                      onJoinEvent={props.onJoinEvent}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+                {own.length > 0 && <SubHeading text="Events you're in" />}
+                {own.map(ev => (
+                  <EventCard
+                    key={`${ev.kind}-${ev.id}`}
+                    event={ev}
+                    onAddEventPosition={props.onAddEventPosition}
+                    onUpdateEventPosition={props.onUpdateEventPosition}
+                    onRemoveEventPosition={props.onRemoveEventPosition}
+                  />
+                ))}
+
+                {open.length > 0 && (
+                  <SubHeading text="Open for you to join" hint="Upcoming events still open for registration. Add your first position to take part." />
+                )}
+                {open.map(ev => (
+                  <JoinEventCard
+                    key={`${ev.kind}-${ev.id}`}
+                    event={ev}
+                    companies={joinCompanies}
+                    onJoinEvent={props.onJoinEvent}
+                  />
+                ))}
+              </section>
+            );
+          })}
         </>
       )}
     </div>
@@ -629,6 +719,7 @@ function CompanySection({ company, filter, onAddPosition, onUpdateJob, onSetJobA
     <section className="emp-card" style={card} aria-label={company.company}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
         <div style={{ minWidth: 0 }}>
+          <div style={{ marginBottom: 6 }}><ModulePill kind="jobs" /></div>
           <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.25rem, 3.5vw, 1.65rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
             {company.company}
           </h2>
@@ -770,14 +861,14 @@ function JoinEventCard({ event, companies, onJoinEvent }: {
   const chosen = companies.includes(company) ? company : (companies[0] ?? "");
 
   return (
-    <section className="emp-card" style={{ ...card, padding: "20px 24px" }} aria-label={event.name}>
+    <section className="emp-card" style={{ ...card, padding: "20px 24px", borderLeft: `5px solid ${MODULE_STYLE[event.kind].color}` }} aria-label={event.name}>
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
         <div style={{ minWidth: 0, flex: "1 1 260px" }}>
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <h4 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.05rem, 3vw, 1.3rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
               {event.name}
             </h4>
-            <Pill text={event.kindLabel} color={C.navy} bg="rgba(26,29,94,0.08)" />
+            <ModulePill kind={event.kind} />
           </div>
           <dl style={{ margin: "10px 0 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px", fontSize: "0.84rem" }}>
             <dt style={{ color: C.muted }}>Date</dt>
@@ -799,6 +890,9 @@ function JoinEventCard({ event, companies, onJoinEvent }: {
 
       {open && (
         <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: 16, marginTop: 16, background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 14 }}>
+          <p style={{ color: C.body, fontSize: "0.82rem", margin: 0 }}>
+            Joining <strong style={{ color: C.navy }}>{event.name}</strong> ({MODULE_STYLE[event.kind].label}). Your position will show on the public event page.
+          </p>
           <div>
             <Label>Company</Label>
             {companies.length > 1 ? (
@@ -832,12 +926,12 @@ function EventCard({ event, onAddEventPosition, onUpdateEventPosition, onRemoveE
   const totalOwn = event.companies.reduce((n, c) => n + c.positions.length, 0);
 
   return (
-    <section className="emp-card" style={card} aria-label={event.name}>
+    <section className="emp-card" style={{ ...card, borderLeft: `5px solid ${MODULE_STYLE[event.kind].color}` }} aria-label={event.name}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.15rem, 3.2vw, 1.45rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
           {event.name}
         </h3>
-        <Pill text={event.kindLabel} color={C.navy} bg="rgba(26,29,94,0.08)" />
+        <ModulePill kind={event.kind} />
         <Pill text={st.text} color={st.color} bg={st.bg} />
       </div>
 
@@ -902,6 +996,9 @@ function EventCompanyBlock({ event, company, canRemove, onAddEventPosition, onUp
 
       {adding && (
         <div style={{ padding: 16, borderTop: `1px solid ${C.line}` }}>
+          <p style={{ color: C.body, fontSize: "0.82rem", margin: "0 0 12px" }}>
+            New position for <strong style={{ color: C.navy }}>{event.name}</strong> ({MODULE_STYLE[event.kind].label})
+          </p>
           <PositionForm
             submitLabel="Add position"
             allowPastExpiry={false}

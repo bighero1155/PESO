@@ -42,8 +42,42 @@ export interface EmployerCompany {
   jobs: EmployerJob[];
 }
 
+/** A position the employer listed in a Job Fair / LRA / SRA event. */
+export interface EventPosition {
+  position: string;
+  minEducationRank: number;
+  requiredSkills: string[];
+  description: string;
+}
+
+export interface EventCompany {
+  company: string;
+  positions: EventPosition[];
+}
+
+export type EventKind = "fair" | "lra" | "sra";
+
+/** An event the admin linked to this employer. Registrations are only a count, never names. */
+export interface EmployerEvent {
+  kind: EventKind;
+  kindLabel: string;
+  id: string;
+  name: string;
+  date: string;
+  time: string;
+  venue: string;
+  deadline: string;
+  active: boolean;
+  state: "open" | "inactive" | "past";
+  editable: boolean;
+  registrants: number;
+  companies: EventCompany[];
+}
+
 export interface EmployerDashboardData {
   companies: EmployerCompany[];
+  events?: EmployerEvent[];
+  eventsError?: string;
 }
 
 export interface PositionValues {
@@ -232,6 +266,16 @@ export default function Employer() {
   const setJobActive = (jobId: string, active: boolean) =>
     mutate("employerSetJobActive", { jobId, active });
 
+  // Events (Job Fair / LRA / SRA): the employer's own positions only.
+  const addEventPosition = (kind: EventKind, eventId: string, company: string, values: PositionValues) =>
+    mutate("employerEventAddPosition", { kind, eventId, company, ...values });
+
+  const updateEventPosition = (kind: EventKind, eventId: string, company: string, originalPosition: string, values: PositionValues) =>
+    mutate("employerEventUpdatePosition", { kind, eventId, company, originalPosition, ...values });
+
+  const removeEventPosition = (kind: EventKind, eventId: string, company: string, position: string) =>
+    mutate("employerEventRemovePosition", { kind, eventId, company, position });
+
   return (
     <EmployerDesign
       signedInEmail={session?.email ?? null}
@@ -253,6 +297,9 @@ export default function Employer() {
       onAddPosition={addPosition}
       onUpdateJob={updateJob}
       onSetJobActive={setJobActive}
+      onAddEventPosition={addEventPosition}
+      onUpdateEventPosition={updateEventPosition}
+      onRemoveEventPosition={removeEventPosition}
       onNavigateHome={() => navigate("/")}
     />
   );

@@ -11,7 +11,11 @@ import {
   type EmployerApplicant,
   type EmployerCompany,
   type EmployerDashboardData,
+  type EmployerEvent,
   type EmployerJob,
+  type EventCompany,
+  type EventKind,
+  type EventPosition,
   type PositionValues,
   type RegisterForm,
 } from "./Employer";
@@ -38,6 +42,9 @@ export interface EmployerDesignProps {
   onAddPosition: (company: string, values: PositionValues) => Promise<ActionResult>;
   onUpdateJob: (jobId: string, values: PositionValues) => Promise<ActionResult>;
   onSetJobActive: (jobId: string, active: boolean) => Promise<ActionResult>;
+  onAddEventPosition: (kind: EventKind, eventId: string, company: string, values: PositionValues) => Promise<ActionResult>;
+  onUpdateEventPosition: (kind: EventKind, eventId: string, company: string, originalPosition: string, values: PositionValues) => Promise<ActionResult>;
+  onRemoveEventPosition: (kind: EventKind, eventId: string, company: string, position: string) => Promise<ActionResult>;
   onNavigateHome: () => void;
 }
 
@@ -102,6 +109,12 @@ const STATE_STYLE = {
   open: { text: "Open", color: C.greenText, bg: "rgba(63,174,90,0.14)" },
   inactive: { text: "Inactive", color: C.amberText, bg: "rgba(245,200,66,0.22)" },
   expired: { text: "Expired", color: C.red, bg: "rgba(192,21,26,0.08)" },
+} as const;
+
+const EVENT_STATE_STYLE = {
+  open: { text: "Open", color: C.greenText, bg: "rgba(63,174,90,0.14)" },
+  inactive: { text: "Inactive", color: C.amberText, bg: "rgba(245,200,66,0.22)" },
+  past: { text: "Past", color: C.muted, bg: "rgba(154,154,176,0.18)" },
 } as const;
 
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
@@ -488,6 +501,7 @@ function DashboardView(props: EmployerDesignProps) {
   const [pwOpen, setPwOpen] = useState(false);
 
   const companies = dashboard?.companies ?? [];
+  const events = dashboard?.events ?? [];
   const jobs = companies.flatMap(c => c.jobs);
   const applicants = jobs.flatMap(j => j.applicants);
   const count = (s: ApplicationStatus) => applicants.filter(a => a.status === s).length;
@@ -530,15 +544,17 @@ function DashboardView(props: EmployerDesignProps) {
             ))}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <label htmlFor="emp-filter" style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy }}>Show applicants</label>
-            <select id="emp-filter" value={filter} onChange={e => setFilter(e.target.value as "All" | ApplicationStatus)} style={{ ...inputStyle, width: "auto", minWidth: 160 }}>
-              <option value="All">All statuses</option>
-              {APPLICATION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </div>
+          {companies.length > 0 && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <label htmlFor="emp-filter" style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy }}>Show applicants</label>
+              <select id="emp-filter" value={filter} onChange={e => setFilter(e.target.value as "All" | ApplicationStatus)} style={{ ...inputStyle, width: "auto", minWidth: 160 }}>
+                <option value="All">All statuses</option>
+                {APPLICATION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+          )}
 
-          {companies.length === 0 && (
+          {companies.length === 0 && events.length === 0 && !dashboard.eventsError && (
             <div className="emp-card" style={card}>
               <p style={{ margin: 0, color: C.body }}>No positions are linked to this email yet. Please contact PESO Capiz to have your company added.</p>
             </div>
@@ -547,6 +563,31 @@ function DashboardView(props: EmployerDesignProps) {
           {companies.map(c => (
             <CompanySection key={c.company} company={c} filter={filter} {...props} />
           ))}
+
+          {dashboard.eventsError && <ErrorBox message={dashboard.eventsError} />}
+
+          {events.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <div>
+                <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: 0 }}>
+                  Recruitment events
+                </h2>
+                <p style={{ color: C.body, fontSize: "0.86rem", margin: "4px 0 0", lineHeight: 1.6 }}>
+                  Events where PESO Capiz listed your company. You can add, edit or remove your own positions until the event date.
+                  Changes show on the public event page within a minute.
+                </p>
+              </div>
+              {events.map(ev => (
+                <EventCard
+                  key={`${ev.kind}-${ev.id}`}
+                  event={ev}
+                  onAddEventPosition={props.onAddEventPosition}
+                  onUpdateEventPosition={props.onUpdateEventPosition}
+                  onRemoveEventPosition={props.onRemoveEventPosition}
+                />
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>
@@ -686,6 +727,195 @@ function JobCard({ job, filter, onUpdateJob, onSetJobActive, onSetStatus }: {
   );
 }
 
+// ── Events (Job Fair / LRA / SRA) ────────────────────────────────────────────
+
+function EventCard({ event, onAddEventPosition, onUpdateEventPosition, onRemoveEventPosition }: {
+  event: EmployerEvent;
+  onAddEventPosition: EmployerDesignProps["onAddEventPosition"];
+  onUpdateEventPosition: EmployerDesignProps["onUpdateEventPosition"];
+  onRemoveEventPosition: EmployerDesignProps["onRemoveEventPosition"];
+}) {
+  const st = EVENT_STATE_STYLE[event.state];
+  const totalOwn = event.companies.reduce((n, c) => n + c.positions.length, 0);
+
+  return (
+    <section className="emp-card" style={card} aria-label={event.name}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.15rem, 3.2vw, 1.45rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
+          {event.name}
+        </h3>
+        <Pill text={event.kindLabel} color={C.navy} bg="rgba(26,29,94,0.08)" />
+        <Pill text={st.text} color={st.color} bg={st.bg} />
+      </div>
+
+      <dl style={{ margin: "12px 0 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px", fontSize: "0.84rem" }}>
+        <dt style={{ color: C.muted }}>Date</dt>
+        <dd style={{ margin: 0, color: C.navy }}>{formatDay(event.date)}{event.time ? `, ${event.time}` : ""}</dd>
+        <dt style={{ color: C.muted }}>Venue</dt>
+        <dd style={{ margin: 0, color: C.navy, wordBreak: "break-word" }}>{event.venue || "—"}</dd>
+        {event.deadline && (
+          <>
+            <dt style={{ color: C.muted }}>Register by</dt>
+            <dd style={{ margin: 0, color: C.navy }}>{formatDay(event.deadline)}</dd>
+          </>
+        )}
+        <dt style={{ color: C.muted }}>Registered</dt>
+        <dd style={{ margin: 0, color: C.navy }}>{event.registrants} jobseeker{event.registrants !== 1 ? "s" : ""}</dd>
+      </dl>
+
+      {!event.editable && (
+        <p style={{ color: C.muted, fontSize: "0.82rem", margin: "12px 0 0" }}>
+          This event has already happened, so its positions can no longer be changed.
+        </p>
+      )}
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 16 }}>
+        {event.companies.map(c => (
+          <EventCompanyBlock
+            key={c.company}
+            event={event}
+            company={c}
+            canRemove={totalOwn > 1}
+            onAddEventPosition={onAddEventPosition}
+            onUpdateEventPosition={onUpdateEventPosition}
+            onRemoveEventPosition={onRemoveEventPosition}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function EventCompanyBlock({ event, company, canRemove, onAddEventPosition, onUpdateEventPosition, onRemoveEventPosition }: {
+  event: EmployerEvent;
+  company: EventCompany;
+  canRemove: boolean;
+  onAddEventPosition: EmployerDesignProps["onAddEventPosition"];
+  onUpdateEventPosition: EmployerDesignProps["onUpdateEventPosition"];
+  onRemoveEventPosition: EmployerDesignProps["onRemoveEventPosition"];
+}) {
+  const [adding, setAdding] = useState(false);
+
+  return (
+    <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, overflow: "hidden" }}>
+      <div style={{ padding: "12px 16px", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", background: "rgba(26,29,94,0.03)" }}>
+        <span style={{ color: C.navy, fontWeight: 800, wordBreak: "break-word" }}>{company.company}</span>
+        {event.editable && (
+          <button type="button" onClick={() => setAdding(v => !v)} style={btn(adding ? "ghost" : "green")}>
+            {adding ? "Close" : "Add a position"}
+          </button>
+        )}
+      </div>
+
+      {adding && (
+        <div style={{ padding: 16, borderTop: `1px solid ${C.line}` }}>
+          <PositionForm
+            submitLabel="Add position"
+            allowPastExpiry={false}
+            showExpiry={false}
+            onSubmit={async values => {
+              const res = await onAddEventPosition(event.kind, event.id, company.company, values);
+              if (res.success) setAdding(false);
+              return res;
+            }}
+            onCancel={() => setAdding(false)}
+          />
+        </div>
+      )}
+
+      {company.positions.map(p => (
+        <EventPositionRow
+          key={p.position}
+          event={event}
+          company={company.company}
+          position={p}
+          canRemove={canRemove}
+          onUpdateEventPosition={onUpdateEventPosition}
+          onRemoveEventPosition={onRemoveEventPosition}
+        />
+      ))}
+    </div>
+  );
+}
+
+function EventPositionRow({ event, company, position, canRemove, onUpdateEventPosition, onRemoveEventPosition }: {
+  event: EmployerEvent;
+  company: string;
+  position: EventPosition;
+  canRemove: boolean;
+  onUpdateEventPosition: EmployerDesignProps["onUpdateEventPosition"];
+  onRemoveEventPosition: EmployerDesignProps["onRemoveEventPosition"];
+}) {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy]       = useState(false);
+  const [error, setError]     = useState<string | null>(null);
+
+  const eduLabel = EDUCATION_LEVELS.find(l => l.rank === position.minEducationRank)?.label;
+
+  const remove = async () => {
+    if (!window.confirm(`Remove "${position.position}" from ${event.name}?`)) return;
+    setBusy(true);
+    setError(null);
+    const res = await onRemoveEventPosition(event.kind, event.id, company, position.position);
+    setBusy(false);
+    if (!res.success) setError(res.error || "Could not remove this position.");
+  };
+
+  return (
+    <div style={{ borderTop: `1px solid ${C.line}` }}>
+      <div style={{ padding: "12px 16px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, flex: "1 1 220px" }}>
+          <div style={{ color: C.navy, fontWeight: 700, wordBreak: "break-word" }}>{position.position}</div>
+          <p style={{ color: C.body, fontSize: "0.8rem", margin: "3px 0 0", lineHeight: 1.5 }}>
+            {eduLabel ? `Minimum: ${eduLabel}` : "No minimum education"}
+            {position.requiredSkills.length > 0 && `. Skills: ${position.requiredSkills.join(", ")}`}
+          </p>
+        </div>
+        {event.editable && (
+          <div className="emp-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" onClick={() => setEditing(v => !v)} style={btn("ghost")}>{editing ? "Close editor" : "Edit"}</button>
+            <button
+              type="button"
+              onClick={remove}
+              disabled={busy || !canRemove}
+              title={canRemove ? undefined : "You need at least one position in this event."}
+              style={btn("danger", busy || !canRemove)}
+            >
+              Remove
+            </button>
+          </div>
+        )}
+      </div>
+
+      {error && <div style={{ padding: "0 16px 12px" }}><ErrorBox message={error} /></div>}
+
+      {editing && (
+        <div style={{ padding: 16, borderTop: `1px solid ${C.line}`, background: "rgba(26,29,94,0.02)" }}>
+          <PositionForm
+            key={position.position}
+            submitLabel="Save changes"
+            allowPastExpiry
+            showExpiry={false}
+            initial={{
+              position: position.position,
+              minEducationRank: position.minEducationRank,
+              requiredSkills: position.requiredSkills,
+              description: position.description,
+              expiresOn: "",
+            }}
+            onSubmit={async values => {
+              const res = await onUpdateEventPosition(event.kind, event.id, company, position.position, values);
+              if (res.success) setEditing(false);
+              return res;
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ApplicantRow({ jobId, applicant, onSetStatus }: {
   jobId: string;
   applicant: EmployerApplicant;
@@ -760,10 +990,11 @@ function ApplicantRow({ jobId, applicant, onSetStatus }: {
 
 // ── Add / edit position form ─────────────────────────────────────────────────
 
-function PositionForm({ initial, submitLabel, allowPastExpiry, onSubmit, onCancel }: {
+function PositionForm({ initial, submitLabel, allowPastExpiry, showExpiry = true, onSubmit, onCancel }: {
   initial?: PositionValues;
   submitLabel: string;
   allowPastExpiry: boolean;
+  showExpiry?: boolean;   // events have no expiry date: they end on the event date
   onSubmit: (values: PositionValues) => Promise<ActionResult>;
   onCancel: () => void;
 }) {
@@ -785,7 +1016,7 @@ function PositionForm({ initial, submitLabel, allowPastExpiry, onSubmit, onCance
       minEducationRank: Number(edu),
       requiredSkills: skills.split("\n").map(s => s.trim()).filter(Boolean),
       description: description.trim(),
-      expiresOn,
+      expiresOn: showExpiry ? expiresOn : "",
     });
     setSaving(false);
     if (!res.success) setError(res.error || "Could not save. Please try again.");
@@ -805,13 +1036,15 @@ function PositionForm({ initial, submitLabel, allowPastExpiry, onSubmit, onCance
             {EDUCATION_LEVELS.map(l => <option key={l.rank} value={l.rank}>{l.label}</option>)}
           </select>
         </div>
-        <div>
-          <Label hint="Leave blank to stay open until deactivated">Expires on</Label>
-          <input type="date" value={expiresOn} min={allowPastExpiry ? undefined : todayManila()} onChange={e => setExpiresOn(e.target.value)} style={inputStyle} />
-        </div>
+        {showExpiry && (
+          <div>
+            <Label hint="Leave blank to stay open until deactivated">Expires on</Label>
+            <input type="date" value={expiresOn} min={allowPastExpiry ? undefined : todayManila()} onChange={e => setExpiresOn(e.target.value)} style={inputStyle} />
+          </div>
+        )}
       </div>
       <div>
-        <Label hint="One per line. Applicants tick these">Required skills</Label>
+        <Label hint={showExpiry ? "One per line. Applicants tick these" : "One per line"}>Required skills</Label>
         <textarea value={skills} onChange={e => setSkills(e.target.value)} placeholder={"Basic Math\nCustomer service"} style={{ ...inputStyle, minHeight: 80, resize: "vertical", lineHeight: 1.5 }} />
       </div>
       <div>

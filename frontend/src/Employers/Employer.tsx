@@ -57,7 +57,7 @@ export interface EventCompany {
 
 export type EventKind = "fair" | "lra" | "sra";
 
-/** An event the admin linked to this employer. Registrations are only a count, never names. */
+/** An event the employer is part of. Registrations are only a count, never names. */
 export interface EmployerEvent {
   kind: EventKind;
   kindLabel: string;
@@ -74,10 +74,24 @@ export interface EmployerEvent {
   companies: EventCompany[];
 }
 
+/** An upcoming open event the employer is not part of yet and may join with a first position. */
+export interface JoinableEvent {
+  kind: EventKind;
+  kindLabel: string;
+  id: string;
+  name: string;
+  date: string;
+  time: string;
+  venue: string;
+  deadline: string;
+}
+
 export interface EmployerDashboardData {
   companies: EmployerCompany[];
   events?: EmployerEvent[];
   eventsError?: string;
+  joinableEvents?: JoinableEvent[];
+  joinCompanies?: string[];   // the company names this employer may use when joining
 }
 
 export interface PositionValues {
@@ -276,6 +290,10 @@ export default function Employer() {
   const removeEventPosition = (kind: EventKind, eventId: string, company: string, position: string) =>
     mutate("employerEventRemovePosition", { kind, eventId, company, position });
 
+  // Joins an upcoming open event with a first position (the server checks the company belongs to this employer).
+  const joinEvent = (kind: EventKind, eventId: string, company: string, values: PositionValues) =>
+    mutate("employerEventJoin", { kind, eventId, company, ...values });
+
   return (
     <EmployerDesign
       signedInEmail={session?.email ?? null}
@@ -300,6 +318,7 @@ export default function Employer() {
       onAddEventPosition={addEventPosition}
       onUpdateEventPosition={updateEventPosition}
       onRemoveEventPosition={removeEventPosition}
+      onJoinEvent={joinEvent}
       onNavigateHome={() => navigate("/")}
     />
   );

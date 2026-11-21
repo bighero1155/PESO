@@ -16,6 +16,7 @@ import {
   type EventCompany,
   type EventKind,
   type EventPosition,
+  type JoinableEvent,
   type PositionValues,
   type RegisterForm,
 } from "./Employer";
@@ -45,6 +46,7 @@ export interface EmployerDesignProps {
   onAddEventPosition: (kind: EventKind, eventId: string, company: string, values: PositionValues) => Promise<ActionResult>;
   onUpdateEventPosition: (kind: EventKind, eventId: string, company: string, originalPosition: string, values: PositionValues) => Promise<ActionResult>;
   onRemoveEventPosition: (kind: EventKind, eventId: string, company: string, position: string) => Promise<ActionResult>;
+  onJoinEvent: (kind: EventKind, eventId: string, company: string, values: PositionValues) => Promise<ActionResult>;
   onNavigateHome: () => void;
 }
 
@@ -502,6 +504,9 @@ function DashboardView(props: EmployerDesignProps) {
 
   const companies = dashboard?.companies ?? [];
   const events = dashboard?.events ?? [];
+  const joinable = dashboard?.joinableEvents ?? [];
+  const joinCompanies = dashboard?.joinCompanies ?? [];
+  const canJoin = joinable.length > 0 && joinCompanies.length > 0;
   const jobs = companies.flatMap(c => c.jobs);
   const applicants = jobs.flatMap(j => j.applicants);
   const count = (s: ApplicationStatus) => applicants.filter(a => a.status === s).length;
@@ -554,7 +559,7 @@ function DashboardView(props: EmployerDesignProps) {
             </div>
           )}
 
-          {companies.length === 0 && events.length === 0 && !dashboard.eventsError && (
+          {companies.length === 0 && events.length === 0 && !canJoin && !dashboard.eventsError && (
             <div className="emp-card" style={card}>
               <p style={{ margin: 0, color: C.body }}>No positions are linked to this email yet. Please contact PESO Capiz to have your company added.</p>
             </div>
@@ -566,14 +571,16 @@ function DashboardView(props: EmployerDesignProps) {
 
           {dashboard.eventsError && <ErrorBox message={dashboard.eventsError} />}
 
-          {events.length > 0 && (
+          {(events.length > 0 || canJoin) && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <div>
                 <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: 0 }}>
                   Recruitment events
                 </h2>
                 <p style={{ color: C.body, fontSize: "0.86rem", margin: "4px 0 0", lineHeight: 1.6 }}>
-                  Events where PESO Capiz listed your company. You can add, edit or remove your own positions until the event date.
+                  {events.length > 0
+                    ? "Events where your company is listed. You can add, edit or remove your own positions until the event date. "
+                    : "Join an upcoming event by adding your first position. "}
                   Changes show on the public event page within a minute.
                 </p>
               </div>
@@ -586,6 +593,27 @@ function DashboardView(props: EmployerDesignProps) {
                   onRemoveEventPosition={props.onRemoveEventPosition}
                 />
               ))}
+
+              {canJoin && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div>
+                    <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.1rem, 3vw, 1.3rem)", color: C.navy, margin: 0 }}>
+                      Join an event
+                    </h3>
+                    <p style={{ color: C.body, fontSize: "0.84rem", margin: "4px 0 0", lineHeight: 1.6 }}>
+                      Upcoming events that are still open for registration. Pick one and add your first position to take part.
+                    </p>
+                  </div>
+                  {joinable.map(ev => (
+                    <JoinEventCard
+                      key={`${ev.kind}-${ev.id}`}
+                      event={ev}
+                      companies={joinCompanies}
+                      onJoinEvent={props.onJoinEvent}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </>
@@ -728,6 +756,71 @@ function JobCard({ job, filter, onUpdateJob, onSetJobActive, onSetStatus }: {
 }
 
 // ── Events (Job Fair / LRA / SRA) ────────────────────────────────────────────
+
+/** An upcoming open event the employer is not part of yet: choose a company and add the first position. */
+function JoinEventCard({ event, companies, onJoinEvent }: {
+  event: JoinableEvent;
+  companies: string[];
+  onJoinEvent: EmployerDesignProps["onJoinEvent"];
+}) {
+  const [open, setOpen]       = useState(false);
+  const [company, setCompany] = useState(companies[0] ?? "");
+
+  // Keep the choice valid if the list of companies changes after a refresh.
+  const chosen = companies.includes(company) ? company : (companies[0] ?? "");
+
+  return (
+    <section className="emp-card" style={{ ...card, padding: "20px 24px" }} aria-label={event.name}>
+      <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
+        <div style={{ minWidth: 0, flex: "1 1 260px" }}>
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <h4 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.05rem, 3vw, 1.3rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
+              {event.name}
+            </h4>
+            <Pill text={event.kindLabel} color={C.navy} bg="rgba(26,29,94,0.08)" />
+          </div>
+          <dl style={{ margin: "10px 0 0", display: "grid", gridTemplateColumns: "auto 1fr", gap: "4px 14px", fontSize: "0.84rem" }}>
+            <dt style={{ color: C.muted }}>Date</dt>
+            <dd style={{ margin: 0, color: C.navy }}>{formatDay(event.date)}{event.time ? `, ${event.time}` : ""}</dd>
+            <dt style={{ color: C.muted }}>Venue</dt>
+            <dd style={{ margin: 0, color: C.navy, wordBreak: "break-word" }}>{event.venue || "—"}</dd>
+            {event.deadline && (
+              <>
+                <dt style={{ color: C.muted }}>Register by</dt>
+                <dd style={{ margin: 0, color: C.navy }}>{formatDay(event.deadline)}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+        <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} style={btn(open ? "ghost" : "green")}>
+          {open ? "Close" : "Join this event"}
+        </button>
+      </div>
+
+      {open && (
+        <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: 16, marginTop: 16, background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 14 }}>
+          <div>
+            <Label>Company</Label>
+            {companies.length > 1 ? (
+              <select value={chosen} onChange={e => setCompany(e.target.value)} style={inputStyle}>
+                {companies.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+            ) : (
+              <div style={{ ...inputStyle, background: "rgba(26,29,94,0.04)" }}>{chosen}</div>
+            )}
+          </div>
+          <PositionForm
+            submitLabel="Join and add position"
+            allowPastExpiry={false}
+            showExpiry={false}
+            onSubmit={values => onJoinEvent(event.kind, event.id, chosen, values)}
+            onCancel={() => setOpen(false)}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
 
 function EventCard({ event, onAddEventPosition, onUpdateEventPosition, onRemoveEventPosition }: {
   event: EmployerEvent;

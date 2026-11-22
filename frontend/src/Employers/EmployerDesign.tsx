@@ -654,6 +654,8 @@ function DashboardView(props: EmployerDesignProps) {
                 ))}
               </div>
 
+              <ReportCard companies={companies} />
+
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <label htmlFor="emp-filter" style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy }}>Show applicants</label>
                 <select id="emp-filter" value={filter} onChange={e => setFilter(e.target.value as "All" | ApplicationStatus)} style={{ ...inputStyle, width: "auto", minWidth: 160 }}>
@@ -709,6 +711,165 @@ function DashboardView(props: EmployerDesignProps) {
         </>
       )}
     </div>
+  );
+}
+
+// ── Report (Job Matching): counts per position, worked out from the dashboard data ───
+
+const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : "—");
+
+const thStyle: React.CSSProperties = {
+  padding: "10px 12px", textAlign: "center", fontSize: "0.74rem", fontWeight: 800, color: C.navy,
+  letterSpacing: 0.4, textTransform: "uppercase", whiteSpace: "nowrap", borderBottom: `2px solid ${C.line}`,
+};
+const tdStyle: React.CSSProperties = {
+  padding: "10px 12px", textAlign: "center", fontSize: "0.86rem", color: C.navy, borderBottom: `1px solid ${C.line}`,
+};
+
+function ReportCard({ companies }: { companies: EmployerCompany[] }) {
+  const [open, setOpen] = useState(true);
+
+  const multi = companies.length > 1;
+  const rows = companies
+    .flatMap(c => c.jobs)
+    .map(j => {
+      const n = (s: ApplicationStatus) => j.applicants.filter(a => a.status === s).length;
+      return {
+        id: j.id,
+        company: j.company,
+        position: j.position,
+        state: j.state,
+        total: j.applicants.length,
+        fresh: n("New"),
+        interview: n("Interview"),
+        hired: n("Hired"),
+        rejected: n("Not selected"),
+        latest: j.applicants.reduce((m, a) => (a.appliedOn > m ? a.appliedOn : m), ""),
+      };
+    })
+    .sort((a, b) => b.total - a.total || a.position.toLowerCase().localeCompare(b.position.toLowerCase()));
+
+  const sum = (pick: (r: (typeof rows)[number]) => number) => rows.reduce((t, r) => t + pick(r), 0);
+  const total = sum(r => r.total);
+  const fresh = sum(r => r.fresh);
+  const interview = sum(r => r.interview);
+  const hired = sum(r => r.hired);
+  const rejected = sum(r => r.rejected);
+
+  const tiles: { label: string; value: string | number; color: string }[] = [
+    { label: "Applicants", value: total, color: C.navy },
+    { label: "New", value: fresh, color: C.navy },
+    { label: "Interview", value: interview, color: C.amberText },
+    { label: "Hired", value: hired, color: C.greenText },
+    { label: "Not selected", value: rejected, color: C.red },
+    { label: "Interview rate", value: pct(interview + hired, total), color: C.amberText },
+    { label: "Hire rate", value: pct(hired, total), color: C.greenText },
+  ];
+
+  const waiting = rows.filter(r => r.fresh > 0);
+  const noApplicants = rows.filter(r => r.total === 0 && r.state === "open");
+
+  return (
+    <section className="emp-card" style={card} aria-label="Report">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.15rem, 3.2vw, 1.45rem)", color: C.navy, margin: 0 }}>Report</h3>
+          <p style={{ color: C.body, fontSize: "0.84rem", margin: "4px 0 0", lineHeight: 1.6 }}>
+            Applicants per position and how far they've got. Interview rate counts everyone interviewed or hired.
+          </p>
+        </div>
+        <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} style={btn("ghost")}>
+          {open ? "Hide report" : "Show report"}
+        </button>
+      </div>
+
+      {open && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, marginTop: 18 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10 }}>
+            {tiles.map(t => (
+              <div key={t.label} style={{ border: `1.5px solid ${C.line}`, borderTop: `4px solid ${t.color}`, borderRadius: 10, padding: "12px 14px" }}>
+                <div style={{ fontSize: "1.5rem", fontWeight: 900, color: t.color, lineHeight: 1 }}>{t.value}</div>
+                <div style={{ fontSize: "0.76rem", color: C.body, marginTop: 6 }}>{t.label}</div>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <SubHeading text="Per position" />
+            <div style={{ overflowX: "auto", marginTop: 8, border: `1.5px solid ${C.line}`, borderRadius: 10 }}>
+              <table style={{ width: "100%", minWidth: 640, borderCollapse: "collapse", fontFamily: FONT }}>
+                <thead>
+                  <tr>
+                    <th style={{ ...thStyle, textAlign: "left" }}>Position</th>
+                    <th style={thStyle}>Status</th>
+                    <th style={thStyle}>Applicants</th>
+                    <th style={thStyle}>New</th>
+                    <th style={thStyle}>Interview</th>
+                    <th style={thStyle}>Hired</th>
+                    <th style={thStyle}>Not selected</th>
+                    <th style={thStyle}>Latest application</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(r => {
+                    const st = STATE_STYLE[r.state];
+                    return (
+                      <tr key={r.id}>
+                        <td style={{ ...tdStyle, textAlign: "left", fontWeight: 700, wordBreak: "break-word" }}>
+                          {r.position}
+                          {multi && <div style={{ color: C.muted, fontSize: "0.76rem", fontWeight: 400 }}>{r.company}</div>}
+                        </td>
+                        <td style={tdStyle}><Pill text={st.text} color={st.color} bg={st.bg} /></td>
+                        <td style={{ ...tdStyle, fontWeight: 800 }}>{r.total}</td>
+                        <td style={tdStyle}>{r.fresh}</td>
+                        <td style={{ ...tdStyle, color: r.interview ? C.amberText : C.navy, fontWeight: r.interview ? 800 : 400 }}>{r.interview}</td>
+                        <td style={{ ...tdStyle, color: r.hired ? C.greenText : C.navy, fontWeight: r.hired ? 800 : 400 }}>{r.hired}</td>
+                        <td style={tdStyle}>{r.rejected}</td>
+                        <td style={{ ...tdStyle, whiteSpace: "nowrap" }}>{r.latest ? formatDay(r.latest) : "—"}</td>
+                      </tr>
+                    );
+                  })}
+                  <tr style={{ background: "rgba(26,29,94,0.04)" }}>
+                    <td style={{ ...tdStyle, textAlign: "left", fontWeight: 800, borderBottom: "none" }}>Total</td>
+                    <td style={{ ...tdStyle, borderBottom: "none" }} />
+                    <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>{total}</td>
+                    <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>{fresh}</td>
+                    <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>{interview}</td>
+                    <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>{hired}</td>
+                    <td style={{ ...tdStyle, fontWeight: 800, borderBottom: "none" }}>{rejected}</td>
+                    <td style={{ ...tdStyle, borderBottom: "none" }} />
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <SubHeading text="Needs attention" />
+            {waiting.length === 0 && noApplicants.length === 0 ? (
+              <p style={{ color: C.greenText, fontSize: "0.86rem", fontWeight: 700, margin: "8px 0 0" }}>
+                Nothing needs attention right now.
+              </p>
+            ) : (
+              <ul style={{ margin: "8px 0 0", paddingLeft: 20, color: C.navy, fontSize: "0.88rem", lineHeight: 1.8 }}>
+                {waiting.map(r => (
+                  <li key={`w-${r.id}`}>
+                    <strong>{r.fresh}</strong> new applicant{r.fresh !== 1 ? "s" : ""} waiting for <strong>{r.position}</strong>
+                    {multi && <span style={{ color: C.muted }}> ({r.company})</span>}
+                  </li>
+                ))}
+                {noApplicants.map(r => (
+                  <li key={`n-${r.id}`}>
+                    No applicants yet for <strong>{r.position}</strong>
+                    {multi && <span style={{ color: C.muted }}> ({r.company})</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

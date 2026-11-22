@@ -139,13 +139,11 @@ function ModulePill({ kind }: { kind: ModuleKey }) {
   );
 }
 
-function ModuleHeading({ module, subtitle }: { module: ModuleKey; subtitle: string }) {
+function ModuleHeading({ module }: { module: ModuleKey }) {
   const m = MODULE_STYLE[module];
   return (
     <div id={`module-${module}`} style={{ scrollMarginTop: 70, borderLeft: `5px solid ${m.color}`, paddingLeft: 14 }}>
-      <div style={{ fontSize: "0.72rem", fontWeight: 800, color: m.color, letterSpacing: 0.8, textTransform: "uppercase" }}>{m.label} module</div>
-      <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: "2px 0 0" }}>{m.full}</h2>
-      <p style={{ color: C.body, fontSize: "0.86rem", margin: "4px 0 0", lineHeight: 1.6 }}>{subtitle}</p>
+      <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: 0 }}>{m.full}</h2>
     </div>
   );
 }
@@ -530,13 +528,6 @@ function ChangePasswordCard({ onSendChangeCode, onChangePassword, onClose }: {
 
 const EVENT_MODULES: EventKind[] = ["fair", "lra", "sra"];
 
-const MODULE_BLURB: Record<ModuleKey, string> = {
-  jobs: "Positions that jobseekers apply for online. See who applied and update their hiring status.",
-  fair: "Positions offered at Job Fair events. Jobseekers pre-register for the event and see your openings.",
-  lra: "Positions offered at Local Recruitment Activities (LRA). Jobseekers pre-register and see your openings.",
-  sra: "Positions offered at Special Recruitment Activities (SRA). Jobseekers pre-register and see your openings.",
-};
-
 function SubHeading({ text, hint }: { text: string; hint?: string }) {
   return (
     <div style={{ marginTop: 4 }}>
@@ -643,7 +634,7 @@ function DashboardView(props: EmployerDesignProps) {
 
           {companies.length > 0 && (
             <section aria-label={MODULE_STYLE.jobs.full} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              <ModuleHeading module="jobs" subtitle={MODULE_BLURB.jobs} />
+              <ModuleHeading module="jobs" />
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
                 {stats.map(s => (
@@ -678,10 +669,7 @@ function DashboardView(props: EmployerDesignProps) {
             if (own.length === 0 && open.length === 0) return null;
             return (
               <section key={k} aria-label={MODULE_STYLE[k].full} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <ModuleHeading
-                  module={k}
-                  subtitle={`${MODULE_BLURB[k]} You can add, edit or remove your own positions until the event date. Changes show on the public event page within a minute.`}
-                />
+                <ModuleHeading module={k} />
 
                 {own.length > 0 && <SubHeading text="Events you're in" />}
                 {own.map(ev => (

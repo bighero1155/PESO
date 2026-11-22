@@ -429,7 +429,7 @@ function AuthCard(props: EmployerDesignProps) {
   };
   const subtitles: Record<AuthMode, string> = {
     login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in.",
-    register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. Once you're in, you can add your company and positions, or see the ones PESO Capiz has already linked to this email.",
+    register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. Once you're in, you can add your company and choose where to post your positions, or see the ones PESO Capiz has already linked to this email.",
     forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
   };
 
@@ -750,6 +750,7 @@ function DashboardView(props: EmployerDesignProps) {
               first={sections.length === 0}
               count={dashboard.companyCount}
               max={dashboard.maxCompanies}
+              events={dashboard.createEvents ?? []}
               onCreateCompany={async values => {
                 const res = await props.onCreateCompany(values);
                 if (res.success) setAddingCompany(false);
@@ -839,7 +840,7 @@ function DashboardView(props: EmployerDesignProps) {
   );
 }
 
-// ── Add my company (new company + 1 to 20 positions, goes live right away) ───
+// ── Add your company: one form (company, where to post, positions) ───────────
 
 const MAX_POSITIONS_PER_SAVE = 20;
 
@@ -855,18 +856,45 @@ interface PositionDraft {
 let draftSeq = 0;
 const blankDraft = (): PositionDraft => ({ key: ++draftSeq, position: "", edu: "", skills: "", description: "", expiresOn: "" });
 
-function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
+const eventKey = (e: { kind: EventKind; id: string }) => `${e.kind}:${e.id}`;
+
+/** A tick box row used in the "Where do you want to post?" list. */
+function PlaceOption({ checked, onChange, disabled, children }: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <label style={{
+      display: "flex", gap: 12, alignItems: "flex-start", padding: "12px 14px", borderRadius: 10, cursor: disabled ? "not-allowed" : "pointer",
+      border: `1.5px solid ${checked ? C.navy : C.line}`, background: checked ? "rgba(26,29,94,0.04)" : "white",
+    }}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)}
+        style={{ width: 18, height: 18, marginTop: 2, accentColor: C.navy, flexShrink: 0 }} />
+      <span style={{ minWidth: 0, flex: 1 }}>{children}</span>
+    </label>
+  );
+}
+
+function AddCompanyCard({ first, count, max, events, onCreateCompany, onCancel }: {
   first: boolean;                 // true when the employer has nothing else yet
   count?: number;
   max?: number;
+  events: JoinableEvent[];        // open events the employer is not part of yet
   onCreateCompany: (values: NewCompanyValues) => Promise<ActionResult>;
   onCancel?: () => void;
 }) {
   const [company, setCompany]   = useState("");
   const [location, setLocation] = useState("");
+  const [postJobs, setPostJobs] = useState(true);
+  const [picked, setPicked]     = useState<Record<string, boolean>>({});
   const [drafts, setDrafts]     = useState<PositionDraft[]>(() => [blankDraft()]);
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState<string | null>(null);
+
+  const chosenEvents = events.filter(e => picked[eventKey(e)]);
+  const nPlaces = (postJobs ? 1 : 0) + chosenEvents.length;
 
   const patch = (key: number, p: Partial<PositionDraft>) =>
     setDrafts(ds => ds.map(d => (d.key === key ? { ...d, ...p } : d)));
@@ -877,7 +905,8 @@ function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
     const name = company.trim().replace(/\s+/g, " ");
     const loc = location.trim();
     if (!name) { setError("Company name is required."); return; }
-    if (!loc) { setError("Company location is required."); return; }
+    if (nPlaces === 0) { setError("Please choose where to post: Job Matching, or at least one event."); return; }
+    if (postJobs && !loc) { setError("Location is required for Job Matching."); return; }
 
     const seen = new Set<string>();
     for (let i = 0; i < drafts.length; i++) {
@@ -895,17 +924,24 @@ function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
     const res = await onCreateCompany({
       company: name,
       location: loc,
+      postJobs,
+      events: chosenEvents.map(e => ({ kind: e.kind, id: e.id })),
       positions: drafts.map(d => ({
         position: d.position.trim(),
         minEducationRank: Number(d.edu),
         requiredSkills: d.skills.split("\n").map(s => s.trim()).filter(Boolean),
         description: d.description.trim(),
-        expiresOn: d.expiresOn,
+        expiresOn: postJobs ? d.expiresOn : "",   // events end on the event date, so only Job Matching has an expiry
       })),
     });
     setSaving(false);
     if (!res.success) setError(res.error || "Could not create the company. Please try again.");
   };
+
+  const placeNames = [
+    ...(postJobs ? [MODULE_STYLE.jobs.label] : []),
+    ...chosenEvents.map(e => e.name),
+  ];
 
   return (
     <section id="add-company" className="emp-card" style={{ ...card, scrollMarginTop: 70, borderLeft: `5px solid ${C.green}` }} aria-label="Add your company">
@@ -915,7 +951,7 @@ function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
         </h2>
         <p style={{ color: C.body, fontSize: "0.88rem", lineHeight: 1.65, margin: "6px 0 0" }}>
           {first ? "No company is linked to this email yet. " : ""}
-          Your company and its positions appear on the public job form as soon as you save. After that you can join Job Fairs, LRA and SRA events.
+          Enter your company, choose where to post, and list your positions once. They go live as soon as you save.
         </p>
         {max !== undefined && count !== undefined && (
           <p style={{ color: C.muted, fontSize: "0.8rem", margin: "6px 0 0" }}>
@@ -924,19 +960,68 @@ function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
         )}
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <SubHeading text="Your company" />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
           <div>
             <Label>Company name *</Label>
             <input value={company} maxLength={150} onChange={e => setCompany(e.target.value)} autoComplete="organization" placeholder="e.g. ABC Trading Corporation" style={inputStyle} />
           </div>
           <div>
-            <Label>Location *</Label>
+            <Label hint={postJobs ? undefined : "Only needed for Job Matching"}>{postJobs ? "Location *" : "Location"}</Label>
             <input value={location} maxLength={150} onChange={e => setLocation(e.target.value)} placeholder="e.g. Roxas City, Capiz" style={inputStyle} />
           </div>
         </div>
 
-        <SubHeading text="Positions" hint={`Add 1 to ${MAX_POSITIONS_PER_SAVE} positions. You can add more later.`} />
+        <SubHeading text="Where do you want to post?" hint="Tick one or more. Your positions will be posted in every place you tick." />
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <PlaceOption checked={postJobs} onChange={setPostJobs} disabled={saving}>
+            <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ fontWeight: 800, color: C.navy, fontSize: "0.92rem" }}>{MODULE_STYLE.jobs.full}</span>
+              <ModulePill kind="jobs" />
+            </span>
+            <span style={{ display: "block", color: C.body, fontSize: "0.8rem", marginTop: 3 }}>
+              Your positions appear on the public job form and applicants apply to them.
+            </span>
+          </PlaceOption>
+
+          {EVENT_MODULES.map(k => {
+            const list = events.filter(e => e.kind === k);
+            if (list.length === 0) return null;
+            return (
+              <div key={k} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{ fontSize: "0.74rem", fontWeight: 800, color: MODULE_STYLE[k].color, marginTop: 4 }}>
+                  {MODULE_STYLE[k].full} — open for registration
+                </div>
+                {list.map(ev => (
+                  <PlaceOption
+                    key={eventKey(ev)}
+                    checked={!!picked[eventKey(ev)]}
+                    onChange={v => setPicked(p => ({ ...p, [eventKey(ev)]: v }))}
+                    disabled={saving}
+                  >
+                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ fontWeight: 800, color: C.navy, fontSize: "0.92rem", wordBreak: "break-word" }}>{ev.name}</span>
+                      <ModulePill kind={ev.kind} />
+                    </span>
+                    <span style={{ display: "block", color: C.body, fontSize: "0.8rem", marginTop: 3 }}>
+                      {formatDay(ev.date)}{ev.time ? `, ${ev.time}` : ""}{ev.venue ? ` · ${ev.venue}` : ""}
+                      {ev.deadline ? ` · Register by ${formatDay(ev.deadline)}` : ""}
+                    </span>
+                  </PlaceOption>
+                ))}
+              </div>
+            );
+          })}
+
+          {events.length === 0 && (
+            <p style={{ color: C.muted, fontSize: "0.82rem", margin: 0 }}>
+              No Job Fair, LRA or SRA is open for registration right now. You can join one later from your dashboard.
+            </p>
+          )}
+        </div>
+
+        <SubHeading text="Positions" hint={`List each position once (1 to ${MAX_POSITIONS_PER_SAVE}). You can edit them in each place afterwards.`} />
 
         {drafts.map((d, i) => (
           <div key={d.key} style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: 16, background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 14 }}>
@@ -959,10 +1044,12 @@ function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
                   {EDUCATION_LEVELS.map(l => <option key={l.rank} value={l.rank}>{l.label}</option>)}
                 </select>
               </div>
-              <div>
-                <Label hint="Leave blank to stay open until deactivated">Expires on</Label>
-                <input type="date" value={d.expiresOn} min={todayManila()} onChange={e => patch(d.key, { expiresOn: e.target.value })} style={inputStyle} />
-              </div>
+              {postJobs && (
+                <div>
+                  <Label hint="Job Matching only. Blank = open until deactivated">Expires on</Label>
+                  <input type="date" value={d.expiresOn} min={todayManila()} onChange={e => patch(d.key, { expiresOn: e.target.value })} style={inputStyle} />
+                </div>
+              )}
             </div>
             <div>
               <Label hint="One per line. Applicants tick these">Required skills</Label>
@@ -984,11 +1071,17 @@ function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
           <p style={{ color: C.muted, fontSize: "0.8rem", margin: 0 }}>You've reached {MAX_POSITIONS_PER_SAVE} positions. Save now, then add more from your company.</p>
         )}
 
+        <div style={{ background: "rgba(26,29,94,0.04)", borderRadius: 10, padding: "12px 14px", fontSize: "0.84rem", color: C.navy, lineHeight: 1.6 }}>
+          {nPlaces === 0
+            ? "Choose at least one place to post."
+            : <>Posting <strong>{drafts.length} position{drafts.length !== 1 ? "s" : ""}</strong> to <strong>{placeNames.join(", ")}</strong>.</>}
+        </div>
+
         {error && <ErrorBox message={error} />}
 
         <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
           <button type="button" onClick={() => void submit()} disabled={saving} style={btn("primary", saving)}>
-            {saving ? "Creating…" : "Create company"}
+            {saving ? "Creating…" : "Create company and post"}
           </button>
           {onCancel && <button type="button" onClick={onCancel} disabled={saving} style={btn("ghost")}>Cancel</button>}
         </div>

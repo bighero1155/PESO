@@ -91,10 +91,11 @@ export interface EmployerDashboardData {
   events?: EmployerEvent[];
   eventsError?: string;
   joinableEvents?: JoinableEvent[];
-  joinCompanies?: string[];   // the company names this employer may use when joining
-  canCreateCompany?: boolean; // true while the account is under its company limit
-  companyCount?: number;      // companies this account already has (jobs + events)
-  maxCompanies?: number;      // the limit per account (EMP_MAX_COMPANIES_PER_ACCOUNT)
+  joinCompanies?: string[];       // the company names this employer may use when joining
+  createEvents?: JoinableEvent[]; // open events shown as checkboxes in the "Add your company" form
+  canCreateCompany?: boolean;     // true while the account is under its company limit
+  companyCount?: number;          // companies this account already has (jobs + events)
+  maxCompanies?: number;          // the limit per account (EMP_MAX_COMPANIES_PER_ACCOUNT)
 }
 
 export interface PositionValues {
@@ -105,10 +106,15 @@ export interface PositionValues {
   expiresOn: string;
 }
 
-/** A brand-new company with its first position(s). The server uses the signed-in email as the Employer Email. */
+/**
+ * A brand-new company in one step: its positions are entered once and posted to every place chosen.
+ * The server uses the signed-in email as the Employer Email.
+ */
 export interface NewCompanyValues {
   company: string;
   location: string;
+  postJobs: boolean;                              // post to Job Matching (the public job form)
+  events: { kind: EventKind; id: string }[];      // open Job Fair / LRA / SRA events to join
   positions: PositionValues[];
 }
 
@@ -284,9 +290,15 @@ export default function Employer() {
   const addPosition = (company: string, values: PositionValues) =>
     mutate("employerAddPositions", { company, positions: [values] });
 
-  // Creates a brand-new company with 1 to 20 positions. Goes live right away under the signed-in email.
+  // Creates a brand-new company with 1 to 20 positions and posts them to Job Matching and/or the chosen events.
   const createCompany = (values: NewCompanyValues) =>
-    mutate("employerCreateCompany", { company: values.company, location: values.location, positions: values.positions });
+    mutate("employerCreateCompany", {
+      company: values.company,
+      location: values.location,
+      postJobs: values.postJobs,
+      events: values.events,
+      positions: values.positions,
+    });
 
   const updateJob = (jobId: string, values: PositionValues) =>
     mutate("employerUpdateJob", { jobId, ...values });

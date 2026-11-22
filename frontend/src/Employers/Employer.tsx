@@ -92,6 +92,9 @@ export interface EmployerDashboardData {
   eventsError?: string;
   joinableEvents?: JoinableEvent[];
   joinCompanies?: string[];   // the company names this employer may use when joining
+  canCreateCompany?: boolean; // true while the account is under its company limit
+  companyCount?: number;      // companies this account already has (jobs + events)
+  maxCompanies?: number;      // the limit per account (EMP_MAX_COMPANIES_PER_ACCOUNT)
 }
 
 export interface PositionValues {
@@ -100,6 +103,13 @@ export interface PositionValues {
   requiredSkills: string[];
   description: string;
   expiresOn: string;
+}
+
+/** A brand-new company with its first position(s). The server uses the signed-in email as the Employer Email. */
+export interface NewCompanyValues {
+  company: string;
+  location: string;
+  positions: PositionValues[];
 }
 
 export interface RegisterForm {
@@ -274,6 +284,10 @@ export default function Employer() {
   const addPosition = (company: string, values: PositionValues) =>
     mutate("employerAddPositions", { company, positions: [values] });
 
+  // Creates a brand-new company with 1 to 20 positions. Goes live right away under the signed-in email.
+  const createCompany = (values: NewCompanyValues) =>
+    mutate("employerCreateCompany", { company: values.company, location: values.location, positions: values.positions });
+
   const updateJob = (jobId: string, values: PositionValues) =>
     mutate("employerUpdateJob", { jobId, ...values });
 
@@ -313,6 +327,7 @@ export default function Employer() {
       onSignOut={() => signOut()}
       onSetStatus={setStatus}
       onAddPosition={addPosition}
+      onCreateCompany={createCompany}
       onUpdateJob={updateJob}
       onSetJobActive={setJobActive}
       onAddEventPosition={addEventPosition}

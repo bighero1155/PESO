@@ -17,6 +17,7 @@ import {
   type EventKind,
   type EventPosition,
   type JoinableEvent,
+  type NewCompanyValues,
   type PositionValues,
   type RegisterForm,
 } from "./Employer";
@@ -41,6 +42,7 @@ export interface EmployerDesignProps {
   onSignOut: () => void;
   onSetStatus: (jobId: string, applicantEmail: string, status: ApplicationStatus, note: string) => Promise<ActionResult>;
   onAddPosition: (company: string, values: PositionValues) => Promise<ActionResult>;
+  onCreateCompany: (values: NewCompanyValues) => Promise<ActionResult>;
   onUpdateJob: (jobId: string, values: PositionValues) => Promise<ActionResult>;
   onSetJobActive: (jobId: string, active: boolean) => Promise<ActionResult>;
   onAddEventPosition: (kind: EventKind, eventId: string, company: string, values: PositionValues) => Promise<ActionResult>;
@@ -228,12 +230,109 @@ export default function EmployerDesign(props: EmployerDesignProps) {
   );
 }
 
-// ── Sign in / register / forgot password ─────────────────────────────────────
+// ── Password rules (new passwords only; sign-in accepts whatever the account already has) ──
 
 type AuthMode = "login" | "register" | "forgot";
 
-const validPassword = (p: string) => p.length >= 8 && p.length <= 72 && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
-const PASSWORD_HINT = "At least 8 characters, with a letter and a number.";
+const PASSWORD_MIN = 10;
+const PASSWORD_MAX = 72;
+
+const PASSWORD_RULES: { label: string; test: (p: string) => boolean }[] = [
+  { label: `At least ${PASSWORD_MIN} characters`, test: p => p.length >= PASSWORD_MIN },
+  { label: "An uppercase letter (A to Z)", test: p => /[A-Z]/.test(p) },
+  { label: "A lowercase letter (a to z)", test: p => /[a-z]/.test(p) },
+  { label: "A number (0 to 9)", test: p => /[0-9]/.test(p) },
+  { label: "A special character, like ! @ # $ %", test: p => /[^A-Za-z0-9\s]/.test(p) },
+];
+
+const emailName = (email: string) => email.trim().split("@")[0].toLowerCase();
+/** True when the password contains the part of the email before the @ (only checked for names of 4+ characters). */
+const containsEmailName = (p: string, email: string) => {
+  const n = emailName(email);
+  return n.length >= 4 && p.toLowerCase().includes(n);
+};
+
+const validPassword = (p: string, email = "") =>
+  p.length <= PASSWORD_MAX && PASSWORD_RULES.every(r => r.test(p)) && !containsEmailName(p, email);
+
+function passwordStrength(p: string, email: string): { label: string; color: string; fraction: number } {
+  if (!p) return { label: "", color: C.muted, fraction: 0 };
+  const passed = PASSWORD_RULES.filter(r => r.test(p)).length;
+  let score = passed + (p.length >= 14 ? 1 : 0);
+  if (containsEmailName(p, email)) score = Math.min(score, 3);
+  if (score <= 2) return { label: "Weak", color: C.red, fraction: 0.25 };
+  if (score <= 4) return { label: "Fair", color: C.amberText, fraction: 0.5 };
+  if (score === 5) return { label: "Good", color: C.greenText, fraction: 0.75 };
+  return { label: "Strong", color: C.greenText, fraction: 1 };
+}
+
+function PasswordChecklist({ password, email = "" }: { password: string; email?: string }) {
+  const s = passwordStrength(password, email);
+  const showEmailRule = emailName(email).length >= 4;
+  const rows = [
+    ...PASSWORD_RULES.map(r => ({ label: r.label, ok: r.test(password) })),
+    ...(showEmailRule ? [{ label: "Doesn't contain your email name", ok: !containsEmailName(password, email) }] : []),
+  ];
+
+  return (
+    <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", background: "rgba(26,29,94,0.02)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div aria-hidden style={{ flex: 1, height: 6, borderRadius: 99, background: "rgba(26,29,94,0.1)", overflow: "hidden" }}>
+          <div style={{ width: `${s.fraction * 100}%`, height: "100%", background: s.color, transition: "width 0.2s" }} />
+        </div>
+        <span style={{ minWidth: 52, textAlign: "right", fontSize: "0.76rem", fontWeight: 800, color: s.color }}>{s.label}</span>
+      </div>
+      <ul style={{ listStyle: "none", margin: "10px 0 0", padding: 0, display: "grid", gap: 4 }}>
+        {rows.map(r => (
+          <li key={r.label} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "0.8rem", color: r.ok ? C.greenText : C.body, fontWeight: r.ok ? 700 : 400 }}>
+            <span aria-hidden style={{ width: 16, textAlign: "center", fontWeight: 900 }}>{r.ok ? "✓" : "○"}</span>
+            <span>{r.label}</span>
+            <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{r.ok ? "(met)" : "(not met yet)"}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PasswordField({ label, value, onChange, newPw, autoComplete }: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  newPw: boolean;
+  autoComplete?: string;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div>
+      <Label>{label}</Label>
+      <div style={{ position: "relative" }}>
+        <input
+          type={show ? "text" : "password"}
+          value={value}
+          maxLength={PASSWORD_MAX}
+          onChange={e => onChange(e.target.value)}
+          autoComplete={autoComplete ?? (newPw ? "new-password" : "current-password")}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          style={{ ...inputStyle, paddingRight: 70 }}
+        />
+        <button
+          type="button"
+          onClick={() => setShow(v => !v)}
+          aria-pressed={show}
+          aria-label={show ? "Hide password" : "Show password"}
+          style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", padding: "6px 8px", fontWeight: 700, fontSize: "0.76rem", fontFamily: FONT, color: C.navy, cursor: "pointer" }}
+        >
+          {show ? "Hide" : "Show"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Sign in / register / forgot password ─────────────────────────────────────
 
 function NoticeBox({ message }: { message: string }) {
   return (
@@ -278,11 +377,11 @@ function AuthCard(props: EmployerDesignProps) {
 
   const formOk =
     mode === "login"    ? emailValid && password.length > 0 :
-    mode === "register" ? emailValid && !!firstName.trim() && !!lastName.trim() && !!position.trim() && validPassword(password) && pwMatch :
+    mode === "register" ? emailValid && !!firstName.trim() && !!lastName.trim() && !!position.trim() && validPassword(password, em) && pwMatch :
                           emailValid;
   const canSend = formOk && !!cfToken && !busy;
   const canVerify =
-    code.length === 6 && !busy && (mode !== "forgot" || (validPassword(password) && pwMatch));
+    code.length === 6 && !busy && (mode !== "forgot" || (validPassword(password, em) && pwMatch));
 
   const regForm = (): RegisterForm => ({
     email: em, firstName: firstName.trim(), middleName: middleName.trim(), lastName: lastName.trim(), position: position.trim(), password,
@@ -330,17 +429,9 @@ function AuthCard(props: EmployerDesignProps) {
   };
   const subtitles: Record<AuthMode, string> = {
     login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in.",
-    register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. You'll see the positions PESO Capiz has linked to this email.",
+    register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. Once you're in, you can add your company and positions, or see the ones PESO Capiz has already linked to this email.",
     forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
   };
-
-  const pwInput = (label: string, value: string, set: (v: string) => void, newPw: boolean) => (
-    <div>
-      <Label hint={newPw ? PASSWORD_HINT : undefined}>{label}</Label>
-      <input type="password" value={value} maxLength={72} onChange={e => set(e.target.value)}
-        autoComplete={newPw ? "new-password" : "current-password"} style={inputStyle} />
-    </div>
-  );
 
   return (
     <div className="emp-card" style={{ ...card, maxWidth: 560, margin: "0 auto" }}>
@@ -373,10 +464,15 @@ function AuthCard(props: EmployerDesignProps) {
               </>
             )}
 
-            {mode !== "forgot" && pwInput(mode === "register" ? "Password *" : "Password", password, setPassword, mode === "register")}
+            {mode === "login" && (
+              <PasswordField label="Password" value={password} onChange={setPassword} newPw={false} />
+            )}
+
             {mode === "register" && (
               <>
-                {pwInput("Confirm password *", confirm, setConfirm, true)}
+                <PasswordField label="Password *" value={password} onChange={setPassword} newPw />
+                <PasswordChecklist password={password} email={em} />
+                <PasswordField label="Confirm password *" value={confirm} onChange={setConfirm} newPw />
                 {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
               </>
             )}
@@ -397,8 +493,9 @@ function AuthCard(props: EmployerDesignProps) {
               style={{ ...inputStyle, letterSpacing: 4, fontWeight: 700, textAlign: "center" }} />
             {mode === "forgot" && (
               <>
-                {pwInput("New password", password, setPassword, true)}
-                {pwInput("Confirm new password", confirm, setConfirm, true)}
+                <PasswordField label="New password" value={password} onChange={setPassword} newPw />
+                <PasswordChecklist password={password} email={em} />
+                <PasswordField label="Confirm new password" value={confirm} onChange={setConfirm} newPw />
                 {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
               </>
             )}
@@ -457,7 +554,8 @@ function AuthCard(props: EmployerDesignProps) {
 
 // ── Change password (signed in; needs an emailed code) ───────────────────────
 
-function ChangePasswordCard({ onSendChangeCode, onChangePassword, onClose }: {
+function ChangePasswordCard({ email, onSendChangeCode, onChangePassword, onClose }: {
+  email: string;
   onSendChangeCode: EmployerDesignProps["onSendChangeCode"];
   onChangePassword: EmployerDesignProps["onChangePassword"];
   onClose: () => void;
@@ -470,7 +568,7 @@ function ChangePasswordCard({ onSendChangeCode, onChangePassword, onClose }: {
   const [error, setError]     = useState<string | null>(null);
   const [message, setMessage] = useState("");
 
-  const canSave = code.length === 6 && validPassword(pw) && pw === confirm && !busy;
+  const canSave = code.length === 6 && validPassword(pw, email) && pw === confirm && !busy;
 
   const send = async () => {
     setBusy(true); setError(null);
@@ -506,10 +604,9 @@ function ChangePasswordCard({ onSendChangeCode, onChangePassword, onClose }: {
             <input value={code} inputMode="numeric" autoComplete="one-time-code" autoFocus
               onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit code"
               style={{ ...inputStyle, letterSpacing: 4, fontWeight: 700, textAlign: "center" }} />
-            <div><Label hint={PASSWORD_HINT}>New password</Label>
-              <input type="password" value={pw} maxLength={72} autoComplete="new-password" onChange={e => setPw(e.target.value)} style={inputStyle} /></div>
-            <div><Label>Confirm new password</Label>
-              <input type="password" value={confirm} maxLength={72} autoComplete="new-password" onChange={e => setConfirm(e.target.value)} style={inputStyle} /></div>
+            <PasswordField label="New password" value={pw} onChange={setPw} newPw />
+            <PasswordChecklist password={pw} email={email} />
+            <PasswordField label="Confirm new password" value={confirm} onChange={setConfirm} newPw />
             {confirm && pw !== confirm && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
             <button type="button" onClick={() => void save()} disabled={!canSave} style={{ ...btn("primary", !canSave), alignSelf: "flex-start" }}>
               {busy ? "Saving…" : "Save new password"}
@@ -541,6 +638,7 @@ function DashboardView(props: EmployerDesignProps) {
   const { dashboard, loading, loadError, onRefresh, onSignOut, onNavigateHome } = props;
   const [filter, setFilter] = useState<"All" | ApplicationStatus>("All");
   const [pwOpen, setPwOpen] = useState(false);
+  const [addingCompany, setAddingCompany] = useState(false);
 
   const companies = dashboard?.companies ?? [];
   const events = dashboard?.events ?? [];
@@ -557,6 +655,17 @@ function DashboardView(props: EmployerDesignProps) {
   const sections: ModuleKey[] = [];
   if (companies.length > 0) sections.push("jobs");
   EVENT_MODULES.forEach(k => { if (eventsOf(k).length > 0 || joinOf(k).length > 0) sections.push(k); });
+
+  // The server decides whether this account may still create a company (limit per account).
+  const canCreate = !!dashboard?.canCreateCompany;
+  const showCompanyForm = !!dashboard && canCreate && (sections.length === 0 || addingCompany);
+  const atLimit = dashboard?.maxCompanies !== undefined && (dashboard?.companyCount ?? 0) >= dashboard.maxCompanies;
+
+  const toggleCompanyForm = () => {
+    const next = !addingCompany;
+    setAddingCompany(next);
+    if (next) setTimeout(() => document.getElementById("add-company")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  };
 
   const summary = (k: ModuleKey): string => {
     if (k === "jobs") {
@@ -588,6 +697,11 @@ function DashboardView(props: EmployerDesignProps) {
         <button type="button" onClick={onRefresh} disabled={loading} style={btn("ghost", loading)}>
           {loading ? "Refreshing…" : "Refresh"}
         </button>
+        {dashboard && canCreate && sections.length > 0 && (
+          <button type="button" onClick={toggleCompanyForm} aria-expanded={addingCompany} style={btn(addingCompany ? "ghost" : "green")}>
+            {addingCompany ? "Close company form" : "Add a company"}
+          </button>
+        )}
         <button type="button" onClick={() => setPwOpen(v => !v)} style={btn("ghost")}>Change password</button>
         <button type="button" onClick={onSignOut} style={btn("ghost")}>Sign out</button>
         <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
@@ -596,7 +710,12 @@ function DashboardView(props: EmployerDesignProps) {
       {loadError && <ErrorBox message={loadError} />}
 
       {pwOpen && (
-        <ChangePasswordCard onSendChangeCode={props.onSendChangeCode} onChangePassword={props.onChangePassword} onClose={() => setPwOpen(false)} />
+        <ChangePasswordCard
+          email={props.signedInEmail ?? ""}
+          onSendChangeCode={props.onSendChangeCode}
+          onChangePassword={props.onChangePassword}
+          onClose={() => setPwOpen(false)}
+        />
       )}
 
       {!dashboard && loading && <p style={{ color: C.muted, fontSize: "0.9rem" }}>Loading your positions…</p>}
@@ -626,9 +745,27 @@ function DashboardView(props: EmployerDesignProps) {
             </div>
           )}
 
-          {sections.length === 0 && !dashboard.eventsError && (
+          {showCompanyForm && (
+            <AddCompanyCard
+              first={sections.length === 0}
+              count={dashboard.companyCount}
+              max={dashboard.maxCompanies}
+              onCreateCompany={async values => {
+                const res = await props.onCreateCompany(values);
+                if (res.success) setAddingCompany(false);
+                return res;
+              }}
+              onCancel={sections.length > 0 ? () => setAddingCompany(false) : undefined}
+            />
+          )}
+
+          {sections.length === 0 && !canCreate && !dashboard.eventsError && (
             <div className="emp-card" style={card}>
-              <p style={{ margin: 0, color: C.body }}>No positions are linked to this email yet. Please contact PESO Capiz to have your company added.</p>
+              <p style={{ margin: 0, color: C.body }}>
+                {atLimit
+                  ? `This account has reached its limit of ${dashboard.maxCompanies} compan${dashboard.maxCompanies === 1 ? "y" : "ies"}. Please contact PESO Capiz if you need help.`
+                  : "No positions are linked to this email yet. Please contact PESO Capiz to have your company added."}
+              </p>
             </div>
           )}
 
@@ -699,6 +836,164 @@ function DashboardView(props: EmployerDesignProps) {
         </>
       )}
     </div>
+  );
+}
+
+// ── Add my company (new company + 1 to 20 positions, goes live right away) ───
+
+const MAX_POSITIONS_PER_SAVE = 20;
+
+interface PositionDraft {
+  key: number;
+  position: string;
+  edu: string;
+  skills: string;
+  description: string;
+  expiresOn: string;
+}
+
+let draftSeq = 0;
+const blankDraft = (): PositionDraft => ({ key: ++draftSeq, position: "", edu: "", skills: "", description: "", expiresOn: "" });
+
+function AddCompanyCard({ first, count, max, onCreateCompany, onCancel }: {
+  first: boolean;                 // true when the employer has nothing else yet
+  count?: number;
+  max?: number;
+  onCreateCompany: (values: NewCompanyValues) => Promise<ActionResult>;
+  onCancel?: () => void;
+}) {
+  const [company, setCompany]   = useState("");
+  const [location, setLocation] = useState("");
+  const [drafts, setDrafts]     = useState<PositionDraft[]>(() => [blankDraft()]);
+  const [saving, setSaving]     = useState(false);
+  const [error, setError]       = useState<string | null>(null);
+
+  const patch = (key: number, p: Partial<PositionDraft>) =>
+    setDrafts(ds => ds.map(d => (d.key === key ? { ...d, ...p } : d)));
+  const addDraft = () => setDrafts(ds => (ds.length < MAX_POSITIONS_PER_SAVE ? [...ds, blankDraft()] : ds));
+  const removeDraft = (key: number) => setDrafts(ds => (ds.length > 1 ? ds.filter(d => d.key !== key) : ds));
+
+  const submit = async () => {
+    const name = company.trim().replace(/\s+/g, " ");
+    const loc = location.trim();
+    if (!name) { setError("Company name is required."); return; }
+    if (!loc) { setError("Company location is required."); return; }
+
+    const seen = new Set<string>();
+    for (let i = 0; i < drafts.length; i++) {
+      const d = drafts[i];
+      const label = `Position ${i + 1}`;
+      if (!d.position.trim()) { setError(`${label}: the position name is required.`); return; }
+      if (!d.edu) { setError(`${label}: please choose a minimum education.`); return; }
+      const id = d.position.trim().replace(/\s+/g, " ").toLowerCase();
+      if (seen.has(id)) { setError(`${label}: "${d.position.trim()}" is listed twice. Each position needs its own name.`); return; }
+      seen.add(id);
+    }
+
+    setSaving(true);
+    setError(null);
+    const res = await onCreateCompany({
+      company: name,
+      location: loc,
+      positions: drafts.map(d => ({
+        position: d.position.trim(),
+        minEducationRank: Number(d.edu),
+        requiredSkills: d.skills.split("\n").map(s => s.trim()).filter(Boolean),
+        description: d.description.trim(),
+        expiresOn: d.expiresOn,
+      })),
+    });
+    setSaving(false);
+    if (!res.success) setError(res.error || "Could not create the company. Please try again.");
+  };
+
+  return (
+    <section id="add-company" className="emp-card" style={{ ...card, scrollMarginTop: 70, borderLeft: `5px solid ${C.green}` }} aria-label="Add your company">
+      <div style={{ marginBottom: 16 }}>
+        <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.25rem, 3.5vw, 1.65rem)", color: C.navy, margin: 0 }}>
+          {first ? "Add your company" : "Add another company"}
+        </h2>
+        <p style={{ color: C.body, fontSize: "0.88rem", lineHeight: 1.65, margin: "6px 0 0" }}>
+          {first ? "No company is linked to this email yet. " : ""}
+          Your company and its positions appear on the public job form as soon as you save. After that you can join Job Fairs, LRA and SRA events.
+        </p>
+        {max !== undefined && count !== undefined && (
+          <p style={{ color: C.muted, fontSize: "0.8rem", margin: "6px 0 0" }}>
+            Companies on this account: {count} of {max}.
+          </p>
+        )}
+      </div>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14 }}>
+          <div>
+            <Label>Company name *</Label>
+            <input value={company} maxLength={150} onChange={e => setCompany(e.target.value)} autoComplete="organization" placeholder="e.g. ABC Trading Corporation" style={inputStyle} />
+          </div>
+          <div>
+            <Label>Location *</Label>
+            <input value={location} maxLength={150} onChange={e => setLocation(e.target.value)} placeholder="e.g. Roxas City, Capiz" style={inputStyle} />
+          </div>
+        </div>
+
+        <SubHeading text="Positions" hint={`Add 1 to ${MAX_POSITIONS_PER_SAVE} positions. You can add more later.`} />
+
+        {drafts.map((d, i) => (
+          <div key={d.key} style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: 16, background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ color: C.navy, fontWeight: 800, fontSize: "0.9rem" }}>Position {i + 1}</span>
+              {drafts.length > 1 && (
+                <button type="button" onClick={() => removeDraft(d.key)} disabled={saving} style={btn("danger", saving)}>Remove</button>
+              )}
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+              <div>
+                <Label>Position *</Label>
+                <input value={d.position} maxLength={150} onChange={e => patch(d.key, { position: e.target.value })} placeholder="e.g. Cashier" style={inputStyle} />
+              </div>
+              <div>
+                <Label>Minimum education *</Label>
+                <select value={d.edu} onChange={e => patch(d.key, { edu: e.target.value })} style={inputStyle}>
+                  <option value="">Select education</option>
+                  {EDUCATION_LEVELS.map(l => <option key={l.rank} value={l.rank}>{l.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label hint="Leave blank to stay open until deactivated">Expires on</Label>
+                <input type="date" value={d.expiresOn} min={todayManila()} onChange={e => patch(d.key, { expiresOn: e.target.value })} style={inputStyle} />
+              </div>
+            </div>
+            <div>
+              <Label hint="One per line. Applicants tick these">Required skills</Label>
+              <textarea value={d.skills} onChange={e => patch(d.key, { skills: e.target.value })} placeholder={"Basic Math\nCustomer service"} style={{ ...inputStyle, minHeight: 80, resize: "vertical", lineHeight: 1.5 }} />
+            </div>
+            <div>
+              <Label>Description (optional)</Label>
+              <textarea value={d.description} maxLength={1000} onChange={e => patch(d.key, { description: e.target.value })} placeholder="What this position involves" style={{ ...inputStyle, minHeight: 70, resize: "vertical", lineHeight: 1.5 }} />
+            </div>
+          </div>
+        ))}
+
+        <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" onClick={addDraft} disabled={saving || drafts.length >= MAX_POSITIONS_PER_SAVE} style={btn("ghost", saving || drafts.length >= MAX_POSITIONS_PER_SAVE)}>
+            Add another position
+          </button>
+        </div>
+        {drafts.length >= MAX_POSITIONS_PER_SAVE && (
+          <p style={{ color: C.muted, fontSize: "0.8rem", margin: 0 }}>You've reached {MAX_POSITIONS_PER_SAVE} positions. Save now, then add more from your company.</p>
+        )}
+
+        {error && <ErrorBox message={error} />}
+
+        <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button type="button" onClick={() => void submit()} disabled={saving} style={btn("primary", saving)}>
+            {saving ? "Creating…" : "Create company"}
+          </button>
+          {onCancel && <button type="button" onClick={onCancel} disabled={saving} style={btn("ghost")}>Cancel</button>}
+        </div>
+      </div>
+    </section>
   );
 }
 

@@ -1063,8 +1063,8 @@ export default function PesoNavbar() {
                   }
                 />
 
-                <NavItem href="/employer-portal" label="Employer Portal" active={activeLink === "Employer Portal"} onClick={() => setActiveLink("Employer Portal")} />
-
+                {/* <NavItem href="/employer-portal" label="Employer Portal" active={activeLink === "Employer Portal"} onClick={() => setActiveLink("Employer Portal")} /> */}
+                
                 <NavItem href="/contact" label="Contact Us" active={activeLink === "Contact Us"} onClick={() => setActiveLink("Contact Us")} />
               </ul>
             )}

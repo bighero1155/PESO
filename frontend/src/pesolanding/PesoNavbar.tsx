@@ -72,7 +72,7 @@ const CORE_SERVICES_MENU: MenuSection[] = [
     href: null,
     children: [
       { label: "CDSP Schedule", href: "/schedule" },
-      { label: "Employability Enhancement Seminar", href: "#employability-enhancement-seminar" },
+      { label: "Employability Enhancement Program", href: "#employability-enhancement-seminar" },
     ],
   },
 ];
@@ -1064,7 +1064,7 @@ export default function PesoNavbar() {
                 />
 
                 {/* <NavItem href="/employer-portal" label="Employer Portal" active={activeLink === "Employer Portal"} onClick={() => setActiveLink("Employer Portal")} /> */}
-                
+
                 <NavItem href="/contact" label="Contact Us" active={activeLink === "Contact Us"} onClick={() => setActiveLink("Contact Us")} />
               </ul>
             )}

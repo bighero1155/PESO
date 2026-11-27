@@ -6,6 +6,10 @@ import Footer from "../pages/Footer";
 import { EDUCATION_LEVELS, isValidGDriveLink, todayManila, formatExpiry } from "../pesolanding/Jobs";
 import {
   APPLICATION_STATUSES,
+  DOC_ACCEPT,
+  DOC_MAX_FILES,
+  validateDocFile,
+  type AccountStatus,
   type ApplicationStatus,
   type ActionResult,
   type EmployerApplicant,
@@ -20,12 +24,15 @@ import {
   type NewCompanyValues,
   type PositionValues,
   type RegisterForm,
+  type UploadedDocument,
 } from "./Employer";
 
 // ── Props ────────────────────────────────────────────────────────────────────
 
 export interface EmployerDesignProps {
   signedInEmail: string | null;
+  accountPending: boolean;          // signed in with the limited token: awaiting PESO approval (or rejected), no dashboard yet
+  pendingNotice: string | null;     // message shown on the "awaiting approval" page (for example right after registering)
   dashboard: EmployerDashboardData | null;
   loading: boolean;
   loadError: string | null;
@@ -33,11 +40,13 @@ export interface EmployerDesignProps {
   onLogin: (email: string, password: string, turnstileToken: string) => Promise<ActionResult>;
   onVerifyLogin: (email: string, code: string) => Promise<ActionResult>;
   onRegisterSendCode: (form: RegisterForm, turnstileToken: string) => Promise<ActionResult>;
-  onRegister: (form: RegisterForm, code: string) => Promise<ActionResult>;
+  onRegister: (form: RegisterForm, code: string, files: File[]) => Promise<ActionResult>;
   onForgotSendCode: (email: string, turnstileToken: string) => Promise<ActionResult>;
   onResetPassword: (email: string, code: string, newPassword: string) => Promise<ActionResult>;
   onSendChangeCode: () => Promise<ActionResult>;
   onChangePassword: (code: string, newPassword: string) => Promise<ActionResult>;
+  onUploadDocument: (file: File) => Promise<ActionResult>;
+  onLoadDocuments: () => Promise<ActionResult>;
   onRefresh: () => void;
   onSignOut: () => void;
   onSetStatus: (jobId: string, applicantEmail: string, status: ApplicationStatus, note: string) => Promise<ActionResult>;
@@ -222,7 +231,9 @@ export default function EmployerDesign(props: EmployerDesignProps) {
         </header>
 
         <div style={{ maxWidth: 1180, margin: "0 auto", padding: "32px 20px 0" }}>
-          {signedIn ? <DashboardView {...props} /> : <AuthCard {...props} />}
+          {signedIn && props.accountPending ? <PendingView {...props} />
+            : signedIn ? <DashboardView {...props} />
+            : <AuthCard {...props} />}
         </div>
       </div>
       <Footer />
@@ -342,9 +353,20 @@ function NoticeBox({ message }: { message: string }) {
   );
 }
 
+/** Amber box for "waiting for approval" messages (not an error, not a success). */
+function WaitBox({ message }: { message: string }) {
+  return (
+    <div role="status" style={{ background: "rgba(245,200,66,0.16)", border: "1.5px solid rgba(184,134,11,0.35)", borderRadius: 10, padding: "12px 16px" }}>
+      <p style={{ color: C.amberText, fontWeight: 700, fontSize: "0.85rem", margin: 0, lineHeight: 1.55 }}>{message}</p>
+    </div>
+  );
+}
+
 const linkBtn: React.CSSProperties = {
   background: "none", border: "none", padding: "8px 0", fontWeight: 700, fontSize: "0.82rem", fontFamily: FONT, color: C.navy, cursor: "pointer",
 };
+
+const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 function AuthCard(props: EmployerDesignProps) {
   const { onNavigateHome } = props;
@@ -357,6 +379,8 @@ function AuthCard(props: EmployerDesignProps) {
   const [middleName, setMiddle]   = useState("");
   const [lastName, setLast]       = useState("");
   const [position, setPosition]   = useState("");
+  const [files, setFiles]         = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [code, setCode]           = useState("");
   const [cfToken, setCfToken]     = useState("");
   const [busy, setBusy]           = useState(false);
@@ -389,10 +413,27 @@ function AuthCard(props: EmployerDesignProps) {
 
   const switchMode = (m: AuthMode) => {
     setMode(m); setStep("form"); setPassword(""); setConfirm(""); setCode("");
+    setFiles([]); setFileError(null);
     setError(null); setNotice(null); setCooldown(0);
   };
 
   const freshToken = () => { setCfToken(""); tsRef.current?.reset(); };
+
+  // Adds the chosen documents to the list (the same limits the server enforces).
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    let next = [...files];
+    let problem: string | null = null;
+    for (const f of Array.from(list)) {
+      const bad = validateDocFile(f);
+      if (bad) { problem = bad; continue; }
+      if (next.some(x => x.name === f.name && x.size === f.size)) continue;
+      if (next.length >= DOC_MAX_FILES) { problem = `You can attach at most ${DOC_MAX_FILES} documents.`; break; }
+      next = [...next, f];
+    }
+    setFiles(next);
+    setFileError(problem);
+  };
 
   const sendCode = async () => {
     if (!canSend) return;
@@ -412,11 +453,13 @@ function AuthCard(props: EmployerDesignProps) {
     setBusy(true); setError(null);
     let res: ActionResult;
     if (mode === "login") res = await props.onVerifyLogin(em, code);
-    else if (mode === "register") res = await props.onRegister(regForm(), code);
+    else if (mode === "register") res = await props.onRegister(regForm(), code, files);
     else res = await props.onResetPassword(em, code, password);
     setBusy(false);
     if (!res.success) { setError(res.error || "Something went wrong. Please try again."); return; }
-    if (mode === "login" || res.signedIn) return;   // the page signs in and this card goes away
+    // Signed in (approved) or waiting for approval: the page switches view and this card goes away.
+    if (res.signedIn || res.pending) return;
+    if (mode === "login") return;
     const msg = res.message || "Done. You can sign in now.";
     switchMode("login");
     setNotice(msg);
@@ -428,8 +471,8 @@ function AuthCard(props: EmployerDesignProps) {
     forgot: "Set or reset your password",
   };
   const subtitles: Record<AuthMode, string> = {
-    login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in.",
-    register: "Use your company email. We'll verify it with a 6-digit code. Your account is ready right away. Once you're in, you can add your company and choose where to post your positions, or see the ones PESO Capiz has already linked to this email.",
+    login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in. If your account is still waiting for approval, you'll be able to upload your documents instead.",
+    register: "Use your company email. We'll verify it with a 6-digit code. New accounts are reviewed by PESO Capiz before you can use the dashboard, so please attach your business documents. If PESO Capiz has already linked your company to this email, your account is approved right away.",
     forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
   };
 
@@ -443,7 +486,7 @@ function AuthCard(props: EmployerDesignProps) {
       <form onSubmit={e => { e.preventDefault(); if (step === "form") void sendCode(); else void verify(); }}
         style={{ display: "flex", flexDirection: "column", gap: 14 }}>
 
-        {notice && <NoticeBox message={notice} />}
+        {notice && (/waiting for approval|not approve|session has ended/i.test(notice) ? <WaitBox message={notice} /> : <NoticeBox message={notice} />)}
 
         {step === "form" && (
           <>
@@ -474,6 +517,32 @@ function AuthCard(props: EmployerDesignProps) {
                 <PasswordChecklist password={password} email={em} />
                 <PasswordField label="Confirm password *" value={confirm} onChange={setConfirm} newPw />
                 {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
+
+                <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "14px 16px", background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 10 }}>
+                  <Label hint={`PDF, JPG or PNG · up to 5 MB each · max ${DOC_MAX_FILES}`}>Business documents</Label>
+                  <p style={{ color: C.body, fontSize: "0.8rem", lineHeight: 1.55, margin: 0 }}>
+                    For example your business permit, DTI or SEC registration, and a valid ID. They are kept private and only PESO Capiz can open them. You can also upload them after your account is created.
+                  </p>
+                  <input
+                    type="file"
+                    multiple
+                    accept={DOC_ACCEPT}
+                    onChange={e => { addFiles(e.target.files); e.target.value = ""; }}
+                    aria-label="Choose business documents"
+                    style={{ ...inputStyle, padding: "8px 10px" }}
+                  />
+                  {fileError && <p role="alert" style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>{fileError}</p>}
+                  {files.length > 0 && (
+                    <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
+                      {files.map(f => (
+                        <li key={`${f.name}-${f.size}`} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.82rem", color: C.navy }}>
+                          <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>{f.name} <span style={{ color: C.muted }}>({fmtSize(f.size)})</span></span>
+                          <button type="button" onClick={() => setFiles(fs => fs.filter(x => x !== f))} style={{ ...linkBtn, padding: "4px 0", color: C.red }}>Remove</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </>
             )}
           </>
@@ -486,6 +555,7 @@ function AuthCard(props: EmployerDesignProps) {
                 ? <>If an account exists for <strong style={{ color: C.navy }}>{em}</strong>, a code is on its way. </>
                 : <>We sent a 6-digit code to <strong style={{ color: C.navy }}>{em}</strong>. </>}
               Check your inbox and spam folder.
+              {mode === "register" && files.length > 0 && <> Your {files.length} document{files.length !== 1 ? "s" : ""} will be uploaded once your account is created.</>}
             </p>
             <input value={code} inputMode="numeric" autoComplete="one-time-code" autoFocus
               onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -548,6 +618,167 @@ function AuthCard(props: EmployerDesignProps) {
           Back to home
         </button>
       </form>
+    </div>
+  );
+}
+
+// ── Documents (upload for approval) ──────────────────────────────────────────
+
+/**
+ * Lists the documents already uploaded and lets the employer add more (PDF, JPG or PNG).
+ * Used on the "awaiting approval" page and, for approved employers, from the dashboard.
+ * onStatus reports the latest account status and PESO's note after every load or upload.
+ */
+function DocumentsCard({ onUploadDocument, onLoadDocuments, onStatus, onClose }: {
+  onUploadDocument: EmployerDesignProps["onUploadDocument"];
+  onLoadDocuments: EmployerDesignProps["onLoadDocuments"];
+  onStatus?: (status: AccountStatus | undefined, reviewNote: string, message: string) => void;
+  onClose?: () => void;
+}) {
+  const [docs, setDocs]       = useState<UploadedDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy]       = useState(false);
+  const [error, setError]     = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const res = await onLoadDocuments();
+      if (!alive) return;
+      setLoading(false);
+      if (res.success) {
+        setDocs(res.documents ?? []);
+        onStatus?.(res.status, res.reviewNote ?? "", res.message ?? "");
+      } else {
+        setError(res.error || "Could not load your documents.");
+      }
+    })();
+    return () => { alive = false; };
+    // Loads once when the card opens; the parent remounts it (key) to refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const pick = async (list: FileList | null) => {
+    if (!list || list.length === 0 || busy) return;
+    setError(null);
+    setMessage(null);
+
+    const room = DOC_MAX_FILES - docs.length;
+    const chosen = Array.from(list);
+    if (room <= 0) { setError(`You can upload at most ${DOC_MAX_FILES} documents. Please contact PESO Capiz if you need to replace one.`); return; }
+
+    const problems: string[] = [];
+    const queue: File[] = [];
+    for (const f of chosen) {
+      const bad = validateDocFile(f);
+      if (bad) problems.push(bad);
+      else if (queue.length < room) queue.push(f);
+      else problems.push(`"${f.name}" was skipped (limit of ${DOC_MAX_FILES} documents).`);
+    }
+
+    setBusy(true);
+    let uploaded = 0;
+    for (const f of queue) {
+      const res = await onUploadDocument(f);
+      if (res.success) {
+        uploaded++;
+        setDocs(res.documents ?? []);
+        onStatus?.(res.status, "", res.message ?? "");
+      } else {
+        problems.push(res.error || `"${f.name}" could not be uploaded.`);
+        if (/session has ended|session has expired/i.test(res.error ?? "")) break;
+      }
+    }
+    setBusy(false);
+    if (uploaded > 0) setMessage(`${uploaded} document${uploaded !== 1 ? "s" : ""} uploaded.`);
+    if (problems.length > 0) setError(problems.join(" "));
+  };
+
+  return (
+    <div className="emp-card" style={{ ...card, maxWidth: 640, margin: 0 }}>
+      <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.3rem", color: C.navy, margin: "0 0 6px" }}>Your documents</h2>
+      <p style={{ color: C.body, fontSize: "0.86rem", lineHeight: 1.6, margin: "0 0 14px" }}>
+        Upload your business permit, DTI or SEC registration and a valid ID (PDF, JPG or PNG, up to 5 MB each, at most {DOC_MAX_FILES}). They are kept private and only PESO Capiz can open them.
+      </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {loading ? (
+          <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>Loading your documents…</p>
+        ) : docs.length === 0 ? (
+          <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>No documents uploaded yet.</p>
+        ) : (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
+            {docs.map((d, i) => (
+              <li key={`${d.name}-${i}`} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", border: `1.5px solid ${C.line}`, borderRadius: 8, padding: "8px 12px", fontSize: "0.84rem", color: C.navy }}>
+                <span aria-hidden style={{ color: C.greenText, fontWeight: 900 }}>✓</span>
+                <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word", fontWeight: 700 }}>{d.name}</span>
+                <span style={{ color: C.muted, fontSize: "0.76rem" }}>{d.uploadedAt ? formatDay(d.uploadedAt.slice(0, 10)) : ""}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <input
+          type="file"
+          multiple
+          accept={DOC_ACCEPT}
+          disabled={busy || loading || docs.length >= DOC_MAX_FILES}
+          onChange={e => { void pick(e.target.files); e.target.value = ""; }}
+          aria-label="Choose documents to upload"
+          style={{ ...inputStyle, padding: "8px 10px" }}
+        />
+        {busy && <p style={{ color: C.body, fontSize: "0.84rem", margin: 0 }}>Uploading… please wait.</p>}
+        {message && <NoticeBox message={message} />}
+        {error && <ErrorBox message={error} />}
+        {onClose && <button type="button" onClick={onClose} style={{ ...btn("ghost"), alignSelf: "flex-start" }}>Close</button>}
+      </div>
+    </div>
+  );
+}
+
+// ── Awaiting approval (pending or rejected account: documents only, no dashboard) ──
+
+function PendingView(props: EmployerDesignProps) {
+  const { onSignOut, onNavigateHome } = props;
+  const [status, setStatus]         = useState<AccountStatus | undefined>("pending");
+  const [reviewNote, setReviewNote] = useState("");
+  const [serverMsg, setServerMsg]   = useState("");
+  const [round, setRound]           = useState(0);   // bumping this remounts the documents card, which reloads the status
+
+  const rejected = status === "rejected";
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 640, margin: "0 auto" }}>
+      <div className="emp-card" style={card}>
+        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.4rem, 4vw, 1.9rem)", color: C.navy, margin: "0 0 8px" }}>
+          {rejected ? "Your account was not approved" : "Your account is awaiting approval"}
+        </h1>
+        <p style={{ color: C.body, fontSize: "0.92rem", lineHeight: 1.65, margin: "0 0 16px" }}>
+          {rejected
+            ? "PESO Capiz could not approve your account yet. Please upload new or corrected documents below and we will review it again."
+            : "PESO Capiz reviews every new employer account. Please make sure your documents are uploaded below. We'll email you as soon as your account is approved, then you can sign in."}
+        </p>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {props.pendingNotice && <NoticeBox message={props.pendingNotice} />}
+          {rejected && reviewNote && <ErrorBox message={`Reason from PESO Capiz: ${reviewNote}`} />}
+          {!rejected && serverMsg && !props.pendingNotice && <WaitBox message={serverMsg} />}
+
+          <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            <button type="button" onClick={() => setRound(r => r + 1)} style={btn("ghost")}>Check status</button>
+            <button type="button" onClick={onSignOut} style={btn("ghost")}>Sign out</button>
+            <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
+          </div>
+        </div>
+      </div>
+
+      <DocumentsCard
+        key={round}
+        onUploadDocument={props.onUploadDocument}
+        onLoadDocuments={props.onLoadDocuments}
+        onStatus={(s, note, msg) => { setStatus(s); setReviewNote(note); setServerMsg(msg); }}
+      />
     </div>
   );
 }
@@ -638,6 +869,7 @@ function DashboardView(props: EmployerDesignProps) {
   const { dashboard, loading, loadError, onRefresh, onSignOut, onNavigateHome } = props;
   const [filter, setFilter] = useState<"All" | ApplicationStatus>("All");
   const [pwOpen, setPwOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
   const [addingCompany, setAddingCompany] = useState(false);
 
   const companies = dashboard?.companies ?? [];
@@ -702,12 +934,21 @@ function DashboardView(props: EmployerDesignProps) {
             {addingCompany ? "Close company form" : "Add a company"}
           </button>
         )}
+        <button type="button" onClick={() => setDocsOpen(v => !v)} aria-expanded={docsOpen} style={btn("ghost")}>Documents</button>
         <button type="button" onClick={() => setPwOpen(v => !v)} style={btn("ghost")}>Change password</button>
         <button type="button" onClick={onSignOut} style={btn("ghost")}>Sign out</button>
         <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
       </div>
 
       {loadError && <ErrorBox message={loadError} />}
+
+      {docsOpen && (
+        <DocumentsCard
+          onUploadDocument={props.onUploadDocument}
+          onLoadDocuments={props.onLoadDocuments}
+          onClose={() => setDocsOpen(false)}
+        />
+      )}
 
       {pwOpen && (
         <ChangePasswordCard

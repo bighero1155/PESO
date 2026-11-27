@@ -6,9 +6,8 @@ import Footer from "../pages/Footer";
 import { EDUCATION_LEVELS, isValidGDriveLink, todayManila, formatExpiry } from "../pesolanding/Jobs";
 import {
   APPLICATION_STATUSES,
-  DOC_ACCEPT,
   DOC_MAX_FILES,
-  validateDocFile,
+  validateDocLink,
   type AccountStatus,
   type ApplicationStatus,
   type ActionResult,
@@ -40,12 +39,12 @@ export interface EmployerDesignProps {
   onLogin: (email: string, password: string, turnstileToken: string) => Promise<ActionResult>;
   onVerifyLogin: (email: string, code: string) => Promise<ActionResult>;
   onRegisterSendCode: (form: RegisterForm, turnstileToken: string) => Promise<ActionResult>;
-  onRegister: (form: RegisterForm, code: string, files: File[]) => Promise<ActionResult>;
+  onRegister: (form: RegisterForm, code: string, links: string[]) => Promise<ActionResult>;
   onForgotSendCode: (email: string, turnstileToken: string) => Promise<ActionResult>;
   onResetPassword: (email: string, code: string, newPassword: string) => Promise<ActionResult>;
   onSendChangeCode: () => Promise<ActionResult>;
   onChangePassword: (code: string, newPassword: string) => Promise<ActionResult>;
-  onUploadDocument: (file: File) => Promise<ActionResult>;
+  onAddDocumentLink: (link: string) => Promise<ActionResult>;
   onLoadDocuments: () => Promise<ActionResult>;
   onRefresh: () => void;
   onSignOut: () => void;
@@ -366,8 +365,6 @@ const linkBtn: React.CSSProperties = {
   background: "none", border: "none", padding: "8px 0", fontWeight: 700, fontSize: "0.82rem", fontFamily: FONT, color: C.navy, cursor: "pointer",
 };
 
-const fmtSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-
 function AuthCard(props: EmployerDesignProps) {
   const { onNavigateHome } = props;
   const [mode, setMode]           = useState<AuthMode>("login");
@@ -379,8 +376,9 @@ function AuthCard(props: EmployerDesignProps) {
   const [middleName, setMiddle]   = useState("");
   const [lastName, setLast]       = useState("");
   const [position, setPosition]   = useState("");
-  const [files, setFiles]         = useState<File[]>([]);
-  const [fileError, setFileError] = useState<string | null>(null);
+  const [links, setLinks]         = useState<string[]>([]);
+  const [linkInput, setLinkInput] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [code, setCode]           = useState("");
   const [cfToken, setCfToken]     = useState("");
   const [busy, setBusy]           = useState(false);
@@ -413,26 +411,23 @@ function AuthCard(props: EmployerDesignProps) {
 
   const switchMode = (m: AuthMode) => {
     setMode(m); setStep("form"); setPassword(""); setConfirm(""); setCode("");
-    setFiles([]); setFileError(null);
+    setLinks([]); setLinkInput(""); setLinkError(null);
     setError(null); setNotice(null); setCooldown(0);
   };
 
   const freshToken = () => { setCfToken(""); tsRef.current?.reset(); };
 
-  // Adds the chosen documents to the list (the same limits the server enforces).
-  const addFiles = (list: FileList | null) => {
-    if (!list) return;
-    let next = [...files];
-    let problem: string | null = null;
-    for (const f of Array.from(list)) {
-      const bad = validateDocFile(f);
-      if (bad) { problem = bad; continue; }
-      if (next.some(x => x.name === f.name && x.size === f.size)) continue;
-      if (next.length >= DOC_MAX_FILES) { problem = `You can attach at most ${DOC_MAX_FILES} documents.`; break; }
-      next = [...next, f];
-    }
-    setFiles(next);
-    setFileError(problem);
+  // Adds the pasted Google Drive link to the list (the same limits the server enforces).
+  const addLink = () => {
+    const v = linkInput.trim();
+    if (!v) return;
+    const bad = validateDocLink(v);
+    if (bad) { setLinkError(bad); return; }
+    if (links.includes(v)) { setLinkError("That link is already in the list."); return; }
+    if (links.length >= DOC_MAX_FILES) { setLinkError(`You can add at most ${DOC_MAX_FILES} documents.`); return; }
+    setLinks([...links, v]);
+    setLinkInput("");
+    setLinkError(null);
   };
 
   const sendCode = async () => {
@@ -453,7 +448,7 @@ function AuthCard(props: EmployerDesignProps) {
     setBusy(true); setError(null);
     let res: ActionResult;
     if (mode === "login") res = await props.onVerifyLogin(em, code);
-    else if (mode === "register") res = await props.onRegister(regForm(), code, files);
+    else if (mode === "register") res = await props.onRegister(regForm(), code, links);
     else res = await props.onResetPassword(em, code, password);
     setBusy(false);
     if (!res.success) { setError(res.error || "Something went wrong. Please try again."); return; }
@@ -471,8 +466,8 @@ function AuthCard(props: EmployerDesignProps) {
     forgot: "Set or reset your password",
   };
   const subtitles: Record<AuthMode, string> = {
-    login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in. If your account is still waiting for approval, you'll be able to upload your documents instead.",
-    register: "Use your company email. We'll verify it with a 6-digit code. New accounts are reviewed by PESO Capiz before you can use the dashboard, so please attach your business documents. If PESO Capiz has already linked your company to this email, your account is approved right away.",
+    login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in. If your account is still waiting for approval, you'll be able to add your documents instead.",
+    register: "Use your company email. We'll verify it with a 6-digit code. New accounts are reviewed by PESO Capiz before you can use the dashboard, so please add links to your business documents. If PESO Capiz has already linked your company to this email, your account is approved right away.",
     forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
   };
 
@@ -519,25 +514,32 @@ function AuthCard(props: EmployerDesignProps) {
                 {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
 
                 <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "14px 16px", background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 10 }}>
-                  <Label hint={`PDF, JPG or PNG · up to 5 MB each · max ${DOC_MAX_FILES}`}>Business documents</Label>
+                  <Label hint={`Google Drive links · max ${DOC_MAX_FILES}`}>Business documents</Label>
                   <p style={{ color: C.body, fontSize: "0.8rem", lineHeight: 1.55, margin: 0 }}>
-                    For example your business permit, DTI or SEC registration, and a valid ID. They are kept private and only PESO Capiz can open them. You can also upload them after your account is created.
+                    For example your business permit, DTI or SEC registration, and a valid ID. Upload each one to Google Drive, set sharing to
+                    <strong> Anyone with the link (Viewer)</strong>, then paste the link here. You can also add them after your account is created.
                   </p>
-                  <input
-                    type="file"
-                    multiple
-                    accept={DOC_ACCEPT}
-                    onChange={e => { addFiles(e.target.files); e.target.value = ""; }}
-                    aria-label="Choose business documents"
-                    style={{ ...inputStyle, padding: "8px 10px" }}
-                  />
-                  {fileError && <p role="alert" style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>{fileError}</p>}
-                  {files.length > 0 && (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <input
+                      value={linkInput}
+                      onChange={e => setLinkInput(e.target.value)}
+                      onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addLink(); } }}
+                      placeholder="https://drive.google.com/file/d/…"
+                      aria-label="Google Drive link"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      style={inputStyle}
+                    />
+                    <button type="button" onClick={addLink} style={btn("navy")}>Add</button>
+                  </div>
+                  {linkError && <p role="alert" style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>{linkError}</p>}
+                  {links.length > 0 && (
                     <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
-                      {files.map(f => (
-                        <li key={`${f.name}-${f.size}`} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.82rem", color: C.navy }}>
-                          <span style={{ flex: 1, minWidth: 0, wordBreak: "break-word" }}>{f.name} <span style={{ color: C.muted }}>({fmtSize(f.size)})</span></span>
-                          <button type="button" onClick={() => setFiles(fs => fs.filter(x => x !== f))} style={{ ...linkBtn, padding: "4px 0", color: C.red }}>Remove</button>
+                      {links.map(l => (
+                        <li key={l} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "0.82rem", color: C.navy }}>
+                          <span style={{ flex: 1, minWidth: 0, wordBreak: "break-all" }}>{l}</span>
+                          <button type="button" onClick={() => setLinks(ls => ls.filter(x => x !== l))} style={{ ...linkBtn, padding: "4px 0", color: C.red }}>Remove</button>
                         </li>
                       ))}
                     </ul>
@@ -555,7 +557,7 @@ function AuthCard(props: EmployerDesignProps) {
                 ? <>If an account exists for <strong style={{ color: C.navy }}>{em}</strong>, a code is on its way. </>
                 : <>We sent a 6-digit code to <strong style={{ color: C.navy }}>{em}</strong>. </>}
               Check your inbox and spam folder.
-              {mode === "register" && files.length > 0 && <> Your {files.length} document{files.length !== 1 ? "s" : ""} will be uploaded once your account is created.</>}
+              {mode === "register" && links.length > 0 && <> Your {links.length} document{links.length !== 1 ? "s" : ""} will be added once your account is created.</>}
             </p>
             <input value={code} inputMode="numeric" autoComplete="one-time-code" autoFocus
               onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -622,24 +624,25 @@ function AuthCard(props: EmployerDesignProps) {
   );
 }
 
-// ── Documents (upload for approval) ──────────────────────────────────────────
+// ── Documents (Google Drive links for approval) ──────────────────────────────
 
 /**
- * Lists the documents already uploaded and lets the employer add more (PDF, JPG or PNG).
+ * Lists the documents already added and lets the employer add more by pasting a Google Drive share link.
  * Used on the "awaiting approval" page and, for approved employers, from the dashboard.
- * onStatus reports the latest account status and PESO's note after every load or upload.
+ * onStatus reports the latest account status and PESO's note after every load or addition.
  */
-function DocumentsCard({ onUploadDocument, onLoadDocuments, onStatus, onClose }: {
-  onUploadDocument: EmployerDesignProps["onUploadDocument"];
+function DocumentsCard({ onAddDocumentLink, onLoadDocuments, onStatus, onClose }: {
+  onAddDocumentLink: EmployerDesignProps["onAddDocumentLink"];
   onLoadDocuments: EmployerDesignProps["onLoadDocuments"];
   onStatus?: (status: AccountStatus | undefined, reviewNote: string, message: string) => void;
   onClose?: () => void;
 }) {
-  const [docs, setDocs]       = useState<UploadedDocument[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy]       = useState(false);
-  const [error, setError]     = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [docs, setDocs]           = useState<UploadedDocument[]>([]);
+  const [loading, setLoading]     = useState(true);
+  const [busy, setBusy]           = useState(false);
+  const [error, setError]         = useState<string | null>(null);
+  const [message, setMessage]     = useState<string | null>(null);
+  const [linkInput, setLinkInput] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -659,54 +662,46 @@ function DocumentsCard({ onUploadDocument, onLoadDocuments, onStatus, onClose }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const pick = async (list: FileList | null) => {
-    if (!list || list.length === 0 || busy) return;
+  const add = async () => {
+    const v = linkInput.trim();
+    if (!v || busy) return;
     setError(null);
     setMessage(null);
 
-    const room = DOC_MAX_FILES - docs.length;
-    const chosen = Array.from(list);
-    if (room <= 0) { setError(`You can upload at most ${DOC_MAX_FILES} documents. Please contact PESO Capiz if you need to replace one.`); return; }
-
-    const problems: string[] = [];
-    const queue: File[] = [];
-    for (const f of chosen) {
-      const bad = validateDocFile(f);
-      if (bad) problems.push(bad);
-      else if (queue.length < room) queue.push(f);
-      else problems.push(`"${f.name}" was skipped (limit of ${DOC_MAX_FILES} documents).`);
+    if (docs.length >= DOC_MAX_FILES) {
+      setError(`You can add at most ${DOC_MAX_FILES} documents. Please contact PESO Capiz if you need to replace one.`);
+      return;
     }
+    const bad = validateDocLink(v);
+    if (bad) { setError(bad); return; }
 
     setBusy(true);
-    let uploaded = 0;
-    for (const f of queue) {
-      const res = await onUploadDocument(f);
-      if (res.success) {
-        uploaded++;
-        setDocs(res.documents ?? []);
-        onStatus?.(res.status, "", res.message ?? "");
-      } else {
-        problems.push(res.error || `"${f.name}" could not be uploaded.`);
-        if (/session has ended|session has expired/i.test(res.error ?? "")) break;
-      }
-    }
+    const res = await onAddDocumentLink(v);
     setBusy(false);
-    if (uploaded > 0) setMessage(`${uploaded} document${uploaded !== 1 ? "s" : ""} uploaded.`);
-    if (problems.length > 0) setError(problems.join(" "));
+    if (res.success) {
+      setDocs(res.documents ?? []);
+      onStatus?.(res.status, "", res.message ?? "");
+      setLinkInput("");
+      setMessage("Document added.");
+    } else {
+      setError(res.error || "Could not add that link.");
+    }
   };
+
+  const full = docs.length >= DOC_MAX_FILES;
 
   return (
     <div className="emp-card" style={{ ...card, maxWidth: 640, margin: 0 }}>
       <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "1.3rem", color: C.navy, margin: "0 0 6px" }}>Your documents</h2>
       <p style={{ color: C.body, fontSize: "0.86rem", lineHeight: 1.6, margin: "0 0 14px" }}>
-        Upload your business permit, DTI or SEC registration and a valid ID (PDF, JPG or PNG, up to 5 MB each, at most {DOC_MAX_FILES}). They are kept private and only PESO Capiz can open them.
+        Upload your business permit, DTI or SEC registration and a valid ID to Google Drive, set sharing to <strong>Anyone with the link (Viewer)</strong>, and paste each link here (at most {DOC_MAX_FILES}).
       </p>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {loading ? (
           <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>Loading your documents…</p>
         ) : docs.length === 0 ? (
-          <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>No documents uploaded yet.</p>
+          <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>No documents added yet.</p>
         ) : (
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
             {docs.map((d, i) => (
@@ -719,16 +714,29 @@ function DocumentsCard({ onUploadDocument, onLoadDocuments, onStatus, onClose }:
           </ul>
         )}
 
-        <input
-          type="file"
-          multiple
-          accept={DOC_ACCEPT}
-          disabled={busy || loading || docs.length >= DOC_MAX_FILES}
-          onChange={e => { void pick(e.target.files); e.target.value = ""; }}
-          aria-label="Choose documents to upload"
-          style={{ ...inputStyle, padding: "8px 10px" }}
-        />
-        {busy && <p style={{ color: C.body, fontSize: "0.84rem", margin: 0 }}>Uploading… please wait.</p>}
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            value={linkInput}
+            onChange={e => setLinkInput(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void add(); } }}
+            disabled={busy || loading || full}
+            placeholder="https://drive.google.com/file/d/…"
+            aria-label="Google Drive link"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            style={inputStyle}
+          />
+          <button
+            type="button"
+            onClick={() => void add()}
+            disabled={busy || loading || full || !linkInput.trim()}
+            style={btn("navy", busy || loading || full || !linkInput.trim())}
+          >
+            {busy ? "Adding…" : "Add"}
+          </button>
+        </div>
+        {busy && <p style={{ color: C.body, fontSize: "0.84rem", margin: 0 }}>Checking the link… please wait.</p>}
         {message && <NoticeBox message={message} />}
         {error && <ErrorBox message={error} />}
         {onClose && <button type="button" onClick={onClose} style={{ ...btn("ghost"), alignSelf: "flex-start" }}>Close</button>}
@@ -756,8 +764,8 @@ function PendingView(props: EmployerDesignProps) {
         </h1>
         <p style={{ color: C.body, fontSize: "0.92rem", lineHeight: 1.65, margin: "0 0 16px" }}>
           {rejected
-            ? "PESO Capiz could not approve your account yet. Please upload new or corrected documents below and we will review it again."
-            : "PESO Capiz reviews every new employer account. Please make sure your documents are uploaded below. We'll email you as soon as your account is approved, then you can sign in."}
+            ? "PESO Capiz could not approve your account yet. Please add new or corrected documents below and we will review it again."
+            : "PESO Capiz reviews every new employer account. Please make sure your documents are added below. We'll email you as soon as your account is approved, then you can sign in."}
         </p>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -775,7 +783,7 @@ function PendingView(props: EmployerDesignProps) {
 
       <DocumentsCard
         key={round}
-        onUploadDocument={props.onUploadDocument}
+        onAddDocumentLink={props.onAddDocumentLink}
         onLoadDocuments={props.onLoadDocuments}
         onStatus={(s, note, msg) => { setStatus(s); setReviewNote(note); setServerMsg(msg); }}
       />
@@ -944,7 +952,7 @@ function DashboardView(props: EmployerDesignProps) {
 
       {docsOpen && (
         <DocumentsCard
-          onUploadDocument={props.onUploadDocument}
+          onAddDocumentLink={props.onAddDocumentLink}
           onLoadDocuments={props.onLoadDocuments}
           onClose={() => setDocsOpen(false)}
         />

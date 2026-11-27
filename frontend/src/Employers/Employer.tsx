@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import EmployerDesign from "./EmployerDesign";
-import { JOBS_SUBMIT_URL } from "../pesolanding/Jobs";
+import { JOBS_SUBMIT_URL, isValidGDriveLink } from "../pesolanding/Jobs";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -130,7 +130,7 @@ export interface RegisterForm {
 /** Account status from the server: new accounts are "pending" until PESO approves them. */
 export type AccountStatus = "pending" | "rejected" | "approved";
 
-/** A document the employer uploaded for approval (names only; the files stay private in Drive). */
+/** A document the employer added for approval (names only; the Drive links stay on the server). */
 export interface UploadedDocument {
   name: string;
   type: string;
@@ -171,35 +171,15 @@ type ApiResponse = {
 
 // ── Documents (approval) ─────────────────────────────────────────────────────
 
-export const DOC_MAX_FILES = 6;                       // same limits as the server (Employer.gs)
-export const DOC_MAX_BYTES = 5 * 1024 * 1024;
-export const DOC_ACCEPT = ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+export const DOC_MAX_FILES = 6;                       // same limit as the server (Employer.gs)
 
-const DOC_MIME_BY_EXT: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png" };
-
-/** The MIME type to send: the browser's, or one worked out from the file extension. "" when it is not allowed. */
-export function docMime(file: File): string {
-  const t = (file.type || "").toLowerCase();
-  if (t === "application/pdf" || t === "image/jpeg" || t === "image/png") return t;
-  const ext = file.name.toLowerCase().split(".").pop() ?? "";
-  return DOC_MIME_BY_EXT[ext] ?? "";
-}
-
-/** Returns an error message for a file that cannot be uploaded, or null when it is fine. */
-export function validateDocFile(file: File): string | null {
-  if (!docMime(file)) return `"${file.name}" is not a PDF, JPG or PNG file.`;
-  if (file.size === 0) return `"${file.name}" is empty.`;
-  if (file.size > DOC_MAX_BYTES) return `"${file.name}" is larger than 5 MB.`;
+/** Returns an error message for a link that cannot be added, or null when it looks fine. The server checks it again. */
+export function validateDocLink(link: string): string | null {
+  const v = link.trim();
+  if (!v) return "Please paste a Google Drive share link.";
+  if (v.length > 500) return "That link is too long.";
+  if (!isValidGDriveLink(v)) return "Please paste a Google Drive share link.";
   return null;
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("That file could not be read."));
-    reader.readAsDataURL(file);
-  });
 }
 
 // ── API ──────────────────────────────────────────────────────────────────────
@@ -229,23 +209,15 @@ const toResult = (r: ApiResponse): ActionResult => ({
   reviewNote: r.reviewNote,
 });
 
-/** Uploads one file with an explicit token (works right after registering, before the session state is updated). */
-async function uploadWith(email: string, token: string, file: File): Promise<ApiResponse> {
-  const invalid = validateDocFile(file);
+/** Adds one Drive link with an explicit token (works right after registering, before the session state is updated). */
+async function addLinkWith(email: string, token: string, link: string): Promise<ApiResponse> {
+  const invalid = validateDocLink(link);
   if (invalid) return { success: false, error: invalid };
-  let fileBase64: string;
-  try {
-    fileBase64 = await fileToBase64(file);
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
   return call({
-    action: "employerUploadDocument",
+    action: "employerAddDocumentLink",
     email,
     verificationToken: token,
-    fileName: file.name,
-    mimeType: docMime(file),
-    fileBase64,
+    link: link.trim(),
   });
 }
 
@@ -370,24 +342,24 @@ export default function Employer() {
   const registerSendCode = async (form: RegisterForm, turnstileToken: string) =>
     toResult(await call({ action: "employerRegisterSendOtp", ...form, turnstileToken }));
 
-  // The files chosen on the register form are uploaded right after the account exists, using the limited token.
-  const register = async (form: RegisterForm, code: string, files: File[] = []): Promise<ActionResult> => {
+  // The Drive links entered on the register form are added right after the account exists, using the limited token.
+  const register = async (form: RegisterForm, code: string, links: string[] = []): Promise<ActionResult> => {
     const res = await call({ action: "employerRegister", ...form, code });
     const result = startSession(res);
 
-    if (result.pending && res.pendingToken && res.email && files.length > 0) {
+    if (result.pending && res.pendingToken && res.email && links.length > 0) {
       let done = 0;
       let lastError = "";
-      for (const file of files) {
-        const up = await uploadWith(res.email, res.pendingToken, file);
+      for (const link of links) {
+        const up = await addLinkWith(res.email, res.pendingToken, link);
         if (up.success) done++;
         else lastError = up.error || "";
       }
-      const failed = files.length - done;
+      const failed = links.length - done;
       setPendingNotice(
         failed === 0
-          ? `Your account was created and ${done} document${done !== 1 ? "s were" : " was"} uploaded. PESO Capiz will review ${done !== 1 ? "them" : "it"} and email you when your account is approved.`
-          : `Your account was created. ${done} of ${files.length} document${files.length !== 1 ? "s" : ""} uploaded. ${lastError} You can upload the rest below.`
+          ? `Your account was created and ${done} document${done !== 1 ? "s were" : " was"} added. PESO Capiz will review ${done !== 1 ? "them" : "it"} and email you when your account is approved.`
+          : `Your account was created. ${done} of ${links.length} document${links.length !== 1 ? "s" : ""} added. ${lastError} You can add the rest below.`
       );
     }
     return result;
@@ -400,16 +372,10 @@ export default function Employer() {
     startSession(await call({ action: "employerResetPassword", email, code, newPassword }));
 
   // ── Documents (pending, rejected and approved employers) ──
-  const uploadDocument = async (file: File): Promise<ActionResult> => {
-    const invalid = validateDocFile(file);
+  const addDocumentLink = async (link: string): Promise<ActionResult> => {
+    const invalid = validateDocLink(link);
     if (invalid) return { success: false, error: invalid };
-    let fileBase64: string;
-    try {
-      fileBase64 = await fileToBase64(file);
-    } catch (err) {
-      return { success: false, error: (err as Error).message };
-    }
-    return toResult(await authed("employerUploadDocument", { fileName: file.name, mimeType: docMime(file), fileBase64 }));
+    return toResult(await authed("employerAddDocumentLink", { link: link.trim() }));
   };
 
   const loadDocuments = async (): Promise<ActionResult> => toResult(await authed("employerAccountStatus"));
@@ -474,7 +440,7 @@ export default function Employer() {
       onResetPassword={resetPassword}
       onSendChangeCode={sendChangeCode}
       onChangePassword={changePassword}
-      onUploadDocument={uploadDocument}
+      onAddDocumentLink={addDocumentLink}
       onLoadDocuments={loadDocuments}
       onRefresh={() => { setLoadError(null); void refresh(); }}
       onSignOut={() => signOut()}

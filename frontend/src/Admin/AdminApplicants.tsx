@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, downloadApplicantsCsv, EDUCATION_LEVELS, EMPTY_FILTERS, EXPORT_PURPOSES } from "./adminApi";
-import type { ApplicantDetail, ApplicantsPage, ApplicationRow, Filters, ReferralStatus, Stats } from "./adminApi";
+import type { ApplicantDetail, ApplicantInput, ApplicantsPage, ApplicationRow, Filters, ReferralStatus, Stats } from "./adminApi";
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, fmtDateTime, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
+import { ColumnChart, Donut, HBars, RankedList, RingGauges, StackedBar, TrendChart } from "./StatsCharts";
 
 const STATUS_LABEL: Record<ReferralStatus, string> = {
   pending: "Pending",
   sent: "Sent",
   failed: "Failed",
   "no-employer": "No employer email",
+};
+
+const STATUS_COLOR: Record<ReferralStatus, string> = {
+  pending: "#9a9ab0",
+  sent: COLORS.green,
+  failed: COLORS.red,
+  "no-employer": COLORS.gold,
 };
 
 const STATUS_TONE: Record<ReferralStatus, "gray" | "green" | "red" | "amber"> = {
@@ -18,57 +26,27 @@ const STATUS_TONE: Record<ReferralStatus, "gray" | "green" | "red" | "amber"> = 
   "no-employer": "amber",
 };
 
-// ── Small chart pieces (no chart library needed) ─────────────────────────────
-
-function BarList({ entries, color = COLORS.navy }: { entries: [string, number][]; color?: string }) {
-  if (!entries.length) return <p style={{ margin: 0, color: COLORS.mutedText, fontSize: "0.82rem" }}>No data yet.</p>;
-  const max = Math.max(...entries.map(e => e[1]), 1);
-  return (
-    <div>
-      {entries.map(([label, n]) => (
-        <div key={label} style={{ marginBottom: 9 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: "0.8rem", color: COLORS.navy }}>
-            <span style={{ minWidth: 0, wordBreak: "break-word" }}>{label}</span>
-            <strong>{n}</strong>
-          </div>
-          <div style={{ height: 7, background: "rgba(26,29,94,0.08)", borderRadius: 4 }}>
-            <div style={{ width: `${(n / max) * 100}%`, height: "100%", background: color, borderRadius: 4 }} />
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function DayChart({ byDay }: { byDay: Record<string, number> }) {
-  const entries = Object.entries(byDay).slice(-31);
-  if (!entries.length) return <p style={{ margin: 0, color: COLORS.mutedText, fontSize: "0.82rem" }}>No data yet.</p>;
-  const max = Math.max(...entries.map(e => e[1]), 1);
-  return (
-    <div>
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 110 }}>
-        {entries.map(([d, n]) => (
-          <div
-            key={d}
-            title={`${d}: ${n}`}
-            style={{ flex: 1, minWidth: 3, height: `${Math.max((n / max) * 100, 4)}%`, background: COLORS.red, opacity: 0.85, borderRadius: "3px 3px 0 0" }}
-          />
-        ))}
-      </div>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.7rem", color: COLORS.mutedText, marginTop: 4 }}>
-        <span>{entries[0][0]}</span>
-        <span>{entries[entries.length - 1][0]}</span>
-      </div>
-    </div>
-  );
-}
+// ── Stat card ────────────────────────────────────────────────────────────────
 
 function StatCard({ label, value, sub, accent }: { label: string; value: number | string; sub?: string; accent: string }) {
   return (
-    <div style={{ background: "white", borderRadius: 12, padding: "18px 20px", boxShadow: "0 4px 18px rgba(26,29,94,0.07)", borderTop: `4px solid ${accent}` }}>
-      <div style={{ fontSize: "0.65rem", fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: COLORS.mutedText, marginBottom: 8 }}>{label}</div>
-      <div style={{ fontSize: "2rem", fontWeight: 900, color: COLORS.navy, lineHeight: 1 }}>{value}</div>
-      {sub && <div style={{ fontSize: "0.74rem", color: COLORS.mutedText, marginTop: 5 }}>{sub}</div>}
+    <div
+      style={{
+        background: `linear-gradient(135deg, white 55%, ${accent}1f)`,
+        borderRadius: 14,
+        padding: "18px 20px",
+        boxShadow: "0 4px 18px rgba(26,29,94,0.07)",
+        borderTop: `4px solid ${accent}`,
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      <div style={{ position: "absolute", right: -18, bottom: -18, width: 80, height: 80, borderRadius: "50%", background: `${accent}22` }} />
+      <div style={{ position: "relative" }}>
+        <div style={{ fontSize: "0.65rem", fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: COLORS.mutedText, marginBottom: 8 }}>{label}</div>
+        <div style={{ fontSize: "2.1rem", fontWeight: 900, color: COLORS.navy, lineHeight: 1 }}>{value}</div>
+        {sub && <div style={{ fontSize: "0.74rem", color: COLORS.mutedText, marginTop: 6 }}>{sub}</div>}
+      </div>
     </div>
   );
 }
@@ -94,6 +72,262 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+// ── Edit form (also how an admin adds or changes a resume) ───────────────────
+
+const GENDERS = ["Male", "Female"];
+const CIVIL = ["Single", "Married", "Widowed", "Separated", "Divorced"];
+const EMPLOYED_TYPES = [
+  "Wage employed", "Self-employed", "Fisherman/Fisherfolk", "Vendor/Retailer", "Home-based worker",
+  "Transport", "Domestic worker", "Freelancer", "Artisan/Craft worker", "Other",
+];
+const EMPLOYED_NEEDS_DETAIL = ["Self-employed", "Other"];
+const UNEMPLOYED_ABROAD = "Terminated/Laid off (abroad)";
+const UNEMPLOYED_REASONS = [
+  "New entrant/Fresh graduate", "Finished contract", "Resigned", "Retired",
+  "Terminated/Laid off due to calamity", "Terminated/Laid off (local)", UNEMPLOYED_ABROAD, "Others",
+];
+const UNEMPLOYED_NEEDS_DETAIL = [UNEMPLOYED_ABROAD, "Others"];
+const LANGUAGES = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
+
+function toInput(a: ApplicantDetail): ApplicantInput {
+  return {
+    firstName: a.firstName,
+    middleName: a.middleName,
+    lastName: a.lastName,
+    email: a.email,
+    contact: a.contact,
+    address: a.address,
+    birthday: (a.birthday ?? "").slice(0, 10),
+    gender: a.gender,
+    civilStatus: a.civilStatus,
+    hasDisability: a.hasDisability,
+    disabilityDetails: a.disabilityDetails ?? "",
+    employmentStatus: a.employmentStatus,
+    employmentType: a.employmentType ?? "",
+    employmentTypeDetail: a.employmentTypeDetail ?? "",
+    monthsLookingForWork: a.monthsLookingForWork === null || a.monthsLookingForWork === undefined ? "" : String(a.monthsLookingForWork),
+    unemployedReason: a.unemployedReason ?? "",
+    unemployedReasonDetail: a.unemployedReasonDetail ?? "",
+    ofwStatus: a.ofwStatus,
+    fourPsBeneficiary: a.fourPsBeneficiary,
+    educationalAttainment: a.education,
+    school: a.school,
+    degree: a.degree,
+    preferredOccupation: a.preferredOccupation,
+    preferredWorkLocation: a.preferredWorkLocation,
+    languages: [...a.languages],
+    otherLanguage: a.otherLanguage ?? "",
+    skills: [...a.skills],
+    resumeLink: a.resumeLink ?? "",
+  };
+}
+
+function ApplicantEditForm({
+  applicant,
+  focusResume,
+  onCancel,
+  onSaved,
+  toast,
+}: {
+  applicant: ApplicantDetail;
+  focusResume: boolean;
+  onCancel: () => void;
+  onSaved: () => void;
+  toast: ToastFn;
+}) {
+  const [f, setF] = useState<ApplicantInput>(() => toInput(applicant));
+  const [skillsText, setSkillsText] = useState(() => applicant.skills.join(", "));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (p: Partial<ApplicantInput>) => setF(prev => ({ ...prev, ...p }));
+  const up = (v: string) => v.toUpperCase();
+
+  const employed = f.employmentStatus === "Employed";
+  const unemployed = f.employmentStatus === "Unemployed";
+
+  const toggleLang = (l: string) =>
+    set({ languages: f.languages.includes(l) ? f.languages.filter(x => x !== l) : [...f.languages, l] });
+
+  const save = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await api.updateApplicant(applicant.id, {
+        ...f,
+        disabilityDetails: f.hasDisability === "Yes" ? f.disabilityDetails : "",
+        otherLanguage: f.languages.includes("Others") ? f.otherLanguage : "",
+        skills: skillsText.split(",").map(s => s.trim()).filter(Boolean),
+        resumeLink: f.resumeLink.trim(),
+      });
+      toast("Applicant updated.");
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const grid = { gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "14px 18px" } as const;
+  const heading = (title: string) => (
+    <div style={{ fontSize: "0.63rem", fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: COLORS.red, padding: "6px 0", borderBottom: "1.5px solid #f0f2f8", margin: "20px 0 12px" }}>{title}</div>
+  );
+
+  return (
+    <>
+      {heading("Resume")}
+      <Field label="Resume link (Google Drive)">
+        <input
+          autoFocus={focusResume}
+          style={inputStyle}
+          value={f.resumeLink}
+          maxLength={500}
+          onChange={e => set({ resumeLink: e.target.value })}
+          placeholder="https://drive.google.com/… (leave empty for no resume)"
+        />
+      </Field>
+
+      {heading("Contact")}
+      <div className="adm-grid" style={grid}>
+        <Field label="First name" required><input style={inputStyle} value={f.firstName} maxLength={60} onChange={e => set({ firstName: up(e.target.value) })} /></Field>
+        <Field label="Middle name" required><input style={inputStyle} value={f.middleName} maxLength={60} onChange={e => set({ middleName: up(e.target.value) })} /></Field>
+        <Field label="Last name" required><input style={inputStyle} value={f.lastName} maxLength={60} onChange={e => set({ lastName: up(e.target.value) })} /></Field>
+        <Field label="Email" required><input style={inputStyle} type="email" value={f.email} maxLength={200} onChange={e => set({ email: e.target.value })} /></Field>
+        <Field label="Contact number" required><input style={inputStyle} value={f.contact} maxLength={30} onChange={e => set({ contact: e.target.value })} /></Field>
+        <div style={{ gridColumn: "1 / -1" }}>
+          <Field label="Address" required><input style={inputStyle} value={f.address} maxLength={300} onChange={e => set({ address: up(e.target.value) })} /></Field>
+        </div>
+      </div>
+      <p style={{ margin: "6px 0 0", fontSize: "0.74rem", color: COLORS.mutedText }}>
+        Changing the email changes how this person signs in to verify themselves. Only do it when they ask.
+      </p>
+
+      {heading("Personal profile")}
+      <div className="adm-grid" style={grid}>
+        <Field label="Birthday" required><input style={inputStyle} type="date" value={f.birthday} onChange={e => set({ birthday: e.target.value })} /></Field>
+        <Field label="Sex" required>
+          <select style={inputStyle} value={f.gender} onChange={e => set({ gender: e.target.value })}>
+            <option value="">Select…</option>
+            {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+          </select>
+        </Field>
+        <Field label="Civil status" required>
+          <select style={inputStyle} value={f.civilStatus} onChange={e => set({ civilStatus: e.target.value })}>
+            <option value="">Select…</option>
+            {CIVIL.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </Field>
+        <Field label="Disability" required>
+          <select style={inputStyle} value={f.hasDisability} onChange={e => set({ hasDisability: e.target.value })}>
+            <option value="">Select…</option>
+            <option value="None">None</option>
+            <option value="Yes">Yes</option>
+          </select>
+        </Field>
+        {f.hasDisability === "Yes" && (
+          <Field label="Disability details">
+            <input style={inputStyle} value={f.disabilityDetails} maxLength={300} onChange={e => set({ disabilityDetails: up(e.target.value) })} />
+          </Field>
+        )}
+        <Field label="OFW" required>
+          <select style={inputStyle} value={f.ofwStatus} onChange={e => set({ ofwStatus: e.target.value })}>
+            <option value="">Select…</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        </Field>
+        <Field label="4Ps beneficiary" required>
+          <select style={inputStyle} value={f.fourPsBeneficiary} onChange={e => set({ fourPsBeneficiary: e.target.value })}>
+            <option value="">Select…</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        </Field>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <div style={{ fontSize: "0.74rem", fontWeight: 700, color: COLORS.navy, marginBottom: 6 }}>Languages *</div>
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+          {LANGUAGES.map(l => (
+            <label key={l} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: "0.84rem", color: COLORS.navy, cursor: "pointer" }}>
+              <input type="checkbox" checked={f.languages.includes(l)} onChange={() => toggleLang(l)} /> {l}
+            </label>
+          ))}
+        </div>
+        {f.languages.includes("Others") && (
+          <input style={{ ...inputStyle, marginTop: 8 }} value={f.otherLanguage} maxLength={40} onChange={e => set({ otherLanguage: up(e.target.value) })} placeholder="Other language(s)" />
+        )}
+      </div>
+
+      {heading("Employment")}
+      <div className="adm-grid" style={grid}>
+        <Field label="Status" required>
+          <select style={inputStyle} value={f.employmentStatus} onChange={e => set({ employmentStatus: e.target.value })}>
+            <option value="">Select…</option>
+            <option value="Employed">Employed</option>
+            <option value="Unemployed">Unemployed</option>
+          </select>
+        </Field>
+        {employed && (
+          <Field label="Type of employment" required>
+            <select style={inputStyle} value={f.employmentType} onChange={e => set({ employmentType: e.target.value })}>
+              <option value="">Select…</option>
+              {EMPLOYED_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </Field>
+        )}
+        {employed && EMPLOYED_NEEDS_DETAIL.includes(f.employmentType) && (
+          <Field label="Details" required>
+            <input style={inputStyle} value={f.employmentTypeDetail} maxLength={1000} onChange={e => set({ employmentTypeDetail: up(e.target.value) })} />
+          </Field>
+        )}
+        {unemployed && (
+          <Field label="Months looking for work" required>
+            <input style={inputStyle} inputMode="numeric" value={f.monthsLookingForWork} maxLength={3} onChange={e => set({ monthsLookingForWork: e.target.value.replace(/\D/g, "") })} />
+          </Field>
+        )}
+        {unemployed && (
+          <Field label="Reason" required>
+            <select style={inputStyle} value={f.unemployedReason} onChange={e => set({ unemployedReason: e.target.value })}>
+              <option value="">Select…</option>
+              {UNEMPLOYED_REASONS.map(r => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </Field>
+        )}
+        {unemployed && UNEMPLOYED_NEEDS_DETAIL.includes(f.unemployedReason) && (
+          <Field label={f.unemployedReason === UNEMPLOYED_ABROAD ? "Country" : "Reason details"} required>
+            <input style={inputStyle} value={f.unemployedReasonDetail} maxLength={1000} onChange={e => set({ unemployedReasonDetail: up(e.target.value) })} />
+          </Field>
+        )}
+      </div>
+
+      {heading("Education & preferences")}
+      <div className="adm-grid" style={grid}>
+        <Field label="Educational attainment" required>
+          <select style={inputStyle} value={f.educationalAttainment} onChange={e => set({ educationalAttainment: e.target.value })}>
+            <option value="">Select…</option>
+            {EDUCATION_LEVELS.map(l => <option key={l.rank} value={l.label}>{l.label}</option>)}
+          </select>
+        </Field>
+        <Field label="School" required><input style={inputStyle} value={f.school} maxLength={150} onChange={e => set({ school: up(e.target.value) })} /></Field>
+        <Field label="Degree / course" required><input style={inputStyle} value={f.degree} maxLength={150} onChange={e => set({ degree: up(e.target.value) })} /></Field>
+        <Field label="Preferred occupation" required><input style={inputStyle} value={f.preferredOccupation} maxLength={300} onChange={e => set({ preferredOccupation: up(e.target.value) })} /></Field>
+        <Field label="Preferred work location" required><input style={inputStyle} value={f.preferredWorkLocation} maxLength={200} onChange={e => set({ preferredWorkLocation: up(e.target.value) })} /></Field>
+        <div style={{ gridColumn: "1 / -1" }}>
+          <Field label="Skills (comma-separated)">
+            <input style={inputStyle} value={skillsText} onChange={e => setSkillsText(e.target.value)} placeholder="e.g. Customer service, MS Excel" />
+          </Field>
+        </div>
+      </div>
+
+      {error && <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.84rem", margin: "16px 0 0" }}>{error}</p>}
+
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
+        <Button kind="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button kind="navy" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save changes"}</Button>
+      </div>
+    </>
+  );
+}
+
 function ApplicantDetailModal({
   id,
   onClose,
@@ -108,6 +342,7 @@ function ApplicantDetailModal({
   const [a, setA] = useState<ApplicantDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<number | null>(null);
+  const [editing, setEditing] = useState<"profile" | "resume" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -143,8 +378,22 @@ function ApplicantDetailModal({
       {error && <ErrorBox message={error} />}
       {!a && !error && <p style={{ color: COLORS.mutedText }}>Loading…</p>}
 
-      {a && (
+      {a && editing && (
+        <ApplicantEditForm
+          applicant={a}
+          focusResume={editing === "resume"}
+          onCancel={() => setEditing(null)}
+          onSaved={() => { setEditing(null); void load(); onChanged(); }}
+          toast={toast}
+        />
+      )}
+
+      {a && !editing && (
         <>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+            <Button kind="navy" small onClick={() => setEditing("profile")}>✏️ Edit applicant</Button>
+          </div>
+
           <Section title="Contact">
             <Info label="Email" value={a.email} />
             <Info label="Contact number" value={a.contact} />
@@ -195,6 +444,11 @@ function ApplicantDetailModal({
               ) : (
                 <span style={{ color: COLORS.mutedText }}>Not provided</span>
               )}
+              <div style={{ marginTop: 10 }}>
+                <Button kind="ghost" small onClick={() => setEditing("resume")}>
+                  {a.resumeLink ? "Change resume link" : "Add resume link"}
+                </Button>
+              </div>
             </div>
             <Info label="Submitted" value={fmtDateTime(a.submittedAt)} />
             <Info label="Consent given" value={fmtDateTime(a.consentGivenAt)} />
@@ -401,31 +655,58 @@ export default function AdminApplicants() {
             <StatCard label="Returning" value={stats.returning} sub="applied to 2+ positions" accent={COLORS.green} />
           </div>
 
-          <Panel title="Applicants by day">
-            <DayChart byDay={stats.byDay} />
-          </Panel>
+          <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "flex-start" }}>
+            <div style={{ flex: "2 1 440px", minWidth: 0 }}>
+              <Panel title="Applicants over time">
+                <TrendChart byDay={stats.byDay} />
+              </Panel>
+            </div>
+            <div style={{ flex: "1 1 300px", minWidth: 0 }}>
+              <Panel title="Employment status">
+                <Donut
+                  entries={Object.entries(stats.byEmployment)}
+                  colors={[COLORS.navy, COLORS.gold, "#6b7bd6", COLORS.red]}
+                  centerLabel="applicants"
+                />
+              </Panel>
+            </div>
+          </div>
 
-          <div className="adm-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", marginBottom: 18 }}>
-            <Panel title="Top positions applied">
-              <BarList entries={stats.topPositions.map(p => [p.label, p.count])} color={COLORS.red} />
-            </Panel>
-            <Panel title="Referral emails">
-              <BarList
-                entries={Object.entries(stats.referralStatus).map(([k, v]) => [STATUS_LABEL[k as ReferralStatus] ?? k, v])}
-                color={COLORS.green}
+          <div className="adm-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", marginBottom: 18, alignItems: "start" }}>
+            <Panel title="Sex">
+              <Donut
+                entries={Object.entries(stats.byGender)}
+                colors={[COLORS.red, COLORS.navy, COLORS.gold, "#6b7bd6"]}
+                centerLabel="applicants"
               />
             </Panel>
-            <Panel title="Educational attainment">
-              <BarList entries={Object.entries(stats.byEducation).sort((a, b) => b[1] - a[1])} />
-            </Panel>
             <Panel title="Age group">
-              <BarList entries={Object.entries(stats.byAgeGroup)} />
+              <ColumnChart entries={Object.entries(stats.byAgeGroup)} />
             </Panel>
-            <Panel title="Sex & employment">
-              <BarList entries={[...Object.entries(stats.byGender), ...Object.entries(stats.byEmployment)]} color={COLORS.gold} />
+            <Panel title="Educational attainment">
+              <HBars entries={Object.entries(stats.byEducation).sort((a, b) => b[1] - a[1])} />
+            </Panel>
+            <Panel title="Top positions applied">
+              <RankedList entries={stats.topPositions.map((p): [string, number] => [p.label, p.count])} />
+            </Panel>
+            <Panel title="Referral emails">
+              <StackedBar
+                entries={(Object.keys(STATUS_LABEL) as ReferralStatus[]).map(k => ({
+                  label: STATUS_LABEL[k],
+                  n: stats.referralStatus[k] ?? 0,
+                  color: STATUS_COLOR[k],
+                }))}
+              />
             </Panel>
             <Panel title="Sectors">
-              <BarList entries={[["OFW", stats.ofw], ["4Ps beneficiary", stats.fourPs], ["PWD", stats.pwd]]} color="#6b7bd6" />
+              <RingGauges
+                total={stats.total}
+                items={[
+                  { label: "OFW", n: stats.ofw, color: "#6b7bd6" },
+                  { label: "4Ps beneficiary", n: stats.fourPs, color: COLORS.green },
+                  { label: "PWD", n: stats.pwd, color: COLORS.red },
+                ]}
+              />
             </Panel>
           </div>
         </>

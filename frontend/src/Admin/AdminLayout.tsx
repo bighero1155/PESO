@@ -85,6 +85,8 @@ export default function AdminLayout() {
           <nav style={{ display: "flex", gap: 22 }}>
             <NavLink to="/admin/applicants" style={linkStyle}>Applicants</NavLink>
             <NavLink to="/admin/jobs" style={linkStyle}>Jobs</NavLink>
+            <NavLink to="/admin/employers" style={linkStyle}>Employers</NavLink>
+            <NavLink to="/admin/jobfairs" style={linkStyle}>Job Fairs</NavLink>
           </nav>
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.78rem" }}>{user.username}</span>

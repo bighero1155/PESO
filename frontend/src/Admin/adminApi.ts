@@ -138,6 +138,37 @@ export interface ApplicantDetail extends ApplicantRow {
   consentGivenAt: string | null;
 }
 
+export interface ApplicantInput {
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  email: string;
+  contact: string;
+  address: string;
+  birthday: string;               // YYYY-MM-DD
+  gender: string;
+  civilStatus: string;
+  hasDisability: string;
+  disabilityDetails: string;
+  employmentStatus: string;
+  employmentType: string;
+  employmentTypeDetail: string;
+  monthsLookingForWork: string;
+  unemployedReason: string;
+  unemployedReasonDetail: string;
+  ofwStatus: string;
+  fourPsBeneficiary: string;
+  educationalAttainment: string;  // the label, e.g. "College Graduate"
+  school: string;
+  degree: string;
+  preferredOccupation: string;
+  preferredWorkLocation: string;
+  languages: string[];
+  otherLanguage: string;
+  skills: string[];
+  resumeLink: string;             // "" = no resume
+}
+
 export interface ApplicantsPage {
   applicants: ApplicantRow[];
   total: number;
@@ -178,6 +209,112 @@ export interface Stats {
   topPositions: { label: string; count: number }[];
   referralStatus: Record<string, number>;
   byDay: Record<string, number>;
+}
+
+export type EmployerStatus = "pending" | "approved" | "rejected" | "disabled";
+
+export interface EmployerDoc {
+  id: number;
+  name: string;
+  type: string;
+  size: number;
+  url: string;
+  uploadedAt: string | null;
+}
+
+export interface AdminEmployer {
+  userId: number;
+  name: string;
+  email: string;
+  position: string;
+  status: EmployerStatus;
+  reviewNote: string;
+  reviewedAt: string | null;
+  registeredAt: string | null;
+  documents: EmployerDoc[];
+  companies: string[];
+}
+
+export interface EmployersPage {
+  employers: AdminEmployer[];
+  counts: Record<string, number>;   // pending, approved, rejected, disabled, all
+}
+
+export interface EmployerActionResult {
+  employer: AdminEmployer;
+  emailSent?: boolean;              // only on approve / reject
+  emailError?: string | null;
+}
+
+// ── Events (Job Fair now; LRA / SRA later use the same shapes) ───────────────
+
+export interface AdminEventPosition {
+  id: number;
+  company: string;
+  position: string;
+  employerEmail: string;
+  minEducationRank: number;
+  requiredSkills: string[];
+  description: string;
+  registrantCount: number;
+}
+
+export interface AdminEvent {
+  id: string;
+  kind: string;
+  name: string;
+  imageLink: string;
+  date: string;       // YYYY-MM-DD
+  time: string;
+  venue: string;
+  deadline: string;   // YYYY-MM-DD or ""
+  active: boolean;
+  closed: boolean;    // deadline passed
+  registrantCount: number;
+  positions: AdminEventPosition[];
+}
+
+export interface EventInput {
+  name: string;
+  imageLink: string;
+  date: string;
+  time: string;
+  venue: string;
+  deadline: string;
+  active: boolean;
+}
+
+export interface EventPositionInput {
+  company: string;
+  position: string;
+  employerEmail: string;
+  minEducationRank: number;
+  requiredSkills: string[];
+  description: string;
+}
+
+export interface EventRegistrant {
+  registrationId: number;
+  registeredAt: string | null;
+  name: string;
+  email: string;
+  contact: string;
+  address: string;
+  birthday: string | null;
+  gender: string;
+  civilStatus: string;
+  disability: string;
+  employmentStatus: string;
+  employmentType: string | null;
+  ofw: string;
+  fourPs: string;
+  education: string;
+  school: string;
+  degree: string;
+  preferredOccupation: string;
+  preferredWorkLocation: string;
+  languages: string;
+  positions: string[];
 }
 
 // ── Session ──────────────────────────────────────────────────────────────────
@@ -247,7 +384,7 @@ function sessionExpired(): never {
 }
 
 async function request<T>(
-  method: "GET" | "POST" | "PUT" | "PATCH",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
   query?: Query
@@ -303,6 +440,40 @@ export const api = {
   stats: (filters: Filters) => request<{ stats: Stats }>("GET", "/admin/applicants/stats", undefined, { ...filters }),
   retryReferral: (applicationId: number) =>
     request<{ status: string }>("POST", `/admin/applications/${applicationId}/retry-referral`),
+  updateApplicant: (id: number, body: ApplicantInput) =>
+    request<{ success: boolean }>("PUT", `/admin/applicants/${id}`, body),
+
+  employers: (status: string, search: string) =>
+    request<EmployersPage>("GET", "/admin/employers", undefined, { status, search }),
+  approveEmployer: (id: number) =>
+    request<EmployerActionResult>("POST", `/admin/employers/${id}/approve`),
+  rejectEmployer: (id: number, note: string) =>
+    request<EmployerActionResult>("POST", `/admin/employers/${id}/reject`, { note }),
+  disableEmployer: (id: number, note: string) =>
+    request<EmployerActionResult>("POST", `/admin/employers/${id}/disable`, { note }),
+  enableEmployer: (id: number) =>
+    request<EmployerActionResult>("POST", `/admin/employers/${id}/enable`),
+  deleteEmployer: (id: number) =>
+    request<{ success: boolean }>("DELETE", `/admin/employers/${id}`),
+
+  events: (kind: string) => request<{ events: AdminEvent[] }>("GET", `/admin/events/${kind}`),
+  createEvent: (kind: string, body: EventInput) =>
+    request<{ id: string }>("POST", `/admin/events/${kind}`, body),
+  updateEvent: (kind: string, id: string, body: EventInput) =>
+    request<{ success: boolean }>("PUT", `/admin/events/${kind}/${id}`, body),
+  setEventActive: (kind: string, id: string, active: boolean) =>
+    request<{ success: boolean }>("PATCH", `/admin/events/${kind}/${id}/active`, { active }),
+  deleteEvent: (kind: string, id: string) =>
+    request<{ success: boolean }>("DELETE", `/admin/events/${kind}/${id}`),
+  addEventPosition: (kind: string, id: string, body: EventPositionInput) =>
+    request<{ id: number }>("POST", `/admin/events/${kind}/${id}/positions`, body),
+  updateEventPosition: (kind: string, id: string, pid: number, body: EventPositionInput) =>
+    request<{ success: boolean }>("PUT", `/admin/events/${kind}/${id}/positions/${pid}`, body),
+  removeEventPosition: (kind: string, id: string, pid: number) =>
+    request<{ success: boolean }>("DELETE", `/admin/events/${kind}/${id}/positions/${pid}`),
+  eventRegistrants: (kind: string, id: string) =>
+    request<{ event: { id: string; name: string }; registrants: EventRegistrant[] }>(
+      "GET", `/admin/events/${kind}/${id}/registrants`),
 };
 
 export interface LoginChallenge {

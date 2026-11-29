@@ -69,6 +69,12 @@ export interface JobFairRegistration {
   venue: string;
 }
 
+/** A saved profile in the exact shape of the form (everything except the email and the fair). */
+export type JobFairProfile = Omit<
+  JobFairSchedulesFormState,
+  "jobFairId" | "jobFairName" | "jobFairDate" | "jobFairTime" | "jobFairVenue" | "email" | "consentGiven"
+>;
+
 export interface JobFairReturningApplicant {
   name: string;
   contactMasked: string;
@@ -77,6 +83,7 @@ export interface JobFairReturningApplicant {
   preferredOccupation: string;
   registrations: JobFairRegistration[];
   registeredFairIds: string[];
+  profile: JobFairProfile | null;
 }
 
 // ── Data ─────────────────────────────────────────────────────────────────────
@@ -344,8 +351,43 @@ export function toggleListItem(value: string, item: string): string {
 }
 
 
-export const JOBFAIR_SCHEDULES_SUBMIT_URL =
-  "https://script.google.com/macros/s/AKfycbzKUt2OyWmN8YIqYi0D7p-HUkIqoQnV7Y-zROGsPVYj-XkZslI2PH3AImWZii5xE3pq/exec";
+// Laravel API. VITE_API_URL may be "http://host" or "http://host/api": both work.
+//   GET  {API}/jobfairs                      active job fairs (no employer emails)
+//   POST {API}/jobfairs/otp/send             email a 6-digit code (needs a Turnstile token)
+//   POST {API}/jobfairs/otp/verify           check the code -> token (+ saved profile for a returning email)
+//   POST {API}/jobfairs/register             NEW applicant (needs the token)
+//   POST {API}/jobfairs/register-returning   RETURNING applicant: saves edits + registers (needs the token)
+const API_BASE = `${(
+  (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
+).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
+
+export const JOBFAIRS_API = `${API_BASE}/jobfairs`;
+export const JOBFAIR_SCHEDULES_OTP_URL = `${JOBFAIRS_API}/otp`;
+
+const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
+
+interface ApiResult {
+  status: number;                         // 0 = the request never reached the server
+  data: Record<string, unknown> | null;
+}
+
+async function postJson(url: string, body: unknown): Promise<ApiResult> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, data: data && typeof data === "object" ? (data as Record<string, unknown>) : null };
+  } catch {
+    return { status: 0, data: null };
+  }
+}
+
+/** Laravel sends { error } for our messages and { message } for throttling / framework errors. */
+function errorFrom(r: ApiResult): string {
+  if (r.status === 0) return "Network error — please check your connection and try again.";
+  if (r.status === 429) return "Too many attempts. Please wait a moment and try again.";
+  const e = r.data?.error ?? r.data?.message;
+  return typeof e === "string" && e ? e : "Something went wrong. Please try again.";
+}
 
 // ── Fetch job fairs ───────────────────────────────────────────────────────────
 
@@ -397,15 +439,11 @@ export async function fetchJobFairs(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch(JOBFAIR_SCHEDULES_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify({ action: "getJobFairs" }),
-    });
+    const res = await fetch(JOBFAIRS_API, { headers: { Accept: "application/json" } });
     const data = await res.json();
 
     if (!data.success || !Array.isArray(data.fairs)) {
-      return { success: false, fairs: [], error: data.error || "Could not load job fairs." };
+      return { success: false, fairs: [], error: data.error || data.message || "Could not load job fairs." };
     }
 
     const fairs: JobFairSchedulesJobFair[] = (data.fairs as RawJobFair[]).map(f => ({
@@ -457,6 +495,41 @@ export function normalizeReturningApplicant(raw: unknown): JobFairReturningAppli
     preferredOccupation: str(r.preferredOccupation),
     registrations,
     registeredFairIds,
+    profile:             normalizeProfile(r.profile),
+  };
+}
+
+function normalizeProfile(raw: unknown): JobFairProfile | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  return {
+    firstName:              str(r.firstName),
+    middleName:             str(r.middleName),
+    lastName:               str(r.lastName),
+    contact:                str(r.contact),
+    address:                str(r.address),
+    birthday:               str(r.birthday),
+    gender:                 str(r.gender),
+    civilStatus:            str(r.civilStatus),
+    hasDisability:          str(r.hasDisability),
+    disabilityDetails:      str(r.disabilityDetails),
+    employmentStatus:       str(r.employmentStatus),
+    employmentType:         str(r.employmentType),
+    employmentTypeDetail:   str(r.employmentTypeDetail),
+    monthsLookingForWork:   str(r.monthsLookingForWork),
+    unemployedReason:       str(r.unemployedReason),
+    unemployedReasonDetail: str(r.unemployedReasonDetail),
+    ofwStatus:              str(r.ofwStatus),
+    fourPsBeneficiary:      str(r.fourPsBeneficiary),
+    educationalAttainment:  str(r.educationalAttainment),
+    school:                 str(r.school),
+    degree:                 str(r.degree),
+    preferredOccupation:    str(r.preferredOccupation),
+    preferredWorkLocation:  str(r.preferredWorkLocation),
+    languages:              Array.isArray(r.languages) ? r.languages.filter((l): l is string => typeof l === "string") : [],
+    otherLanguage:          str(r.otherLanguage),
   };
 }
 
@@ -473,7 +546,6 @@ export function buildJobFairSchedulesPayload(
   const unemployedNeedsDetail = isUnemployed && JOBFAIR_SCHEDULES_UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
 
   return {
-    formType:              "jobFairSchedules",
     verificationToken:     verificationToken,
     jobFairId:             form.jobFairId,
     jobFairName:           form.jobFairName,
@@ -506,82 +578,105 @@ export function buildJobFairSchedulesPayload(
     preferredWorkLocation: form.preferredWorkLocation.trim(),
     languages:             form.languages,
     otherLanguage:         form.languages.includes("Others") ? form.otherLanguage.trim() : "",
+    consentGiven:          form.consentGiven,
   };
 }
 
-// ── Submission (new applicant) ────────────────────────────────────────────────
+// ── Submission ────────────────────────────────────────────────────────────────
 
-export async function submitJobFairSchedules(
-  form: JobFairSchedulesFormState,
-  verificationToken: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const res = await fetch(JOBFAIR_SCHEDULES_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify(buildJobFairSchedulesPayload(form, verificationToken)),
-    });
-    const data = await res.json();
-
-    if (data.success) return { success: true };
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-// ── Returning applicant: register for a fair / update details ────────────────
-
-export interface ReturningResult {
+export interface SubmitResult {
   success: boolean;
   error?: string;
+  alreadyRegistered?: boolean;                       // returning applicant who only saved edits
   returningApplicant?: JobFairReturningApplicant | null;
 }
 
-async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
-  try {
-    const res = await fetch(JOBFAIR_SCHEDULES_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify(body),
-    });
-    const data = await res.json();
-
-    if (data.success) {
-      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
-    }
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
+function toSubmitResult(r: ApiResult): SubmitResult {
+  if (r.data?.success) {
+    return {
+      success: true,
+      alreadyRegistered: r.data.alreadyRegistered === true,
+      returningApplicant: normalizeReturningApplicant(r.data.returningApplicant),
+    };
   }
+  return { success: false, error: errorFrom(r) };
 }
 
-export function registerReturningRequest(
-  email: string,
-  verificationToken: string,
-  jobFairId: string
-): Promise<ReturningResult> {
-  return postReturning({
-    action: "registerReturning",
-    email: email.trim(),
-    verificationToken,
-    jobFairId,
-  });
+/** NEW applicant: creates the profile and the registration. */
+export async function submitJobFairSchedules(
+  form: JobFairSchedulesFormState,
+  verificationToken: string
+): Promise<SubmitResult> {
+  return toSubmitResult(await postJson(`${JOBFAIRS_API}/register`, buildJobFairSchedulesPayload(form, verificationToken)));
 }
 
-export function updateDetailsRequest(
-  email: string,
-  verificationToken: string,
-  patch: { contact?: string; address?: string }
-): Promise<ReturningResult> {
-  const body: Record<string, unknown> = {
-    action: "updateDetails",
-    email: email.trim(),
-    verificationToken,
-  };
-  if (patch.contact) body.contact = patch.contact.trim();
-  if (patch.address) body.address = patch.address.trim();
-  return postReturning(body);
+/** RETURNING applicant: saves the edited profile, then registers for the fair (unless already registered). */
+export async function submitReturningJobFair(
+  form: JobFairSchedulesFormState,
+  verificationToken: string
+): Promise<SubmitResult> {
+  return toSubmitResult(await postJson(`${JOBFAIRS_API}/register-returning`, buildJobFairSchedulesPayload(form, verificationToken)));
+}
+
+// ── Email verification (replaces the shared Apps Script hook for this page) ──
+// Same shape the design expects: status, error, token, returningApplicant, cooldown, sendCode, verifyCode.
+
+export type JobFairVerifyStatus = "idle" | "sending" | "sent" | "verifying" | "verified" | "error";
+
+const OTP_RESEND_SECONDS = 60;
+
+export function useJobFairVerification(otpUrl: string) {
+  const [status, setStatus]     = useState<JobFairVerifyStatus>("idle");
+  const [error, setError]       = useState<string | null>(null);
+  const [token, setToken]       = useState<string | null>(null);
+  const [returningApplicant, setReturningApplicant] = useState<JobFairReturningApplicant | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const sendCode = useCallback(async (email: string, formLabel: string, turnstileToken: string) => {
+    setStatus("sending");
+    setError(null);
+
+    const r = await postJson(`${otpUrl}/send`, {
+      email: email.trim().toLowerCase(),
+      formLabel,
+      turnstileToken,
+    });
+
+    if (r.data?.success) {
+      setStatus("sent");
+      setCooldown(OTP_RESEND_SECONDS);
+    } else {
+      setStatus("error");   // back to the email box, with the message
+      setError(errorFrom(r));
+    }
+  }, [otpUrl]);
+
+  const verifyCode = useCallback(async (email: string, code: string) => {
+    setStatus("verifying");
+    setError(null);
+
+    const r = await postJson(`${otpUrl}/verify`, {
+      email: email.trim().toLowerCase(),
+      code: code.trim(),
+    });
+
+    if (r.data?.success && typeof r.data.token === "string") {
+      setReturningApplicant(normalizeReturningApplicant(r.data.returningApplicant));
+      setToken(r.data.token);
+      setStatus("verified");
+    } else {
+      setStatus("sent");    // stay on the code box so they can try again
+      setError(errorFrom(r));
+    }
+  }, [otpUrl]);
+
+  return { status, error, token, returningApplicant, cooldown, sendCode, verifyCode };
 }
 
 // ── Validation ────────────────────────────────────────────────────────────────
@@ -904,7 +999,7 @@ export function getJobFairSchedulesIssues(
 // ── localStorage helpers ──────────────────────────────────────────────────────
 
 const LS_FORM      = "peso_jobfair_schedules_draft";
-const LS_SUBMITTED = "peso_jobfair_schedules_submitted";
+const LS_SUBMITTED = "peso_jobfair_schedules_submitted";   // old key: only removed now, never stored again
 
 const EMPTY_FORM: JobFairSchedulesFormState = {
   jobFairId:             "",
@@ -961,15 +1056,6 @@ function saveForm(form: JobFairSchedulesFormState): void {
   } catch { /* silent */ }
 }
 
-function loadSubmitted(): boolean {
-  try { return localStorage.getItem(LS_SUBMITTED) === "true"; }
-  catch { return false; }
-}
-
-function saveSubmitted(): void {
-  try { localStorage.setItem(LS_SUBMITTED, "true"); } catch { /* silent */ }
-}
-
 function clearDraft(): void {
   try {
     localStorage.removeItem(LS_FORM);
@@ -986,7 +1072,9 @@ export default function JobFairSchedules() {
   const [attempted, setAttempted]         = useState(false);
   const [submitting, setSubmitting]       = useState(false);
   const [submitError, setSubmitError]     = useState<string | null>(null);
-  const [submitSuccess, setSubmitSuccess] = useState(() => loadSubmitted());
+  const [submitSuccess, setSubmitSuccess] = useState(false);   // lives only in this visit; a reload goes back to the form
+  const [editingDetails, setEditingDetails] = useState(false); // returning applicant editing their saved details
+  const [savedOnly, setSavedOnly]         = useState(false);   // they saved edits without a new registration
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
   const [fairs, setFairs]               = useState<JobFairSchedulesJobFair[]>([]);
@@ -1046,11 +1134,19 @@ export default function JobFairSchedules() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
+  // Older versions remembered "already submitted" in the browser, which kept showing the
+  // confirmation page forever. Clear that leftover.
+  useEffect(() => {
+    try { localStorage.removeItem(LS_SUBMITTED); } catch { /* silent */ }
+  }, []);
+
   const isMounted = useRef(false);
   useEffect(() => {
     if (!isMounted.current) { isMounted.current = true; return; }
+    // A returning person's details come from the server: never keep them in the browser.
+    if (returningApplicant) return;
     saveForm(form);
-  }, [form]);
+  }, [form, returningApplicant]);
 
   useEffect(() => {
     if (submitSuccess) {
@@ -1103,6 +1199,8 @@ export default function JobFairSchedules() {
   };
 
   const handleBackToFairs = () => {
+    setEditingDetails(false);
+    setSavedOnly(false);
     setForm(prev => ({
       ...prev,
       jobFairId:    "",
@@ -1124,11 +1222,15 @@ export default function JobFairSchedules() {
   ) => {
     const summary = normalizeReturningApplicant(returning);
 
+    // Returning person: fill the form with what we have on file (they can edit all but the email).
     setForm(prev => ({
       ...prev,
+      ...(summary?.profile ?? {}),
       email,
       ...(summary ? { consentGiven: false } : {}),
     }));
+    setEditingDetails(false);
+    setSavedOnly(false);
     setVerificationToken(token);
     setEmailVerified(true);
     setReturningApplicant(summary);
@@ -1138,9 +1240,19 @@ export default function JobFairSchedules() {
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setReturningApplicant(null);
     setSubmitError(null);
-    setForm(prev => ({ ...prev, email: "", consentGiven: false }));
+    setEditingDetails(false);
+    setSavedOnly(false);
+    // Someone else's saved details must not stay on screen: start the form over, keep the chosen fair.
+    setForm(prev => ({
+      ...EMPTY_FORM,
+      jobFairId:    prev.jobFairId,
+      jobFairName:  prev.jobFairName,
+      jobFairDate:  prev.jobFairDate,
+      jobFairTime:  prev.jobFairTime,
+      jobFairVenue: prev.jobFairVenue,
+    }));
+    setReturningApplicant(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1167,15 +1279,19 @@ export default function JobFairSchedules() {
     setSubmitting(false);
 
     if (result.success) {
-      saveSubmitted();
+      clearDraft();
+      // From now on this person is "returning" in this visit: they can edit or register for another fair.
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSavedOnly(false);
       setSubmitSuccess(true);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
     }
   };
 
-  // ── Returning applicant: register for the selected fair ───────────────────
+  // ── Returning applicant: save edits + register for the selected fair ─────
   const handleSubmitReturning = async () => {
+    setAttempted(true);
     setSubmitError(null);
 
     if (!returningApplicant || !emailVerified || !verificationToken) {
@@ -1188,28 +1304,24 @@ export default function JobFairSchedules() {
       return;
     }
 
-    if (returningApplicant.registeredFairIds.includes(form.jobFairId)) {
-      setSubmitError("You're already registered for this job fair.");
-      return;
-    }
-
+    const alreadyHere = returningApplicant.registeredFairIds.includes(form.jobFairId);
     const fair = fairs.find(f => f.id === form.jobFairId);
-    if (fair && isDeadlinePassed(fair.deadline)) {
+    if (!alreadyHere && fair && isDeadlinePassed(fair.deadline)) {
       setSubmitError("Registration for this job fair has closed.");
       return;
     }
 
-    if (!form.consentGiven) {
-      setSubmitError("You must agree to the data privacy consent before registering.");
-      return;
-    }
+    if (getJobFairSchedulesIssues(form, emailVerified).length > 0) return;
 
     setSubmitting(true);
-    const result = await registerReturningRequest(form.email, verificationToken, form.jobFairId);
+    const result = await submitReturningJobFair(form, verificationToken);
     setSubmitting(false);
 
     if (result.success) {
+      clearDraft();
       if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSavedOnly(!!result.alreadyRegistered);
+      setEditingDetails(false);
       setSubmitSuccess(true);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
@@ -1217,19 +1329,14 @@ export default function JobFairSchedules() {
     }
   };
 
-  // ── Returning applicant: update contact number / address ──────────────────
-  const handleUpdateDetails = async (
-    patch: { contact?: string; address?: string }
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (!emailVerified || !verificationToken) {
-      return { success: false, error: "Your email verification has expired. Please verify your email again." };
-    }
-
-    const result = await updateDetailsRequest(form.email, verificationToken, patch);
-    if (result.success && result.returningApplicant) {
-      setReturningApplicant(result.returningApplicant);
-    }
-    return { success: result.success, error: result.error };
+  // "Edit my details" on the confirmation page.
+  const handleEditDetails = () => {
+    setForm(prev => ({ ...prev, consentGiven: false }));
+    setAttempted(false);
+    setSubmitError(null);
+    setSavedOnly(false);
+    setSubmitSuccess(false);
+    setEditingDetails(true);
   };
 
   const handleRegisterAnother = () => {
@@ -1246,6 +1353,8 @@ export default function JobFairSchedules() {
       setAttempted(false);
       setSubmitError(null);
       setSubmitSuccess(false);
+      setEditingDetails(false);
+      setSavedOnly(false);
       void loadFairs();
       return;
     }
@@ -1258,6 +1367,8 @@ export default function JobFairSchedules() {
     setEmailVerified(false);
     setVerificationToken(null);
     setReturningApplicant(null);
+    setEditingDetails(false);
+    setSavedOnly(false);
   };
 
   return (
@@ -1274,6 +1385,8 @@ export default function JobFairSchedules() {
       formTopRef={formTopRef}
       emailVerified={emailVerified}
       returningApplicant={returningApplicant}
+      editingDetails={editingDetails}
+      savedOnly={savedOnly}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectFair={handleSelectFair}
@@ -1285,7 +1398,7 @@ export default function JobFairSchedules() {
       onNavigateHome={() => navigate("/")}
       onRegisterAnother={handleRegisterAnother}
       onSubmitReturning={handleSubmitReturning}
-      onUpdateDetails={handleUpdateDetails}
+      onEditDetails={handleEditDetails}
     />
   );
 }

@@ -8,9 +8,11 @@ use Throwable;
 
 /**
  * Talks to the Apps Script relay (OTP email, referral email, confirmation
- * email, Turnstile check). Every request is signed with HMAC-SHA256:
+ * email, Turnstile check, employer Drive check, employer review email,
+ * applicant status email). Every request is signed with HMAC-SHA256:
  *   signature = HMAC(RELAY_SECRET, "{timestamp}.{nonce}.{payload}")
- * Never throws: every method returns ['success' => bool, 'error' => ?string].
+ * Never throws: every method returns at least ['success' => bool, 'error' => ?string].
+ * On success, any extra fields the relay answered with (e.g. name, mimeType, size) are included.
  */
 class RelayMailer
 {
@@ -70,9 +72,46 @@ class RelayMailer
         return $this->send($payload);
     }
 
+    // ── Employer module ───────────────────────────────────────────────────────
+
+    /**
+     * Checks the Drive file (exists, shared with "anyone with the link").
+     * On success the answer also has: name, mimeType, size.
+     * Drive can be slow, so it gets a longer timeout.
+     */
+    public function checkDriveFile(string $fileId): array
+    {
+        return $this->send(['type' => 'drive_check', 'fileId' => $fileId], 30);
+    }
+
+    /** Approval / rejection email. $decision = approved | rejected. */
+    public function sendReview(string $to, string $name, string $decision, ?string $note = null): array
+    {
+        return $this->send([
+            'type'     => 'employer_review',
+            'to'       => $to,
+            'name'     => $name,
+            'decision' => $decision,
+            'note'     => (string) $note,
+        ]);
+    }
+
+    /** Email to the applicant when the employer moves them to Interview / Hired / Not selected. The private note is never sent. */
+    public function sendApplicantStatus(string $to, string $fullName, string $company, string $position, string $status): array
+    {
+        return $this->send([
+            'type'     => 'applicant_status',
+            'to'       => $to,
+            'fullName' => $fullName,
+            'company'  => $company,
+            'position' => $position,
+            'status'   => $status,
+        ]);
+    }
+
     // ── Signed request ────────────────────────────────────────────────────────
 
-    public function send(array $payload): array
+    public function send(array $payload, int $timeout = self::TIMEOUT_SECONDS): array
     {
         $url    = (string) config('services.relay.url');
         $secret = (string) config('services.relay.secret');
@@ -98,10 +137,8 @@ class RelayMailer
             $signature = hash_hmac('sha256', "$timestamp.$nonce.$json", $secret);
 
             try {
-                $verify = config('services.relay.ca_bundle') ?: config('services.relay.verify', true);
-
-                $response = Http::timeout(self::TIMEOUT_SECONDS)
-                    ->withOptions(['verify' => $verify])
+                $response = Http::timeout($timeout)
+                    ->withOptions(['verify' => $this->verifyOption()])
                     ->acceptJson()
                     ->asJson()
                     ->post($url, [
@@ -126,7 +163,8 @@ class RelayMailer
 
             // Apps Script answers HTTP 200 even for errors, so read "success".
             if (($data['success'] ?? false) === true) {
-                return ['success' => true, 'error' => null];
+                // Keep the relay's extra fields (name, mimeType, size...) for the caller.
+                return array_merge($data, ['success' => true, 'error' => null]);
             }
 
             // The relay answered and said no (bad signature, quota, bad input...).
@@ -138,6 +176,19 @@ class RelayMailer
         }
 
         return $this->fail($lastError);
+    }
+
+    /** A Windows CA bundle path must not break the server: use it only if the file exists here. */
+    private function verifyOption(): bool|string
+    {
+        $ca = config('services.relay.ca_bundle');
+        if ($ca && is_file((string) $ca)) {
+            return (string) $ca;
+        }
+
+        $verify = filter_var(config('services.relay.verify', true), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+        return $verify ?? true;
     }
 
     private function fail(string $error): array

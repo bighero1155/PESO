@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureEmployer;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -12,12 +13,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        // ADD: behind Render's proxy, so the real visitor IP and HTTPS are seen
-        // (without this every visitor shares one IP and the throttles hit all of them together).
         $middleware->trustProxies(at: '*');
+
+        // employer:approved  -> dashboard routes      employer:account -> documents / status
+        $middleware->alias([
+            'employer' => EnsureEmployer::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        // ADD: API errors are always JSON (no redirect to a missing "login" route).
         $exceptions->shouldRenderJsonWhen(
             fn ($request, $e) => $request->is('api/*') || $request->expectsJson()
         );

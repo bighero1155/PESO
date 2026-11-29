@@ -32,11 +32,14 @@ import OjtPage from "./pages/ojt";
 import TurnstileGate from './services/turnstilegate';
 import QuarterlyReportPage from "./pages/Quarterlyreport";
 
-// ── New Laravel admin (jobs + applicants) ───────────────────────────────────
+// ── New Laravel admin (jobs + applicants + employers + job fairs) ───────────
 import AdminLogin from "./Admin/AdminLogin";
 import AdminLayout from "./Admin/AdminLayout";
 import AdminApplicants from "./Admin/AdminApplicants";
 import AdminJobs from "./Admin/AdminJobs";
+import AdminJobFairs from "./Admin/AdminJobFairs";
+import AdminEmployers from "./Employers/AdminEmployers";
+import Employer from "./Employers/Employer";
 
 // ---------------------------
 // PESO LOGO LOADING SCREEN
@@ -171,6 +174,7 @@ const router = createBrowserRouter([
   { path: "/tupad", element: <RouteLoader><TupadPage /></RouteLoader> },
   { path: "/ojt", element: <RouteLoader><OjtPage /></RouteLoader> },
   { path: "/quarterlyreport", element: <RouteLoader><QuarterlyReportPage /></RouteLoader> },
+  { path: "/employer", element: <RouteLoader><Employer /></RouteLoader> },
 
   {
     path: "/users",
@@ -244,7 +248,7 @@ const router = createBrowserRouter([
     ),
   },
 
-  // ── NEW admin (Laravel): login, applicants, jobs ────────────────────────
+  // ── NEW admin (Laravel): login, applicants, jobs, employers, job fairs ──
   // Has its own login + token check inside AdminLayout, so no ProtectedRoute.
   { path: "/admin/login", element: <RouteLoader><AdminLogin /></RouteLoader> },
   {
@@ -254,6 +258,8 @@ const router = createBrowserRouter([
       { index: true, element: <Navigate to="applicants" replace /> },
       { path: "applicants", element: <AdminApplicants /> },
       { path: "jobs", element: <AdminJobs /> },
+      { path: "employers", element: <AdminEmployers /> },
+      { path: "jobfairs", element: <AdminJobFairs /> },
     ],
   },
 

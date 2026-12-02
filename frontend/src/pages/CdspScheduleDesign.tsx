@@ -10,6 +10,7 @@ import {
   getParticipantGroupBreakdown, getInstitutionBreakdown,
   PARTICIPANT_GROUP_OPTIONS, EMPTY_SUBMIT_FORM,
   sendCdspOtp, verifyCdspOtp, submitCdspSchedule,
+  CDSP_LIMITS, CDSP_CONTACT_RE, todayYMD,
 } from "./CdspSchedulePage";
 import Footer from "./Footer";
 import PesoNavbar from "../pesolanding/PesoNavbar";
@@ -440,10 +441,12 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
     const errors: typeof fieldErrors = {};
     if (!form.institution.trim()) errors.institution = "Please enter the institution.";
     if (!form.event_date) errors.date = "Please pick a date.";
+    else if (form.event_date < todayYMD()) errors.date = "Please pick today or a later date.";
     else if (blockedReason) errors.date = `PESO is unavailable at this date/time — ${blockedReason}. Please choose another date or time.`;
     if (!form.time_range.trim()) errors.time = "Please enter a time range.";
     if (!form.teacher_name.trim()) errors.name = "Please enter your name.";
     if (!form.teacher_contact.trim()) errors.contact = "Please enter a contact number.";
+    else if (!CDSP_CONTACT_RE.test(form.teacher_contact.trim())) errors.contact = "Please enter a valid contact number (digits, +, spaces, dashes or brackets only).";
     if (!verified || !verificationToken) errors.email = "Please verify your email before submitting.";
     if (form.participants.length === 0) errors.participants = "Please select at least one participant group.";
     if (form.topics.filter((t) => t.trim()).length === 0) errors.topics = "Please add at least one topic.";
@@ -490,6 +493,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               <input
                 type="text"
                 value={form.institution}
+                maxLength={CDSP_LIMITS.institution}
                 onChange={(e) => update({ institution: e.target.value })}
                 placeholder="e.g. Bungsuan National High School, Dumarao, Capiz"
                 style={{ ...input, ...errStyle(!!fieldErrors.institution) }}
@@ -503,6 +507,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                 <input
                   type="date"
                   value={form.event_date}
+                  min={todayYMD()}
                   onChange={(e) => update({ event_date: e.target.value })}
                   style={{ ...input, ...errStyle(!!blockedReason || !!fieldErrors.date) }}
                 />
@@ -517,6 +522,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                 <input
                   type="text"
                   value={form.time_range}
+                  maxLength={CDSP_LIMITS.time}
                   onChange={(e) => update({ time_range: e.target.value })}
                   placeholder="8:00 a.m. – 11:00 a.m."
                   style={{ ...input, ...errStyle(!!fieldErrors.time) }}
@@ -531,6 +537,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                 <input
                   type="text"
                   value={form.teacher_name}
+                  maxLength={CDSP_LIMITS.name}
                   onChange={(e) => update({ teacher_name: e.target.value })}
                   placeholder="Juan dela Cruz"
                   style={{ ...input, ...errStyle(!!fieldErrors.name) }}
@@ -539,7 +546,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               </div>
               <div style={{ flex: "1 1 200px" }}>
                 <label style={labelStyle}>Position (optional)</label>
-                <input type="text" value={form.teacher_position} onChange={(e) => update({ teacher_position: e.target.value })} placeholder="e.g. Guidance Counselor" style={input} />
+                <input type="text" value={form.teacher_position} maxLength={CDSP_LIMITS.position} onChange={(e) => update({ teacher_position: e.target.value })} placeholder="e.g. Guidance Counselor" style={input} />
               </div>
             </div>
 
@@ -548,6 +555,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               <input
                 type="text"
                 value={form.teacher_contact}
+                maxLength={CDSP_LIMITS.contact}
                 onChange={(e) => update({ teacher_contact: e.target.value })}
                 placeholder="09XXXXXXXXX"
                 style={{ ...input, ...errStyle(!!fieldErrors.contact) }}
@@ -668,6 +676,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                   <input
                     type="text"
                     value={topic}
+                    maxLength={CDSP_LIMITS.topic}
                     onChange={(e) => updateTopic(i, e.target.value)}
                     placeholder="e.g. Programs and Core Services of PESO"
                     style={{ ...input, ...errStyle(!!fieldErrors.topics) }}
@@ -677,7 +686,7 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
                   )}
                 </div>
               ))}
-              <button type="button" onClick={addTopic} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another topic</button>
+              {form.topics.length < CDSP_LIMITS.topics && <button type="button" onClick={addTopic} style={{ background: "transparent", border: `1.5px dashed ${PESO_NAVY}`, color: PESO_NAVY, borderRadius: 8, padding: "8px 14px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>+ Add another topic</button>}
               {fieldErrors.topics && <p style={fieldErrorStyle}>⚠️ {fieldErrors.topics}</p>}
             </div>
 
@@ -744,6 +753,8 @@ interface CdspScheduleDesignProps {
   summaryModal: SummaryModalType | null;
   isMobile: boolean;
   loadingEvents: boolean;
+  loadError: boolean;
+  onRetryLoad: () => void;
   showSubmissionModal: boolean;
   justSubmitted: boolean;
   // Admin-blocked ("unavailable") dates — now AM/PM aware.
@@ -769,7 +780,7 @@ interface CdspScheduleDesignProps {
 
 export default function CdspScheduleDesign({
   year, month, cells, allEvents, summary, selectedDay, lightbox, summaryModal,
-  isMobile, showSubmissionModal, justSubmitted,
+  isMobile, loadingEvents, loadError, onRetryLoad, showSubmissionModal, justSubmitted,
   isDayUnavailable, isDateStringUnavailable,
   onPrevMonth, onNextMonth, onSelectDay, onOpenLightbox, onCloseLightbox,
   onOpenSummaryModal, onCloseSummaryModal, onOpenSubmissionModal, onCloseSubmissionModal,
@@ -812,6 +823,14 @@ export default function CdspScheduleDesign({
 
         <div style={{ maxWidth: 1100, margin: "0 auto", padding: isMobile ? "20px 12px 0" : "32px 24px 0" }}>
           {justSubmitted && <SubmittedNotice onDismiss={onDismissJustSubmitted} />}
+          {loadError && (
+            <div style={{ background: "rgba(192,21,26,0.08)", border: "1.5px solid rgba(192,21,26,0.25)", borderRadius: 10, padding: "12px 16px", marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <p style={{ margin: 0, color: PESO_RED, fontWeight: 600, fontSize: "0.85rem" }}>
+                ⚠️ We couldn't load the CDSP calendar right now. The activities shown may be incomplete.
+              </p>
+              <button onClick={onRetryLoad} style={{ background: PESO_RED, color: "white", border: "none", borderRadius: 8, padding: "7px 16px", fontSize: "0.82rem", fontWeight: 700, cursor: "pointer" }}>Try again</button>
+            </div>
+          )}
           <div style={{ background: "white", borderRadius: 12, border: "1.5px solid rgba(26,29,94,0.08)", boxShadow: "0 2px 10px rgba(0,0,0,0.04)", padding: isMobile ? "18px 16px" : "22px 28px", marginBottom: isMobile ? 10 : 16, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 14 }}>
             <p style={{ margin: 0, maxWidth: 640, fontSize: isMobile ? "0.85rem" : "0.9rem", color: "#5a5a7a", lineHeight: 1.6 }}>
               Want PESO Capiz to visit your school or institution? Submit a request for a CDSP activity: choose your preferred date and time, the participant groups, and the topics you need, then verify your email. The admin will review your request and you'll be notified by email once it's approved.
@@ -950,7 +969,11 @@ export default function CdspScheduleDesign({
               })}
             </div>
 
-            {allEvents.length === 0 && (
+            {loadingEvents && (
+              <div style={{ borderTop: "1px solid #f0f0f4", padding: "14px 24px", textAlign: "center", color: "#94a3b8", fontSize: "0.82rem", fontWeight: 600 }}>Loading activities…</div>
+            )}
+
+            {!loadingEvents && !loadError && allEvents.length === 0 && (
               <div style={{ borderTop: "1px solid #f0f0f4", padding: "32px 24px", textAlign: "center", color: "#94a3b8" }}>
                 <div style={{ fontSize: "2rem", marginBottom: 8 }}>📭</div>
                 <p style={{ fontSize: "0.88rem", margin: 0 }}>No CDSP activities scheduled for this month.</p>

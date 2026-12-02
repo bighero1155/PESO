@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, downloadApplicantsCsv, EDUCATION_LEVELS, EMPTY_FILTERS, EXPORT_PURPOSES } from "./adminApi";
-import type { ApplicantDetail, ApplicantInput, ApplicantsPage, ApplicationRow, Filters, ReferralStatus, Stats } from "./adminApi";
+import { api, downloadApplicantsCsv, EDUCATION_LEVELS, EMPTY_FILTERS, EXPORT_PURPOSES, HIRE_STATUSES } from "./adminApi";
+import type { ApplicantDetail, ApplicantInput, ApplicantsPage, ApplicationRow, Filters, HireStatus, ReferralStatus, Stats } from "./adminApi";
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, fmtDateTime, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
 import { ColumnChart, Donut, HBars, RankedList, RingGauges, StackedBar, TrendChart } from "./StatsCharts";
@@ -24,6 +24,21 @@ const STATUS_TONE: Record<ReferralStatus, "gray" | "green" | "red" | "amber"> = 
   sent: "green",
   failed: "red",
   "no-employer": "amber",
+};
+
+// Employer's hiring decision (set on the employer portal)
+const HIRE_TONE: Record<HireStatus, "gray" | "green" | "red" | "navy"> = {
+  New: "gray",
+  Interview: "navy",
+  Hired: "green",
+  "Not selected": "red",
+};
+
+const HIRE_COLOR: Record<HireStatus, string> = {
+  New: "#9a9ab0",
+  Interview: "#6b7bd6",
+  Hired: COLORS.green,
+  "Not selected": COLORS.red,
 };
 
 // ── Stat card ────────────────────────────────────────────────────────────────
@@ -464,8 +479,9 @@ function ApplicantDetailModal({
                   <div style={{ fontWeight: 700, color: COLORS.navy, fontSize: "0.9rem" }}>{app.position}</div>
                   <div style={{ color: COLORS.bodyText, fontSize: "0.8rem" }}>{app.company} · applied {fmtDateTime(app.appliedAt)}</div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Badge tone={STATUS_TONE[app.status]}>{STATUS_LABEL[app.status]}</Badge>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <Badge tone={HIRE_TONE[app.hireStatus]} title="Hiring status set by the employer">{app.hireStatus}</Badge>
+                  <Badge tone={STATUS_TONE[app.status]} title="Referral email to the employer">Email: {STATUS_LABEL[app.status]}</Badge>
                   {(app.status === "failed" || app.status === "no-employer") && (
                     <Button kind="navy" small disabled={retrying === app.id} onClick={() => void retry(app)}>
                       {retrying === app.id ? "Sending…" : "Retry email"}
@@ -483,6 +499,17 @@ function ApplicantDetailModal({
               )}
               {app.status === "sent" && app.referredAt && (
                 <p style={{ margin: "8px 0 0", color: COLORS.greenText, fontSize: "0.76rem" }}>Sent to the employer on {fmtDateTime(app.referredAt)}.</p>
+              )}
+              {app.hireUpdatedAt && (
+                <p style={{ margin: "8px 0 0", color: COLORS.bodyText, fontSize: "0.76rem" }}>
+                  Marked <strong>{app.hireStatus}</strong> on {fmtDateTime(app.hireUpdatedAt)}
+                  {app.hireUpdatedBy ? ` by ${app.hireUpdatedBy}` : ""}.
+                </p>
+              )}
+              {app.employerNote && (
+                <p style={{ margin: "6px 0 0", padding: "8px 10px", background: "#f6f7fb", borderRadius: 8, color: COLORS.navy, fontSize: "0.78rem", wordBreak: "break-word" }}>
+                  <strong>Employer note:</strong> {app.employerNote}
+                </p>
               )}
             </div>
           ))}
@@ -698,6 +725,15 @@ export default function AdminApplicants() {
                 }))}
               />
             </Panel>
+            <Panel title="Hiring status">
+              <StackedBar
+                entries={HIRE_STATUSES.map(k => ({
+                  label: k,
+                  n: stats.hireStatus?.[k] ?? 0,
+                  color: HIRE_COLOR[k],
+                }))}
+              />
+            </Panel>
             <Panel title="Sectors">
               <RingGauges
                 total={stats.total}
@@ -750,6 +786,12 @@ export default function AdminApplicants() {
               {(Object.keys(STATUS_LABEL) as ReferralStatus[]).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
             </select>
           </Field>
+          <Field label="Hiring status">
+            <select style={inputStyle} value={draft.hire_status} onChange={e => set({ hire_status: e.target.value })}>
+              <option value="">All</option>
+              {HIRE_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </Field>
           <Field label="From">
             <input style={inputStyle} type="date" value={draft.from} onChange={e => set({ from: e.target.value })} />
           </Field>
@@ -779,7 +821,7 @@ export default function AdminApplicants() {
                 <th>Contact</th>
                 <th>Education</th>
                 <th>Employment</th>
-                <th>Positions</th>
+                <th>Positions &amp; hiring status</th>
                 <th>Resume</th>
                 <th />
               </tr>
@@ -793,11 +835,19 @@ export default function AdminApplicants() {
                   <td style={{ whiteSpace: "nowrap" }}>{a.contact}</td>
                   <td><Badge tone="navy">{a.education || "—"}</Badge></td>
                   <td><Badge tone={a.employmentStatus === "Employed" ? "green" : "amber"}>{a.employmentStatus}</Badge></td>
-                  <td style={{ maxWidth: 300 }}>
+                  <td style={{ maxWidth: 320 }}>
                     {a.applications.map(app => (
-                      <Badge key={app.id} tone={STATUS_TONE[app.status]} title={`${app.company} — referral: ${STATUS_LABEL[app.status]}`}>
-                        {app.position}
-                      </Badge>
+                      <div
+                        key={app.id}
+                        title={`${app.company} — referral email: ${STATUS_LABEL[app.status]}`}
+                        style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}
+                      >
+                        <span style={{ fontSize: "0.8rem", color: COLORS.navy, fontWeight: 600 }}>{app.position}</span>
+                        <Badge tone={HIRE_TONE[app.hireStatus]}>{app.hireStatus}</Badge>
+                        {(app.status === "failed" || app.status === "no-employer") && (
+                          <span style={{ color: COLORS.red, fontSize: "0.7rem", fontWeight: 700 }}>⚠ email</span>
+                        )}
+                      </div>
                     ))}
                   </td>
                   <td>

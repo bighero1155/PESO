@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,7 +12,8 @@ class Event extends Model
     use HasUlids;
 
     public const KINDS = ['fair', 'lra', 'sra'];
-    public const PUBLIC_FAIRS_CACHE = 'jobfairs_public';
+    public const PUBLIC_FAIRS_CACHE = 'jobfairs_public';   // kept for older code
+    public const PUBLIC_CACHE = ['fair' => 'jobfairs_public', 'lra' => 'lra_public', 'sra' => 'sra_public'];
 
     protected $guarded = [];
 
@@ -40,13 +40,15 @@ class Event extends Model
             return false;
         }
 
-        $endOfDeadline = Carbon::parse($this->deadline->format('Y-m-d'), 'Asia/Manila')->endOfDay();
-
-        return now('Asia/Manila')->greaterThan($endOfDeadline);
+        return now('Asia/Manila')->greaterThan(
+            $this->deadline->copy()->setTimezone('Asia/Manila')->endOfDay()
+        );
     }
 
     public static function forgetPublicCache(): void
     {
-        Cache::forget(self::PUBLIC_FAIRS_CACHE);
+        foreach (self::PUBLIC_CACHE as $key) {
+            Cache::forget($key);
+        }
     }
 }

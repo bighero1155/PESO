@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Throwable;
 
 /**
  * User management for the PESO portal (employers + the admin).
@@ -16,6 +20,10 @@ use Illuminate\Support\Facades\Validator;
  * comes from the seeder. Applicants have no accounts. The old game fields
  * (coins, score, rank, leaderboard) were removed; their columns are still in
  * the table, just unused.
+ *
+ * Every create / update / delete is written to audit_logs, and a user's login
+ * tokens are revoked when their password, email, username or role changes or
+ * when the account is deleted.
  */
 class UserController extends Controller
 {
@@ -23,6 +31,9 @@ class UserController extends Controller
         'user_id', 'first_name', 'middle_name', 'last_name', 'age', 'address',
         'school', 'section', 'contact_number', 'username', 'email', 'role', 'last_login_at',
     ];
+
+    /** Changing any of these ends the user's current sessions. */
+    private const SESSION_FIELDS = ['password', 'email', 'username', 'role'];
 
     private function isAdmin(Request $request): bool
     {
@@ -84,11 +95,13 @@ class UserController extends Controller
             'contact_number'    => $request->contact_number,
             'username'          => strtolower($request->username),
             'section'           => $request->section,
-            'email'             => $request->email,
+            'email'             => strtolower(trim((string) $request->email)),
             'password'          => Hash::make($request->password),
             'role'              => $request->role,
             'email_verified_at' => now(),
         ]);
+
+        $this->audit($request, 'user.create', $user, 'success', 'role: ' . $user->role);
 
         return response()->json([
             'message' => 'User created successfully',
@@ -161,11 +174,30 @@ class UserController extends Controller
         if (isset($data['username'])) {
             $data['username'] = strtolower($data['username']);
         }
+        if (isset($data['email'])) {
+            $data['email'] = strtolower(trim((string) $data['email']));
+        }
         if ($request->filled('password')) {
             $data['password'] = Hash::make($request->password);
         }
 
         $user->update($data);
+
+        // Which fields really changed (names only, never values or passwords).
+        $changed = array_keys(Arr::except($user->getChanges(), ['updated_at']));
+
+        // Security-relevant change on someone else's account: end their sessions.
+        // (Not on your own account, so you are not signed out of your own change.)
+        if (
+            array_intersect($changed, self::SESSION_FIELDS)
+            && (string) $request->user()->user_id !== (string) $user->user_id
+        ) {
+            $user->tokens()->delete();
+        }
+
+        if ($changed) {
+            $this->audit($request, 'user.update', $user, 'success', 'changed: ' . implode(', ', $changed));
+        }
 
         return response()->json([
             'message' => 'User updated successfully',
@@ -184,25 +216,30 @@ class UserController extends Controller
             return response()->json(['message' => 'This account cannot be deleted.'], 422);
         }
 
+        // A deleted account must not keep working with an old token.
+        $user->tokens()->delete();
         $user->delete();
+
+        $this->audit($request, 'user.delete', $user, 'success', 'role: ' . $user->role);
 
         return response()->json(['message' => 'User soft deleted successfully']);
     }
 
-    // ── Public: minimal profile (kept from the old API) ───────────────────────
-    public function publicProfile($user_id)
+    /** Writes to audit_logs. Never throws; never stores passwords. */
+    private function audit(Request $request, string $action, User $target, string $status, string $detail = ''): void
     {
-        $user = User::select('user_id', 'username', 'avatar', 'role')->find($user_id);
+        try {
+            $actor = $request->user();
 
-        if (! $user) {
-            return response()->json(['message' => 'User not found'], 404);
+            (new AuditLog())->forceFill([
+                'actor'  => $actor ? ($actor->username ?: $actor->email) : 'anonymous',
+                'action' => $action,
+                'target' => "user #{$target->getKey()}",
+                'status' => $status,
+                'detail' => mb_substr($detail, 0, 500),
+            ])->save();
+        } catch (Throwable $e) {
+            Log::warning('[Users] Could not write audit log: ' . $e->getMessage());
         }
-
-        return response()->json([
-            'user_id'  => $user->user_id,
-            'username' => $user->username,
-            'avatar'   => $user->avatar ? asset('storage/' . $user->avatar) : null,
-            'role'     => $user->role,
-        ]);
     }
 }

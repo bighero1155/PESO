@@ -1,8 +1,7 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { useEmailVerification } from "../../email/Emailverification";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import {
   SRA_EDUCATION_LEVELS,
@@ -23,12 +22,10 @@ import {
   SRA_OFW_OPTIONS,
   SRA_FOURPS_OPTIONS,
   SRA_LANGUAGE_OPTIONS,
-  SRA_SUBMIT_URL,
+  SRA_OTP_URL,
+  useSraVerification,
   SRA_LIMITS,
-  SRA_MIN_AGE,
-  SRA_MAX_AGE,
-  getBirthdayIssue,
-  isValidContact,
+  birthdayBounds,
   isDeadlinePassed,
   formatDeadline,
   getTimeRemaining,
@@ -54,6 +51,8 @@ export interface SraSchedulesDesignProps {
   formTopRef: React.RefObject<HTMLDivElement | null>;
   emailVerified: boolean;
   returningApplicant: SraReturningApplicant | null;
+  editingDetails: boolean;
+  savedOnly: boolean;
   onUpdateForm: (patch: Partial<SraFormState>) => void;
   onToggleLanguage: (lang: string) => void;
   onSelectSra: (event: SraEvent) => void;
@@ -65,7 +64,7 @@ export interface SraSchedulesDesignProps {
   onNavigateHome: () => void;
   onRegisterAnother: () => void;
   onSubmitReturning: () => void;
-  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
+  onEditDetails: () => void;
 }
 
 // ── Design tokens ─────────────────────────────────────────────────────────────
@@ -127,15 +126,6 @@ const pageSubtext: React.CSSProperties = {
   maxWidth:     520,
 };
 
-const microLabel: React.CSSProperties = {
-  color:         COLORS.navy,
-  fontSize:      "0.7rem",
-  letterSpacing: 1.5,
-  textTransform: "uppercase",
-  fontWeight:    800,
-  marginBottom:  10,
-};
-
 const primaryBtn = (disabled: boolean): React.CSSProperties => ({
   marginTop:     8,
   alignSelf:     "flex-start",
@@ -157,9 +147,6 @@ const primaryBtn = (disabled: boolean): React.CSSProperties => ({
 });
 
 // ── Responsive CSS ────────────────────────────────────────────────────────────
-// Inline styles can't use media queries, so the small-screen tweaks live here
-// and attach through className hooks (peso-*). Same rules as the Jobs, Job Fair
-// and LRA forms so all pages behave the same on phones.
 
 const RESPONSIVE_CSS = `
   html, body { -webkit-text-size-adjust: 100%; }
@@ -199,36 +186,6 @@ function fieldInputStyle(hasError: boolean): React.CSSProperties {
   return { ...inputStyle, border: hasError ? "1.5px solid #c0151a" : inputBorder };
 }
 
-/**
- * Earliest and latest birthday the date picker offers: the oldest and youngest
- * ages the server accepts (SRA_MAX_AGE / SRA_MIN_AGE). The picker only guides
- * the applicant; the real check is getBirthdayIssue and the server.
- */
-function birthdayPickerBounds(): { min: string; max: string } {
-  const iso = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
-  const now = new Date();
-  const youngest = new Date(now);
-  youngest.setFullYear(now.getFullYear() - SRA_MIN_AGE);
-  const oldest = new Date(now);
-  oldest.setFullYear(now.getFullYear() - SRA_MAX_AGE);
-  return { min: iso(oldest), max: iso(youngest) };
-}
-
-/** Same rules as the server, for the returning applicant's contact editor. */
-function contactProblem(value: string): string | null {
-  const v = value.trim();
-  if (v.length > SRA_LIMITS.contact || !isValidContact(v)) return "Please enter a valid contact number.";
-  return null;
-}
-
-/** Same rules as the server, for the returning applicant's address editor. */
-function addressProblem(value: string): string | null {
-  const v = value.trim();
-  if (v.length > SRA_LIMITS.address) return `Address is too long (${SRA_LIMITS.address} characters max).`;
-  if (/[<>]/.test(v)) return "Address contains characters that are not allowed.";
-  return null;
-}
-
 function Field({
   label, required, hint, style, error, children,
 }: {
@@ -260,7 +217,8 @@ function SectionDivider({ title }: { title: string }) {
   );
 }
 
-// Shows how many words were typed out of the allowed maximum, in red when over the limit.
+// ── Word counter shown under the typable "please specify" boxes ───────────────
+
 function WordCountHint({ value }: { value: string }) {
   const words = sraCountWords(value);
   const over  = words > SRA_MAX_FREE_TEXT_WORDS || value.length > SRA_MAX_FREE_TEXT_CHARS;
@@ -583,7 +541,6 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
               style={{ ...inputStyle, background: "#f8f7fc", fontSize: "0.88rem", padding: "7px 10px" }}
               placeholder="Search courses…"
               value={query}
-              maxLength={100}
               onChange={e => setQuery(e.target.value)}
               autoComplete="off"
             />
@@ -618,8 +575,8 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   ref={ownInputRef}
                   style={{ ...inputStyle, border: "1.5px solid rgba(192,21,26,0.4)", background: "rgba(192,21,26,0.03)", fontSize: "0.9rem" }}
                   placeholder="e.g. BS Geodetic Engineering"
-                  value={ownText}
                   maxLength={SRA_LIMITS.degree}
+                  value={ownText}
                   onChange={e => { const val = e.target.value.toUpperCase(); setOwnText(val); onChange(val); }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
@@ -659,10 +616,14 @@ function HoverOption({ label, isSelected, style, onClick }: {
 }
 
 // ── Inline email verification widget ──────────────────────────────────────────
-// Cloudflare Turnstile: "Send Code" and "Resend code" need a fresh token. Tokens
-// are single-use, so the widget is reset after every send. When the code is
-// verified, the server may also send back a summary of the applicant's earlier
-// registrations (returningApplicant); it is passed up together with the token.
+// Cloudflare Turnstile: "Send Code" and "Resend code" need a fresh Turnstile
+// token. Tokens are single-use, so the widget is reset after every send. The
+// token is forwarded to Apps Script (sendOtp), which verifies it server-side
+// BEFORE rate-limiting or sending any email.
+//
+// When the code is verified, the server may also send back a summary of the
+// applicant's earlier registrations (returningApplicant). It is passed up to
+// the page together with the token (useSraVerification in SraSchedules.tsx).
 
 // Kept outside the component so the widget doesn't re-render on every keystroke.
 const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
@@ -683,7 +644,7 @@ function InlineEmailVerification({
   const [cfToken, setCfToken] = useState("");
   const tsRef = useRef<TurnstileInstance>(null);
   const { status, error, token, returningApplicant, cooldown, sendCode, verifyCode } =
-    useEmailVerification<SraReturningApplicant>(otpUrl);
+    useSraVerification(otpUrl);
 
   const emailValid    = isEmail(email.trim());
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
@@ -711,7 +672,7 @@ function InlineEmailVerification({
     if (code.length === 6 && status !== "verifying") verifyCode(email.trim(), code.trim());
   };
 
-  // Verified: compact pill
+  // ── Verified: compact pill, matches the old read-only box ───────────────
   if (status === "verified") {
     return (
       <div
@@ -742,7 +703,7 @@ function InlineEmailVerification({
     );
   }
 
-  // Idle / sending / sent / verifying / error: input + inline send/verify
+  // ── Idle / sending / sent / verifying / error: input + inline send/verify ──
   return (
     <div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -751,8 +712,8 @@ function InlineEmailVerification({
           inputMode="email"
           autoCapitalize="none"
           autoCorrect="off"
-          value={email}
           maxLength={SRA_LIMITS.email}
+          value={email}
           onChange={e => setEmail(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
           placeholder="juandelacruz@gmail.com"
@@ -784,7 +745,8 @@ function InlineEmailVerification({
         )}
       </div>
 
-      {/* Turnstile stays mounted in every non-verified state so Resend can get a fresh token too. */}
+      {/* Turnstile: stays mounted in every non-verified state so Resend can
+          get a fresh token too. Managed mode is usually invisible. */}
       <div style={{ marginTop: 10, maxWidth: "100%", overflow: "hidden" }}>
         {TURNSTILE_SITE_KEY ? (
           <Turnstile
@@ -952,9 +914,9 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-// ── Positions panel (read-only, used on the event cards) ──────────────────────
-// Collapsible list of the employers and positions the admin entered for an
-// event, grouped by company. Renders nothing when the event has no positions.
+// ── Positions panel (read-only, used on the event cards) ───────────────────────
+// Collapsible list of the employers and positions the admin entered for a event,
+// grouped by company. Renders nothing when the event has no positions.
 
 function PositionRow({ position }: { position: SraPosition }) {
   const [expanded, setExpanded] = useState(false);
@@ -1076,10 +1038,9 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
 }
 
 // ── Available Positions card (blue, read-only) ────────────────────────────────
-// Same look as the blue card on the Jobs and Job Fair pages. It only LISTS the
-// positions at the selected event (applicants don't pick any). On desktop it
-// sits beside the form (sticky). On phones it sits above the form and can be
-// collapsed.
+// Same look as the blue card on the Jobs page. It only LISTS the positions at
+// the selected event (applicants don't pick any). On desktop it sits beside the
+// form (sticky). On phones it sits above the form and can be collapsed.
 
 function PositionInfoRow({ position, venue }: { position: SraPosition; venue: string }) {
   const [expanded, setExpanded] = useState(false);
@@ -1259,7 +1220,7 @@ function AvailablePositionsCard({ positions, venue, isMobile }: {
   );
 }
 
-// ── Deadline badge (header, shown once an event is selected) ──────────────────
+// ── Deadline badge (header, shown once a event is selected) ────────────────────
 
 function DeadlineBadge({ deadline }: { deadline: string }) {
   const [time, setTime] = useState(() => getTimeRemaining(deadline));
@@ -1319,7 +1280,7 @@ function DeadlineBadge({ deadline }: { deadline: string }) {
   );
 }
 
-// ── SRA Event Selection Screen ────────────────────────────────────────────────
+// ── SRA Selection Screen ─────────────────────────────────────────────────
 
 function SraSelectionScreen({
   events,
@@ -1377,7 +1338,7 @@ function SraSelectionScreen({
         </>
       )}
 
-      {/* Cards grid: fixed ~340px cards, centered, as many per row as fit */}
+      {/* Cards grid: ~340px cards, centered; a single event is centered and a bit larger */}
       {eventsStatus === "ready" && events.length > 0 && (
         <div style={{
           display:             "grid",
@@ -1575,12 +1536,14 @@ function SraEventCard({ event, index, isMobile, single = false, onSelect, onView
 // Used for both new and returning applicants. A returning applicant also gets
 // a "Register for another recruitment activity" button.
 
-function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegisterAnother }: {
+function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly, onRegisterAnother, onEditDetails }: {
   form: SraFormState;
   firstName: string;
   isMobile: boolean;
   canRegisterAnother: boolean;
+  savedOnly: boolean;
   onRegisterAnother: () => void;
+  onEditDetails: () => void;
 }) {
 
   return (
@@ -1591,9 +1554,13 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
           {/* Left: logo + greeting */}
           <div style={{ flex: isMobile ? "none" : "0 0 360px", textAlign: isMobile ? "center" : "left", display: "flex", flexDirection: "column", alignItems: isMobile ? "center" : "flex-start", maxWidth: "100%" }}>
             <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 120 : 300, height: isMobile ? 120 : 300, objectFit: "contain", marginBottom: isMobile ? 16 : 24 }} />
-            <h1 style={{ ...pageHeading, fontSize: isMobile ? "1.6rem" : "2.4rem", marginBottom: 16, wordBreak: "break-word" }}>You're registered, {firstName}!</h1>
+            <h1 style={{ ...pageHeading, fontSize: isMobile ? "1.6rem" : "2.4rem", marginBottom: 16, wordBreak: "break-word" }}>
+              {savedOnly ? `Your details were updated, ${firstName}!` : `You're registered, ${firstName}!`}
+            </h1>
             <p style={{ color: COLORS.bodyText, fontSize: isMobile ? "0.92rem" : "1.05rem", lineHeight: 1.7, margin: 0, wordBreak: "break-word" }}>
-              Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.
+              {savedOnly
+                ? "Your registration for this recruitment activity is unchanged."
+                : <>Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.</>}
             </p>
           </div>
 
@@ -1608,9 +1575,9 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
               <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
                 {([
                   ["Recruitment Activity", form.sraName],
-                  ["Date",                 form.sraDate],
-                  ["Time",                 form.sraTime],
-                  ["Venue",                form.sraVenue],
+                  ["Date",     form.sraDate],
+                  ["Time",     form.sraTime],
+                  ["Venue",    form.sraVenue],
                 ] as [string, string][]).map(([label, value]) => (
                   <div key={label} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 12px", fontSize: isMobile ? "0.9rem" : "1rem" }}>
                     <span style={{ color: COLORS.mutedText, flexShrink: 0 }}>{label}</span>
@@ -1636,6 +1603,13 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
               <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <button
                   type="button"
+                  onClick={onEditDetails}
+                  style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
+                >
+                  ✏️ Edit my details
+                </button>
+                <button
+                  type="button"
                   onClick={onRegisterAnother}
                   style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
                 >
@@ -1651,7 +1625,8 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
 }
 
 // ── Event header block (shared by the new-applicant form and the returning view) ──
-// Back button, "Registering for" badge, event details strip, and the "closed" notice.
+// Back button, "Registering for" badge, event details strip, and the "closed"
+// notice. Renders the same in both modes.
 
 function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
   isMobile: boolean;
@@ -1661,6 +1636,7 @@ function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
 }) {
   return (
     <>
+      {/* Back to event selection */}
       <button
         onClick={onBackToEvents}
         style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 14px", minHeight: 40, borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", marginBottom: 20 }}
@@ -1670,17 +1646,20 @@ function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
         ← Change Activity
       </button>
 
+      {/* Selected event badge */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(26,29,94,0.05)", border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 99, padding: "5px 14px", marginBottom: 18, maxWidth: "100%", width: "fit-content" }}>
         <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.red, flexShrink: 0 }}>Registering for</span>
         <span style={{ fontSize: "0.88rem", fontWeight: 700, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{form.sraName}</span>
       </div>
 
+      {/* Event details strip */}
       <div style={{ display: "flex", gap: isMobile ? "6px 14px" : 20, flexWrap: "wrap", marginBottom: 14, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
         <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.sraDate}</strong></span>
         <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.sraTime}</strong></span>
         <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText, minWidth: 0, wordBreak: "break-word" }}>📍 <strong style={{ color: COLORS.navy }}>{form.sraVenue}</strong></span>
       </div>
 
+      {/* Closed while the form was open */}
       {closedDeadline && (
         <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", marginBottom: 20 }}>
           <p style={{ color: COLORS.red, fontSize: "0.88rem", fontWeight: 700, margin: 0 }}>
@@ -1689,337 +1668,6 @@ function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
         </div>
       )}
     </>
-  );
-}
-
-// ── Returning applicant: "Welcome back" view ─────────────────────────────────
-// Shown instead of the personal-information form once the server says the
-// verified email already has a registration. Cards: the event header, the
-// summary (with editable contact number and address), the list of events
-// already registered for, and the action for the event currently selected.
-
-interface ReturningApplicantViewProps {
-  applicant: SraReturningApplicant;
-  email: string;
-  isMobile: boolean;
-  form: SraFormState;
-  closedDeadline: string | null;
-  selectedClosed: boolean;
-  submitting: boolean;
-  submitError: string | null;
-  onUpdateForm: (patch: Partial<SraFormState>) => void;
-  onBackToEvents: () => void;
-  onChangeEmail: () => void;
-  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
-  onSubmitReturning: () => void;
-}
-
-function ReturningApplicantView({
-  applicant, email, isMobile, form, closedDeadline, selectedClosed, submitting, submitError,
-  onUpdateForm, onBackToEvents, onChangeEmail, onUpdateDetails, onSubmitReturning,
-}: ReturningApplicantViewProps) {
-
-  const alreadyRegistered = applicant.registeredEventIds.includes(form.sraId);
-  const submitDisabled    = submitting || !form.consentGiven || selectedClosed || alreadyRegistered;
-
-  const cardStyle: React.CSSProperties = {
-    background:   "white",
-    borderRadius: isMobile ? 12 : 14,
-    boxShadow:    "0 8px 32px rgba(26,29,94,0.08)",
-    padding:      isMobile ? "18px 16px" : "32px 36px",
-    animation:    "slideIn 0.3s ease both",
-  };
-
-  const subHeading: React.CSSProperties = { ...pageHeading, fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)" };
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 18 : 24 }}>
-
-      <div className="peso-card" style={cardStyle}>
-        <EventHeader isMobile={isMobile} form={form} closedDeadline={closedDeadline} onBackToEvents={onBackToEvents} />
-      </div>
-
-      <ApplicantSummaryCard
-        applicant={applicant}
-        email={email}
-        isMobile={isMobile}
-        onChangeEmail={onChangeEmail}
-        onUpdateDetails={onUpdateDetails}
-      />
-
-      <div className="peso-card" style={cardStyle}>
-        <span style={labelCaps}>Your Registrations</span>
-        <h2 style={subHeading}>Recruitment activities you've registered for</h2>
-        {applicant.registrations.length === 0 ? (
-          <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>No registrations recorded yet.</p>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
-            {applicant.registrations.map((r, i) => (
-              <RegistrationRow key={`${r.eventName}-${i}`} eventName={r.eventName} date={r.date} time={r.time} venue={r.venue} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="peso-card" style={cardStyle}>
-        <span style={labelCaps}>{alreadyRegistered ? "Registration Status" : "Register Now"}</span>
-        <h2 style={subHeading}>{form.sraName}</h2>
-
-        {alreadyRegistered ? (
-          <div style={{ marginTop: 12 }}>
-            <div style={{ background: "rgba(63,174,90,0.07)", border: "1.5px solid rgba(63,174,90,0.3)", borderRadius: 10, padding: "16px 18px", animation: "fadeUp 0.25s ease both" }}>
-              <p style={{ color: COLORS.greenText, fontWeight: 800, fontSize: "0.95rem", margin: "0 0 6px" }}>
-                ✅ You're already registered for this recruitment activity.
-              </p>
-              <p style={{ color: COLORS.bodyText, fontSize: "0.88rem", lineHeight: 1.6, margin: 0 }}>
-                Your confirmation was sent to your email. Please take a screenshot of it and present it at the
-                registration area on the day of the recruitment activity.
-              </p>
-            </div>
-            <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
-              <button
-                type="button"
-                onClick={onBackToEvents}
-                style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
-              >
-                ← Choose another activity
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <p style={{ ...pageSubtext, marginBottom: 20 }}>
-              You don't need to fill out the form again. We'll use the details already on file.
-              Review your contact number and address above, then confirm below.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-              <SectionDivider title="Data Privacy Consent" />
-
-              <ConsentBox
-                checked={form.consentGiven}
-                onChange={checked => onUpdateForm({ consentGiven: checked })}
-                highlightError={false}
-              />
-
-              {submitError && (
-                <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", animation: "fadeUp 0.25s ease both" }}>
-                  <p style={{ color: COLORS.red, fontSize: "0.85rem", margin: 0, wordBreak: "break-word" }}>⚠️ {submitError}</p>
-                </div>
-              )}
-
-              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                <button
-                  type="button"
-                  onClick={onSubmitReturning}
-                  disabled={submitDisabled}
-                  style={{ ...primaryBtn(submitDisabled), justifyContent: "center" }}
-                  onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
-                  onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
-                >
-                  {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
-                  {submitting ? "Registering…" : "Register for this activity"}
-                </button>
-              </div>
-
-              {!form.consentGiven && !selectedClosed && (
-                <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", marginTop: -4, marginBottom: 0 }}>
-                  Please agree to the Data Privacy Consent above to enable registration.
-                </p>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ── Returning applicant: summary card with inline contact/address editor ──────
-
-function ApplicantSummaryCard({
-  applicant, email, isMobile, onChangeEmail, onUpdateDetails,
-}: {
-  applicant: SraReturningApplicant;
-  email: string;
-  isMobile: boolean;
-  onChangeEmail: () => void;
-  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
-}) {
-  const [editing, setEditing]     = useState(false);
-  const [contact, setContact]     = useState("");
-  const [address, setAddress]     = useState("");
-  const [saving, setSaving]       = useState(false);
-  const [err, setErr]             = useState<string | null>(null);
-  const [savedNote, setSavedNote] = useState(false);
-
-  const contactTrimmed = contact.trim();
-  const addressTrimmed = address.trim();
-  const contactBad = contactTrimmed ? contactProblem(contactTrimmed) : null;
-  const addressBad = addressTrimmed ? addressProblem(addressTrimmed) : null;
-
-  const startEdit = () => {
-    setEditing(true);
-    setErr(null);
-    setSavedNote(false);
-  };
-
-  const cancelEdit = () => {
-    setEditing(false);
-    setContact("");
-    setAddress("");
-    setErr(null);
-  };
-
-  const save = async () => {
-    if (saving) return;
-    if (!contactTrimmed && !addressTrimmed) {
-      setErr("Enter a new contact number or address to update.");
-      return;
-    }
-    if (contactBad) { setErr(contactBad); return; }
-    if (addressBad) { setErr(addressBad); return; }
-
-    setSaving(true);
-    setErr(null);
-    try {
-      const patch: { contact?: string; address?: string } = {};
-      if (contactTrimmed) patch.contact = contactTrimmed;
-      if (addressTrimmed) patch.address = addressTrimmed;
-      const res = await onUpdateDetails(patch);
-      if (res.success) {
-        setEditing(false);
-        setContact("");
-        setAddress("");
-        setSavedNote(true);
-      } else {
-        setErr(res.error || "We couldn't update your details. Please try again.");
-      }
-    } catch {
-      setErr("We couldn't update your details. Please try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const smallBtn = (primary: boolean, disabled = false): React.CSSProperties => ({
-    background:   disabled ? "#ccc" : primary ? COLORS.red : "transparent",
-    color:        primary ? "white" : COLORS.navy,
-    border:       primary ? "none" : "1.5px solid rgba(26,29,94,0.15)",
-    padding:      "0 18px",
-    minHeight:    40,
-    borderRadius: 7,
-    fontWeight:   700,
-    fontSize:     "0.82rem",
-    cursor:       disabled ? "not-allowed" : "pointer",
-    fontFamily:   "'Source Sans 3', sans-serif",
-  });
-
-  return (
-    <div style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", overflow: "hidden", animation: "slideIn 0.3s ease both" }}>
-      <div style={{ background: COLORS.navy, padding: isMobile ? "20px 20px 18px" : "26px 36px 22px" }}>
-        <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
-          Welcome Back
-        </span>
-        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.4rem, 4vw, 1.9rem)", color: "white", lineHeight: 1.2, margin: "0 0 10px", wordBreak: "break-word" }}>
-          {applicant.name || "Applicant"}
-        </h1>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600, wordBreak: "break-all", minWidth: 0 }}>
-            ✓ {email}
-          </span>
-          <button
-            type="button"
-            onClick={onChangeEmail}
-            style={{ background: "transparent", border: "none", color: COLORS.gold, fontWeight: 700, fontSize: "0.8rem", cursor: "pointer", padding: "6px 2px", fontFamily: "'Source Sans 3', sans-serif" }}
-          >
-            Use a different email
-          </button>
-        </div>
-      </div>
-
-      <div style={{ padding: isMobile ? "20px 20px 24px" : "26px 36px 30px" }}>
-        <p style={{ color: COLORS.bodyText, fontSize: "0.9rem", lineHeight: 1.65, margin: "0 0 20px" }}>
-          We found your earlier registration. Here's what we have on file.
-        </p>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px 24px" }}>
-          <SummaryItem label="Preferred occupation" value={applicant.preferredOccupation || "—"} />
-          <SummaryItem label="Highest education" value={applicant.education || "—"} />
-          <SummaryItem label="Contact number" value={applicant.contactMasked || "—"} />
-          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
-            <SummaryItem label="Address" value={applicant.address || "—"} />
-          </div>
-        </div>
-
-        <div style={{ borderTop: "1px solid rgba(26,29,94,0.08)", marginTop: 22, paddingTop: 18 }}>
-          {!editing ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <button type="button" onClick={startEdit} style={{ ...smallBtn(false), display: "flex", alignItems: "center", gap: 6 }}>
-                ✏️ Update contact number or address
-              </button>
-              {savedNote && (
-                <span style={{ color: COLORS.greenText, fontSize: "0.82rem", fontWeight: 700 }}>
-                  ✓ Details updated. Future registrations will use the new details.
-                </span>
-              )}
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, animation: "expandDown 0.18s ease both" }}>
-              <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", margin: 0, lineHeight: 1.55 }}>
-                Fill in only what you want to change.
-              </p>
-              <Field label="New contact number" hint="Leave blank to keep the current one" error={contactBad ?? undefined}>
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  maxLength={SRA_LIMITS.contact}
-                  style={fieldInputStyle(!!contactBad)}
-                  value={contact}
-                  onChange={e => setContact(e.target.value)}
-                  placeholder="09XXXXXXXXX"
-                />
-              </Field>
-              <Field
-                label="New address"
-                hint="Leave blank to keep the current one"
-                error={addressBad ?? undefined}
-              >
-                <input
-                  autoComplete="street-address"
-                  maxLength={SRA_LIMITS.address}
-                  style={fieldInputStyle(!!addressBad)}
-                  value={address}
-                  onChange={e => setAddress(e.target.value.toUpperCase())}
-                  placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
-                />
-              </Field>
-
-              {err && <p style={{ color: COLORS.red, fontSize: "0.82rem", fontWeight: 600, margin: 0 }}>⚠️ {err}</p>}
-
-              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <button type="button" onClick={save} disabled={saving} style={smallBtn(true, saving)}>
-                  {saving ? "Saving…" : "Save changes"}
-                </button>
-                <button type="button" onClick={cancelEdit} disabled={saving} style={smallBtn(false)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SummaryItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ minWidth: 0 }}>
-      <p style={{ ...microLabel, color: COLORS.mutedText, marginBottom: 4 }}>{label}</p>
-      <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", margin: 0, wordBreak: "break-word" }}>{value}</p>
-    </div>
   );
 }
 
@@ -2045,13 +1693,14 @@ function RegistrationRow({ eventName, date, time, venue }: { eventName: string; 
 
 export default function SraSchedulesDesign({
   form, events, eventsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, returningApplicant, onUpdateForm, onToggleLanguage,
+  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, onUpdateForm, onToggleLanguage,
   onSelectSra, onBackToEvents, onReloadEvents, onEmailVerified, onChangeEmail, onSubmit,
-  onRegisterAnother, onSubmitReturning, onUpdateDetails,
+  onRegisterAnother, onSubmitReturning, onEditDetails,
 }: SraSchedulesDesignProps) {
 
   // Bumped whenever "Change email" is clicked, to force a fresh
-  // InlineEmailVerification instance back at idle (the hook has no reset here).
+  // InlineEmailVerification instance (and thus a fresh useSraVerification
+  // hook) back at idle — the hook itself has no reset function.
   const [emailWidgetKey, setEmailWidgetKey] = useState(0);
 
   const handleEmailChangeClick = () => {
@@ -2059,15 +1708,15 @@ export default function SraSchedulesDesign({
     setEmailWidgetKey(k => k + 1);
   };
 
-  // Checks for EXACT issue messages returned by getSraIssues.
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => issues.includes(msg));
 
-  // Employment sub-question messages start with fixed text (see getEmploymentIssues
-  // in SraSchedules.tsx), so they are found by prefix and shown under the right field.
+  // First issue whose text starts with any of the given prefixes (or undefined).
+  // Used for the employment fields, which can fail in more than one way.
   const firstIssue = (...prefixes: string[]) =>
     issues.find(i => prefixes.some(p => i.startsWith(p)));
 
+  // Employment sub-questions (messages come from the validation in SraSchedules.tsx).
   const employmentTypeIssue   = firstIssue("Please select your type of employment");
   const employmentDetailIssue = firstIssue("Employment details");
   const monthsIssue           = firstIssue("Months looking for work");
@@ -2081,7 +1730,8 @@ export default function SraSchedulesDesign({
   const unemployedNeedsDetail = SRA_UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
   const isAbroad              = form.unemployedReason === SRA_UNEMPLOYED_ABROAD;
 
-  // Switching Employed / Unemployed clears the other status's answers.
+  // Changing the status clears the answers that belonged to the other status,
+  // so stale values are never sent.
   const handleEmploymentStatusChange = (value: string) => {
     onUpdateForm({
       employmentStatus: value,
@@ -2093,7 +1743,8 @@ export default function SraSchedulesDesign({
     });
   };
 
-  // Typed boxes are upper-cased like the rest of the form and never keep < or >.
+  // Typed details: uppercase like the rest of the form, and "<" / ">" are removed
+  // because the server refuses them.
   const cleanDetail = (value: string) => value.toUpperCase().replace(/[<>]/g, "");
 
   const detailTextareaStyle = (hasError: boolean): React.CSSProperties => ({
@@ -2114,21 +1765,21 @@ export default function SraSchedulesDesign({
     animation: "expandDown 0.18s ease both",
   };
 
-  // Birthday and contact can fail in more than one way, so show whichever message applies.
-  const birthdayIssue = attempted ? getBirthdayIssue(form.birthday) : null;
-  const contactIssue  = issues.find(i =>
-    i === "Contact number is required." || i === "Please enter a valid contact number."
-  );
-  const bounds = birthdayPickerBounds();
-
-  const sraSelected    = !!form.sraId;
-  const selectedEvent  = events.find(e => e.id === form.sraId);
+  const sraSelected  = !!form.sraId;
+  const selectedEvent  = events.find(f => f.id === form.sraId);
   const selectedClosed = !!selectedEvent && isDeadlinePassed(selectedEvent.deadline);
   const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
   const closedDeadline = selectedClosed && selectedEvent?.deadline ? selectedEvent.deadline : null;
 
-  const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
+  // A returning person who is already registered for this event sees the confirmation page,
+  // with "Edit my details" to open the (prefilled) form again.
+  const alreadyHere = !!returningApplicant && returningApplicant.registeredEventIds.includes(form.sraId);
+  const showSuccess = submitSuccess || (alreadyHere && !editingDetails);
+
+  // After the deadline, new registrations are closed but an existing one can still be edited.
+  const submitDisabled = submitting || !form.consentGiven || !emailVerified || (selectedClosed && !alreadyHere);
   const consentError   = attempted && !form.consentGiven;
+  const birthdayRange  = birthdayBounds();
 
   const educationOptions = SRA_EDUCATION_LEVELS.map(lvl => ({
     value: lvl.label,
@@ -2143,12 +1794,12 @@ export default function SraSchedulesDesign({
     <>
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet" />
       <style>{`
-        @keyframes fadeUp     { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes slideIn    { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes spin       { to { transform:rotate(360deg); } }
+        @keyframes fadeUp    { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes slideIn   { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes spin      { to { transform:rotate(360deg); } }
         @keyframes expandDown { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes fadeIn     { from { opacity:0; } to { opacity:1; } }
-        @keyframes popIn      { from { opacity:0; transform:scale(0.96); } to { opacity:1; transform:scale(1); } }
+        @keyframes fadeIn    { from { opacity:0; } to { opacity:1; } }
+        @keyframes popIn     { from { opacity:0; transform:scale(0.96); } to { opacity:1; transform:scale(1); } }
         * { box-sizing:border-box; }
         body { font-family:'Source Sans 3',sans-serif; background:#fdf8f0; }
         ${RESPONSIVE_CSS}
@@ -2160,7 +1811,10 @@ export default function SraSchedulesDesign({
 
       <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "58px 0 80px" }}>
 
-        {/* Sub-bar: page title, selected activity, returning badge and deadline countdown. */}
+        {/* ── Sub-bar ──
+            The logo/home button moved into PesoNavbar, so this is now a navy
+            strip under it with the page title, the selected event, and the
+            deadline countdown. */}
         <header className="peso-header" style={{ background: COLORS.navy, padding: isMobile ? "10px 14px" : "10px 24px" }}>
           <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: isMobile ? 8 : 12, minHeight: 34, flexWrap: "wrap" }}>
             {!isMobile ? (
@@ -2178,14 +1832,14 @@ export default function SraSchedulesDesign({
                 SRA Pre-Registration{sraSelected ? ` · ${form.sraName}` : ""}
               </span>
             )}
-            {sraSelected && returningApplicant && !submitSuccess && (
+            {sraSelected && returningApplicant && !showSuccess && (
               <span style={{ marginLeft: isMobile ? 0 : "auto", fontSize: "0.75rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: COLORS.navy, background: COLORS.gold, padding: "4px 12px", borderRadius: 99, whiteSpace: "nowrap" }}>
                 Returning Applicant
               </span>
             )}
           </div>
           {/* Each event has its own deadline, so the countdown only shows once one is picked */}
-          {sraSelected && !submitSuccess && selectedEvent?.deadline && (
+          {sraSelected && !showSuccess && selectedEvent?.deadline && (
             <div style={{ maxWidth: 1180, margin: "0 auto", marginTop: 8 }}>
               <DeadlineBadge deadline={selectedEvent.deadline} />
             </div>
@@ -2193,13 +1847,15 @@ export default function SraSchedulesDesign({
         </header>
 
         {/* ── Body ── */}
-        {submitSuccess ? (
+        {showSuccess ? (
           <SuccessPage
             form={form}
             firstName={successFirstName}
             isMobile={isMobile}
             canRegisterAnother={!!returningApplicant}
+            savedOnly={savedOnly}
             onRegisterAnother={onRegisterAnother}
+            onEditDetails={onEditDetails}
           />
         ) : !sraSelected ? (
           <SraSelectionScreen
@@ -2212,32 +1868,34 @@ export default function SraSchedulesDesign({
         ) : (
           <div style={{ maxWidth: eventHasPositions ? 1180 : 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
-            {/* Form (new applicant) or Welcome-back view (returning applicant) */}
+            {/* ── Form (new applicant) or Welcome-back view (returning applicant) ── */}
             <div
               ref={formTopRef}
               style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start", scrollMarginTop: 80 }}
             >
               <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
-              {returningApplicant ? (
-                <ReturningApplicantView
-                  applicant={returningApplicant}
-                  email={form.email}
-                  isMobile={isMobile}
-                  form={form}
-                  closedDeadline={closedDeadline}
-                  selectedClosed={selectedClosed}
-                  submitting={submitting}
-                  submitError={submitError}
-                  onUpdateForm={onUpdateForm}
-                  onBackToEvents={onBackToEvents}
-                  onChangeEmail={handleEmailChangeClick}
-                  onUpdateDetails={onUpdateDetails}
-                  onSubmitReturning={onSubmitReturning}
-                />
-              ) : (
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
                 <EventHeader isMobile={isMobile} form={form} closedDeadline={closedDeadline} onBackToEvents={onBackToEvents} />
+
+                {returningApplicant && (
+                  <div style={{ background: "rgba(245,200,66,0.10)", border: "1.5px solid rgba(245,200,66,0.35)", borderRadius: 12, padding: isMobile ? "14px" : "18px 22px", marginBottom: 22, animation: "fadeUp 0.25s ease both" }}>
+                    <p style={{ margin: "0 0 6px", fontWeight: 800, color: COLORS.navy, fontSize: "0.95rem" }}>
+                      Welcome back, {returningApplicant.name || "Applicant"}!
+                    </p>
+                    <p style={{ margin: 0, color: COLORS.bodyText, fontSize: "0.86rem", lineHeight: 1.6 }}>
+                      Your saved details are filled in below. Review and update anything except your email, then{" "}
+                      {alreadyHere ? "save your changes" : "register for this recruitment activity"}.
+                    </p>
+                    {returningApplicant.registrations.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+                        {returningApplicant.registrations.map((r, i) => (
+                          <RegistrationRow key={`${r.eventName}-${i}`} eventName={r.eventName} date={r.date} time={r.time} venue={r.venue} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <span style={labelCaps}>SRA Pre-Registration</span>
                 <h1 style={pageHeading}>Personal Information</h1>
@@ -2250,17 +1908,17 @@ export default function SraSchedulesDesign({
                   {/* Name */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} maxLength={SRA_LIMITS.name} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" maxLength={SRA_LIMITS.name} onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
                     </Field>
                     <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} maxLength={SRA_LIMITS.name} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" maxLength={SRA_LIMITS.name} onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
                     </Field>
                     <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} maxLength={SRA_LIMITS.name} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" maxLength={SRA_LIMITS.name} onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
                     </Field>
                   </div>
 
-                  {/* Email (inline verification widget) + Contact */}
+                  {/* Email (inline three-state verification widget) + Contact */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field
                       label="Email Address"
@@ -2268,40 +1926,52 @@ export default function SraSchedulesDesign({
                       style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }}
                       error={hasIssue("Please verify your email before continuing.") ? "Please verify your email before continuing." : undefined}
                     >
-                      <InlineEmailVerification
-                        key={emailWidgetKey}
-                        formLabel={form.sraName || "SRA Registration"}
-                        otpUrl={SRA_SUBMIT_URL}
-                        onVerified={onEmailVerified}
-                        onChangeEmail={handleEmailChangeClick}
-                      />
+                      {emailVerified ? (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 8, border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)", minHeight: 44 }}>
+                          <span style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                            ✓ {form.email}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleEmailChangeClick}
+                            style={{ background: "transparent", border: "none", color: COLORS.red, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
+                          >
+                            Use a different email
+                          </button>
+                        </div>
+                      ) : (
+                        <InlineEmailVerification
+                          key={emailWidgetKey}
+                          formLabel={form.sraName || "SRA Registration"}
+                          otpUrl={SRA_OTP_URL}
+                          onVerified={onEmailVerified}
+                          onChangeEmail={handleEmailChangeClick}
+                        />
+                      )}
                     </Field>
-                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={contactIssue}>
-                      <input type="tel" inputMode="tel" autoComplete="tel" style={fieldInputStyle(!!contactIssue)} value={form.contact} maxLength={SRA_LIMITS.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
+                      <input type="tel" inputMode="tel" autoComplete="tel" maxLength={SRA_LIMITS.contact} style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
                     </Field>
                   </div>
 
                   {/* Address */}
-                  <Field label="Address ( House No./street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
+                  <Field label="Address ( House No./Street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
                     <input
                       style={fieldInputStyle(hasIssue("Address is required."))}
                       value={form.address}
-                      maxLength={SRA_LIMITS.address}
                       autoComplete="street-address"
+                      maxLength={SRA_LIMITS.address}
                       onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
                       placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
                     />
                   </Field>
 
-                  <SectionDivider title="Personal Profile" />
-
-                  {/* Birthday + Sex + Civil Status */}
+                  {/* Birthday + Gender + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={birthdayIssue ?? undefined}>
-                      <input type="date" min={bounds.min} max={bounds.max} style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
+                      <input type="date" min={birthdayRange.min} max={birthdayRange.max} style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
-                    {/* getSraIssues words this one "Gender is required." */}
-                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Sex is required." : undefined}>
+                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
                         <option value="">Select Sex</option>
                         {SRA_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
@@ -2352,7 +2022,7 @@ export default function SraSchedulesDesign({
                     </Field>
                   </div>
 
-                  {/* Employed: type of employment (+ details for Self-employed / Other) */}
+                  {/* ── Employed: type of employment (+ details for Self-employed / Other) ── */}
                   {isEmployed && (
                     <div style={employmentPanelStyle}>
                       <Field label="Type of Employment" required error={employmentTypeIssue}>
@@ -2391,7 +2061,7 @@ export default function SraSchedulesDesign({
                     </div>
                   )}
 
-                  {/* Unemployed: months looking for work + reason (+ details for Abroad / Others) */}
+                  {/* ── Unemployed: months looking for work + reason (+ details) ── */}
                   {isUnemployed && (
                     <div style={employmentPanelStyle}>
                       <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
@@ -2424,7 +2094,7 @@ export default function SraSchedulesDesign({
                             {SRA_UNEMPLOYED_REASON_OPTIONS.map(r => (
                               <option key={r} value={r}>
                                 {r === SRA_UNEMPLOYED_ABROAD
-                                  ? `${r} \u2014 specify country`
+                                  ? `${r} — specify country`
                                   : SRA_UNEMPLOYED_NEEDS_DETAIL.includes(r)
                                     ? `${r}, please specify`
                                     : r}
@@ -2501,10 +2171,10 @@ export default function SraSchedulesDesign({
                   {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={SRA_LIMITS.occupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={SRA_LIMITS.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
                     <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={SRA_LIMITS.location} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={SRA_LIMITS.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
 
@@ -2555,24 +2225,23 @@ export default function SraSchedulesDesign({
                     </div>
                   )}
 
-                  {/* Submit button */}
+                  {/* Submit + Back buttons */}
                   <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: isMobile ? "stretch" : "center", flexDirection: isMobile ? "column-reverse" : "row" }}>
                     <button
                       type="button"
-                      onClick={onSubmit}
+                      onClick={returningApplicant ? onSubmitReturning : onSubmit}
                       disabled={submitDisabled}
                       style={{ ...primaryBtn(submitDisabled), width: isMobile ? "100%" : "auto", justifyContent: "center", alignSelf: isMobile ? "stretch" : "flex-start" }}
                       onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
                       onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
                     >
                       {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
-                      {submitting ? "Registering…" : "Submit"}
+                      {submitting ? "Saving…" : returningApplicant ? (alreadyHere ? "Save changes" : "Register for this recruitment activity") : "Submit"}
                     </button>
                   </div>
 
                 </div>
               </div>
-              )}
               </div>
 
               {/* Blue card: lists the positions offered at this event (read-only) */}

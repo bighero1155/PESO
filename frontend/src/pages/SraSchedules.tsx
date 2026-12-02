@@ -5,6 +5,7 @@ import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
 import SraSchedulesDesign from "./SraSchedulesDesign";
 
+// ── Types ─────────────────────────────────────────────────────────────────────
 export interface SraPosition {
   company: string;
   position: string;
@@ -68,6 +69,12 @@ export interface SraRegistration {
   venue: string;
 }
 
+/** A saved profile in the exact shape of the form (everything except the email and the event). */
+export type SraProfile = Omit<
+  SraFormState,
+  "sraId" | "sraName" | "sraDate" | "sraTime" | "sraVenue" | "email" | "consentGiven"
+>;
+
 export interface SraReturningApplicant {
   name: string;
   contactMasked: string;
@@ -76,7 +83,10 @@ export interface SraReturningApplicant {
   preferredOccupation: string;
   registrations: SraRegistration[];
   registeredEventIds: string[];
+  profile: SraProfile | null;
 }
+
+// ── Data ─────────────────────────────────────────────────────────────────────
 
 export const SRA_EDUCATION_LEVELS = [
   { rank: 1, label: "Elementary Graduate" },
@@ -128,6 +138,8 @@ export const SRA_DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
+// NOTE: these option lists must match the ALLOWED_... lists in SraSchedules.gs.
+// The server refuses any value that is not in its copy of the list.
 export const SRA_GENDER_OPTIONS     = ["Male", "Female"];
 export const SRA_CIVIL_OPTIONS      = ["Single", "Married", "Widowed", "Separated", "Divorced"];
 export const SRA_DISABILITY_OPTIONS = ["None", "Yes"];
@@ -135,6 +147,10 @@ export const SRA_EMPLOYMENT_OPTIONS = ["Employed", "Unemployed"];
 export const SRA_OFW_OPTIONS        = ["Yes", "No"];
 export const SRA_FOURPS_OPTIONS     = ["Yes", "No"];
 export const SRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
+
+// ── Employment sub-options ────────────────────────────────────────────────────
+// These lists must match ALLOWED_EMPLOYED_TYPE / ALLOWED_UNEMPLOYED_REASON in
+// SraSchedules.gs exactly (same spelling, same capitalisation).
 
 export const SRA_EMPLOYED_TYPE_OPTIONS = [
   "Wage employed",
@@ -149,6 +165,7 @@ export const SRA_EMPLOYED_TYPE_OPTIONS = [
   "Other",
 ];
 
+/** Employed types that also need typed details. */
 export const SRA_EMPLOYED_NEEDS_DETAIL = ["Self-employed", "Other"];
 
 export const SRA_UNEMPLOYED_ABROAD = "Terminated/Laid off (abroad)";
@@ -171,29 +188,11 @@ export const SRA_MAX_FREE_TEXT_CHARS = 1000;
 export const SRA_MIN_MONTHS_LOOKING  = 0;
 export const SRA_MAX_MONTHS_LOOKING  = 250;
 
-export const SRA_LIMITS = {
-  name:              100,
-  email:             200,
-  contact:           40,
-  address:           300,
-  disabilityDetails: 300,
-  school:            200,
-  degree:            200,
-  occupation:        300,
-  location:          200,
-  otherLanguage:     100,
-} as const;
-
-export const SRA_MIN_AGE = 15;
-export const SRA_MAX_AGE = 100;
-
-/** Counts the words in a typed box, treating any run of spaces as one (same rule as the server). */
 export function sraCountWords(value: string): number {
   const t = String(value ?? "").replace(/\s+/g, " ").trim();
   return t ? t.split(" ").length : 0;
 }
 
-/** Returns an error message for a typed "please specify" box (empty, too many words, too many characters, or unsafe characters), or null when it is fine. */
 function freeTextProblem(label: string, value: string, required: boolean): string | null {
   const v = String(value ?? "").replace(/\s+/g, " ").trim();
   if (!v) return required ? `${label} is required.` : null;
@@ -207,59 +206,36 @@ function freeTextProblem(label: string, value: string, required: boolean): strin
   return null;
 }
 
-/** True only for a real calendar date written as YYYY-MM-DD. */
-function isValidIsoDate(s: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-  const [y, m, d] = s.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
 
-/** Today's date as YYYY-MM-DD in Philippine time. */
-function todayPH(): string {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
-}
+export const SRA_LIMITS = {
+  name:                60,
+  email:               254,
+  contact:             30,
+  address:             300,
+  disabilityDetails:   300,
+  school:              150,
+  degree:              150,
+  preferredOccupation: 300,
+  preferredWorkLocation: 200,
+  otherLanguage:       40,
+} as const;
 
-/** Returns a message when the birthday is not acceptable (empty, not a real date, in the future, or an age outside 15 to 100), or null when it is fine. */
-export function getBirthdayIssue(birthday: string): string | null {
-  const s = birthday.trim();
-  if (!s) return "Birthday is required.";
-  if (!isValidIsoDate(s)) return "Birthday is not a valid date.";
+export const SRA_MIN_AGE = 15;
+export const SRA_MAX_AGE = 100;
 
-  const today = todayPH();
-  if (s > today) return "Birthday can't be in the future.";
 
-  const [by, bm, bd] = s.split("-").map(Number);
-  const [ty, tm, td] = today.split("-").map(Number);
-  let age = ty - by;
-  if (tm < bm || (tm === bm && td < bd)) age--;
-
-  if (age < SRA_MIN_AGE) return `Applicants must be at least ${SRA_MIN_AGE} years old.`;
-  if (age > SRA_MAX_AGE) return "Birthday is not valid.";
-  return null;
-}
-
-/** True when a contact number only uses digits and + ( ) - with spaces, and has 7 to 15 digits. */
-export function isValidContact(value: string): boolean {
-  const s = value.trim();
-  const digits = s.replace(/\D/g, "");
-  return /^[+0-9][0-9 ()+-]*$/.test(s) && digits.length >= 7 && digits.length <= 15;
-}
-
-/** Converts a "YYYY-MM-DD" deadline into the millisecond time its last day ends (Philippine time), or null when there is no deadline. */
 function deadlineEndMs(deadline: string | null): number | null {
   if (!deadline) return null;
   const ms = new Date(deadline + "T23:59:59+08:00").getTime();
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** True once the end of the deadline day has passed; an event with no deadline never closes. */
+/** True once the end of the deadline day has passed. A event with no deadline is never "passed". */
 export function isDeadlinePassed(deadline: string | null): boolean {
   const end = deadlineEndMs(deadline);
   return end !== null && Date.now() > end;
 }
 
-/** Formats a "YYYY-MM-DD" deadline as a readable date such as "October 30, 2026". */
 export function formatDeadline(deadline: string): string {
   return new Date(deadline + "T12:00:00+08:00").toLocaleDateString("en-PH", {
     year:     "numeric",
@@ -278,7 +254,6 @@ export interface TimeRemaining {
   expired: boolean;
 }
 
-/** Returns the days, hours, minutes and seconds left until a deadline; call it again on every timer tick. */
 export function getTimeRemaining(deadline: string): TimeRemaining {
   const end     = deadlineEndMs(deadline) ?? 0;
   const totalMs = Math.max(0, end - Date.now());
@@ -291,12 +266,14 @@ export function getTimeRemaining(deadline: string): TimeRemaining {
   return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
 }
 
+// ── Positions helpers ─────────────────────────────────────────────────────────
+
 export interface PositionGroup {
   company: string;
   positions: SraPosition[];
 }
 
-/** Groups an event's positions by company (ignoring letter case) while keeping the admin's order. */
+/** Groups a event's positions by company (case-insensitive), keeping the admin's order. */
 export function groupPositionsByCompany(positions: SraPosition[]): PositionGroup[] {
   const groups: PositionGroup[] = [];
   const indexByKey: Record<string, number> = {};
@@ -313,13 +290,51 @@ export function groupPositionsByCompany(positions: SraPosition[]): PositionGroup
   return groups;
 }
 
-/** Builds the lowercase "company||position" key that identifies one position within an event. */
 export function positionKey(p: Pick<SraPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
 }
 
-export const SRA_SUBMIT_URL =
-  "https://script.google.com/macros/s/AKfycbzlCH-FoeIh7OBzFtYiwfOKPTk61-1yT6kepAFIblUKHiF4EFbLWdZihv4towLX76K_uA/exec";
+
+// Laravel API. VITE_API_URL may be "http://host" or "http://host/api": both work.
+//   GET  {API}/sra                      active SRA events (no employer emails)
+//   POST {API}/sra/otp/send             email a 6-digit code (needs a Turnstile token)
+//   POST {API}/sra/otp/verify           check the code -> token (+ summary for a returning email)
+//   POST {API}/sra/register             NEW applicant (needs the token)
+//   POST {API}/sra/register-returning   RETURNING applicant registers for another event (needs the token)
+//   POST {API}/sra/update-details       RETURNING applicant changes contact / address (needs the token)
+const API_BASE = `${(
+  (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
+).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
+
+export const SRA_API = `${API_BASE}/sra`;
+export const SRA_OTP_URL = `${SRA_API}/otp`;
+
+const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
+
+interface ApiResult {
+  status: number;                         // 0 = the request never reached the server
+  data: Record<string, unknown> | null;
+}
+
+async function postJson(url: string, body: unknown): Promise<ApiResult> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, data: data && typeof data === "object" ? (data as Record<string, unknown>) : null };
+  } catch {
+    return { status: 0, data: null };
+  }
+}
+
+/** Laravel sends { error } for our messages and { message } for throttling / framework errors. */
+function errorFrom(r: ApiResult): string {
+  if (r.status === 0) return "Network error — please check your connection and try again.";
+  if (r.status === 429) return "Too many attempts. Please wait a moment and try again.";
+  const e = r.data?.error ?? r.data?.message;
+  return typeof e === "string" && e ? e : "Something went wrong. Please try again.";
+}
+
+// ── Fetch recruitment activities ───────────────────────────────────────────────────────────
 
 interface RawSraPosition {
   company?: unknown;
@@ -340,7 +355,6 @@ interface RawSraEvent {
   positions?: unknown;
 }
 
-/** Safely turns the server's raw positions list into clean SraPosition objects; anything malformed becomes an empty list. */
 function parsePositions(raw: unknown): SraPosition[] {
   if (!Array.isArray(raw)) return [];
 
@@ -364,33 +378,28 @@ function parsePositions(raw: unknown): SraPosition[] {
   return result;
 }
 
-/** Loads the open recruitment activities (SRA events) from the Apps Script backend. */
 export async function fetchSraEvents(): Promise<{
   success: boolean;
   events: SraEvent[];
   error?: string;
 }> {
   try {
-    const res = await fetch(SRA_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify({ action: "getSraEvents" }),
-    });
+    const res = await fetch(SRA_API, { headers: { Accept: "application/json" } });
     const data = await res.json();
 
     if (!data.success || !Array.isArray(data.events)) {
-      return { success: false, events: [], error: data.error || "Could not load recruitment activities." };
+      return { success: false, events: [], error: data.error || data.message || "Could not load recruitment activities." };
     }
 
-    const events: SraEvent[] = (data.events as RawSraEvent[]).map(e => ({
-      id:        String(e.id ?? ""),
-      name:      String(e.name ?? ""),
-      image:     e.image ? String(e.image) : null,
-      date:      String(e.date ?? ""),
-      time:      String(e.time ?? ""),
-      venue:     String(e.venue ?? ""),
-      deadline:  e.deadline ? String(e.deadline) : null,
-      positions: parsePositions(e.positions),
+    const events: SraEvent[] = (data.events as RawSraEvent[]).map(f => ({
+      id:        String(f.id ?? ""),
+      name:      String(f.name ?? ""),
+      image:     f.image ? String(f.image) : null,
+      date:      String(f.date ?? ""),
+      time:      String(f.time ?? ""),
+      venue:     String(f.venue ?? ""),
+      deadline:  f.deadline ? String(f.deadline) : null,
+      positions: parsePositions(f.positions),
     }));
 
     return { success: true, events };
@@ -399,7 +408,8 @@ export async function fetchSraEvents(): Promise<{
   }
 }
 
-/** Turns the server's returning-applicant summary into a safe object, or null when the email is new. */
+// ── Returning applicant: parse the server summary ────────────────────────────
+
 export function normalizeReturningApplicant(raw: unknown): SraReturningApplicant | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -411,9 +421,9 @@ export function normalizeReturningApplicant(raw: unknown): SraReturningApplicant
         .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
         .map(p => ({
           eventName: str(p.eventName),
-          date:      str(p.date),
-          time:      str(p.time),
-          venue:     str(p.venue),
+          date:     str(p.date),
+          time:     str(p.time),
+          venue:    str(p.venue),
         }))
         .filter(p => p.eventName)
     : [];
@@ -430,11 +440,50 @@ export function normalizeReturningApplicant(raw: unknown): SraReturningApplicant
     preferredOccupation: str(r.preferredOccupation),
     registrations,
     registeredEventIds,
+    profile:             normalizeProfile(r.profile),
   };
 }
 
-/** Builds the request body for a new registration, sending only the employment answers that belong to the chosen status. */
-export function buildSraPayload(form: SraFormState, verificationToken: string) {
+function normalizeProfile(raw: unknown): SraProfile | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  return {
+    firstName:              str(r.firstName),
+    middleName:             str(r.middleName),
+    lastName:               str(r.lastName),
+    contact:                str(r.contact),
+    address:                str(r.address),
+    birthday:               str(r.birthday),
+    gender:                 str(r.gender),
+    civilStatus:            str(r.civilStatus),
+    hasDisability:          str(r.hasDisability),
+    disabilityDetails:      str(r.disabilityDetails),
+    employmentStatus:       str(r.employmentStatus),
+    employmentType:         str(r.employmentType),
+    employmentTypeDetail:   str(r.employmentTypeDetail),
+    monthsLookingForWork:   str(r.monthsLookingForWork),
+    unemployedReason:       str(r.unemployedReason),
+    unemployedReasonDetail: str(r.unemployedReasonDetail),
+    ofwStatus:              str(r.ofwStatus),
+    fourPsBeneficiary:      str(r.fourPsBeneficiary),
+    educationalAttainment:  str(r.educationalAttainment),
+    school:                 str(r.school),
+    degree:                 str(r.degree),
+    preferredOccupation:    str(r.preferredOccupation),
+    preferredWorkLocation:  str(r.preferredWorkLocation),
+    languages:              Array.isArray(r.languages) ? r.languages.filter((l): l is string => typeof l === "string") : [],
+    otherLanguage:          str(r.otherLanguage),
+  };
+}
+
+// ── Payload builder ───────────────────────────────────────────────────────────
+
+export function buildSraPayload(
+  form: SraFormState,
+  verificationToken: string
+) {
   const isEmployed   = form.employmentStatus === "Employed";
   const isUnemployed = form.employmentStatus === "Unemployed";
 
@@ -442,120 +491,142 @@ export function buildSraPayload(form: SraFormState, verificationToken: string) {
   const unemployedNeedsDetail = isUnemployed && SRA_UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
 
   return {
-    formType:               "sra",
-    verificationToken:      verificationToken,
-    sraId:                  form.sraId,
-    sraName:                form.sraName,
-    sraDate:                form.sraDate,
-    sraTime:                form.sraTime,
-    sraVenue:               form.sraVenue,
-    firstName:              form.firstName.trim(),
-    middleName:             form.middleName.trim(),
-    lastName:               form.lastName.trim(),
-    email:                  form.email.trim(),
-    contact:                form.contact.trim(),
-    address:                form.address.trim(),
-    birthday:               form.birthday.trim(),
-    gender:                 form.gender,
-    civilStatus:            form.civilStatus,
-    hasDisability:          form.hasDisability,
-    disabilityDetails:      form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
-    employmentStatus:       form.employmentStatus,
-    employmentType:         isEmployed ? form.employmentType : "",
-    employmentTypeDetail:   employedNeedsDetail ? form.employmentTypeDetail.trim() : "",
-    monthsLookingForWork:   isUnemployed ? form.monthsLookingForWork.trim() : "",
-    unemployedReason:       isUnemployed ? form.unemployedReason : "",
+    verificationToken:     verificationToken,
+    sraId:             form.sraId,
+    sraName:           form.sraName,
+    sraDate:           form.sraDate,
+    sraTime:           form.sraTime,
+    sraVenue:          form.sraVenue,
+    firstName:             form.firstName.trim(),
+    middleName:            form.middleName.trim(),
+    lastName:              form.lastName.trim(),
+    email:                 form.email.trim(),
+    contact:               form.contact.trim(),
+    address:               form.address.trim(),
+    birthday:              form.birthday,
+    gender:                form.gender,
+    civilStatus:           form.civilStatus,
+    hasDisability:         form.hasDisability,
+    disabilityDetails:     form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
+    employmentStatus:      form.employmentStatus,
+    employmentType:        isEmployed ? form.employmentType : "",
+    employmentTypeDetail:  employedNeedsDetail ? form.employmentTypeDetail.trim() : "",
+    monthsLookingForWork:  isUnemployed ? form.monthsLookingForWork.trim() : "",
+    unemployedReason:      isUnemployed ? form.unemployedReason : "",
     unemployedReasonDetail: unemployedNeedsDetail ? form.unemployedReasonDetail.trim() : "",
-    ofwStatus:              form.ofwStatus,
-    fourPsBeneficiary:      form.fourPsBeneficiary,
-    educationalAttainment:  form.educationalAttainment,
-    school:                 form.school.trim(),
-    degree:                 form.degree.trim(),
-    preferredOccupation:    form.preferredOccupation.trim(),
-    preferredWorkLocation:  form.preferredWorkLocation.trim(),
-    languages:              form.languages,
-    otherLanguage:          form.languages.includes("Others") ? form.otherLanguage.trim() : "",
+    ofwStatus:             form.ofwStatus,
+    fourPsBeneficiary:     form.fourPsBeneficiary,
+    educationalAttainment: form.educationalAttainment,
+    school:                form.school.trim(),
+    degree:                form.degree.trim(),
+    preferredOccupation:   form.preferredOccupation.trim(),
+    preferredWorkLocation: form.preferredWorkLocation.trim(),
+    languages:             form.languages,
+    otherLanguage:         form.languages.includes("Others") ? form.otherLanguage.trim() : "",
+    consentGiven:          form.consentGiven,
   };
 }
 
-/** Sends a new applicant's registration to the server and returns success or an error message. */
-export async function submitSra(
-  form: SraFormState,
-  verificationToken: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const res = await fetch(SRA_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify(buildSraPayload(form, verificationToken)),
-    });
-    const data = await res.json();
+// ── Submission ────────────────────────────────────────────────────────────────
 
-    if (data.success) return { success: true };
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export interface ReturningResult {
+export interface SubmitResult {
   success: boolean;
   error?: string;
+  alreadyRegistered?: boolean;                       // returning applicant who only saved edits
   returningApplicant?: SraReturningApplicant | null;
 }
 
-/** Sends a returning-applicant request and returns the result with the refreshed applicant summary. */
-async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
-  try {
-    const res = await fetch(SRA_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify(body),
-    });
-    const data = await res.json();
-
-    if (data.success) {
-      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
-    }
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
+function toSubmitResult(r: ApiResult): SubmitResult {
+  if (r.data?.success) {
+    return {
+      success: true,
+      alreadyRegistered: r.data.alreadyRegistered === true,
+      returningApplicant: normalizeReturningApplicant(r.data.returningApplicant),
+    };
   }
+  return { success: false, error: errorFrom(r) };
 }
 
-/** Registers a verified, existing applicant for one more event; only the event ID is sent. */
-export function registerReturningRequest(
-  email: string,
-  verificationToken: string,
-  sraId: string
-): Promise<ReturningResult> {
-  return postReturning({
-    action: "registerReturning",
-    email: email.trim(),
-    verificationToken,
-    sraId,
-  });
+/** NEW applicant: creates the profile and the registration. */
+export async function submitSra(
+  form: SraFormState,
+  verificationToken: string
+): Promise<SubmitResult> {
+  return toSubmitResult(await postJson(`${SRA_API}/register`, buildSraPayload(form, verificationToken)));
 }
 
-/** Updates only the contact number and/or address of a verified, existing applicant. */
-export function updateDetailsRequest(
-  email: string,
-  verificationToken: string,
-  patch: { contact?: string; address?: string }
-): Promise<ReturningResult> {
-  const body: Record<string, unknown> = {
-    action: "updateDetails",
-    email: email.trim(),
-    verificationToken,
-  };
-  if (patch.contact) body.contact = patch.contact.trim();
-  if (patch.address) body.address = patch.address.trim();
-  return postReturning(body);
+/** RETURNING applicant: saves the edited profile, then registers for the event (unless already registered). */
+export async function submitReturningSra(
+  form: SraFormState,
+  verificationToken: string
+): Promise<SubmitResult> {
+  return toSubmitResult(await postJson(`${SRA_API}/register-returning`, buildSraPayload(form, verificationToken)));
 }
+
+// ── Email verification (replaces the shared Apps Script hook for this page) ──
+// Same shape the design expects: status, error, token, returningApplicant, cooldown, sendCode, verifyCode.
+
+export type SraVerifyStatus = "idle" | "sending" | "sent" | "verifying" | "verified" | "error";
+
+const OTP_RESEND_SECONDS = 60;
+
+export function useSraVerification(otpUrl: string) {
+  const [status, setStatus]     = useState<SraVerifyStatus>("idle");
+  const [error, setError]       = useState<string | null>(null);
+  const [token, setToken]       = useState<string | null>(null);
+  const [returningApplicant, setReturningApplicant] = useState<SraReturningApplicant | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const sendCode = useCallback(async (email: string, formLabel: string, turnstileToken: string) => {
+    setStatus("sending");
+    setError(null);
+
+    const r = await postJson(`${otpUrl}/send`, {
+      email: email.trim().toLowerCase(),
+      formLabel,
+      turnstileToken,
+    });
+
+    if (r.data?.success) {
+      setStatus("sent");
+      setCooldown(OTP_RESEND_SECONDS);
+    } else {
+      setStatus("error");   // back to the email box, with the message
+      setError(errorFrom(r));
+    }
+  }, [otpUrl]);
+
+  const verifyCode = useCallback(async (email: string, code: string) => {
+    setStatus("verifying");
+    setError(null);
+
+    const r = await postJson(`${otpUrl}/verify`, {
+      email: email.trim().toLowerCase(),
+      code: code.trim(),
+    });
+
+    if (r.data?.success && typeof r.data.token === "string") {
+      setReturningApplicant(normalizeReturningApplicant(r.data.returningApplicant));
+      setToken(r.data.token);
+      setStatus("verified");
+    } else {
+      setStatus("sent");    // stay on the code box so they can try again
+      setError(errorFrom(r));
+    }
+  }, [otpUrl]);
+
+  return { status, error, token, returningApplicant, cooldown, sendCode, verifyCode };
+}
+
+// ── Validation ────────────────────────────────────────────────────────────────
 
 const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
-
-/** True if the email's domain belongs to a known throwaway email provider. */
 export function isDisposableEmail(value: string): boolean {
   const domain = value.trim().split("@")[1]?.toLowerCase();
   return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
@@ -564,17 +635,15 @@ export function isDisposableEmail(value: string): boolean {
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",
   "yahoo.com",
-  "outlook.com",
   "hotmail.com",
+  "outlook.com",
   "icloud.com",
   "aol.com",
-  "yahoo.com.ph",
   "protonmail.com",
   "live.com",
   "msn.com",
 ];
 
-/** Counts how many single-letter edits separate two strings (used to spot email domain typos). */
 function levenshteinDistance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;
@@ -595,29 +664,95 @@ function levenshteinDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
-/** Returns the corrected email when the domain looks like a typo of a popular one (e.g. gmial.com), otherwise null. */
-function findLikelyDomainTypo(email: string): string | null {
-  const parts = email.trim().split("@");
-  if (parts.length !== 2) return null;
-  const [local, domain] = parts;
-  const domainLower = domain.toLowerCase();
-
-  if (POPULAR_EMAIL_DOMAINS.includes(domainLower)) return null;
+export function findLikelyDomainTypo(value: string): string | null {
+  const domain = value.trim().split("@")[1]?.toLowerCase();
+  if (!domain) return null;
+  if (POPULAR_EMAIL_DOMAINS.includes(domain)) return null;
 
   for (const popular of POPULAR_EMAIL_DOMAINS) {
-    const distance = levenshteinDistance(domainLower, popular);
+    const distance = levenshteinDistance(domain, popular);
     if (distance > 0 && distance <= 2) {
-      return `${local}@${popular}`;
+      return popular;
     }
   }
   return null;
 }
 
-/**
- * Checks the employed / unemployed sub-questions. The messages start with fixed
- * text because SraSchedulesDesign finds each one by prefix to show it under the
- * right field, so don't reword the beginnings.
- */
+// ── Field-format helpers (mirror the server rules in SraSchedules.gs) ─────
+export function isValidIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export function todayManila(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
+}
+
+function ageOn(birthIso: string, todayIso: string): number {
+  const [by, bm, bd] = birthIso.split("-").map(Number);
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) age--;
+  return age;
+}
+
+export function birthdayBounds(): { min: string; max: string } {
+  const today = todayManila();
+  const y = Number(today.slice(0, 4));
+  const mmdd = today.slice(4); // "-MM-DD"
+  return {
+    min: `${y - SRA_MAX_AGE - 1}${mmdd}`,
+    max: `${y - SRA_MIN_AGE}${mmdd}`,
+  };
+}
+
+function birthdayProblem(value: string): string | null {
+  if (!isValidIsoDate(value)) return "Please enter a valid birthday.";
+  const today = todayManila();
+  if (value > today) return "Birthday can't be in the future.";
+  const age = ageOn(value, today);
+  if (age < SRA_MIN_AGE) {
+    return `Applicants must be at least ${SRA_MIN_AGE} years old.`;
+  }
+  if (age > SRA_MAX_AGE) return "Please check your birthday.";
+  return null;
+}
+
+function hasLetter(s: string): boolean {
+  for (const c of s) {
+    if (c.toLowerCase() !== c.toUpperCase()) return true;
+  }
+  return false;
+}
+
+function nameProblem(value: string, label: string, allowNA: boolean): string | null {
+  if (allowNA && value.toUpperCase() === "N/A") return null;
+  if (!hasLetter(value) || /[\d{}[\]=+*@#$%^&|\\/;:"?!~`_]/.test(value)) {
+    return `${label} contains characters that are not allowed.`;
+  }
+  return null;
+}
+
+function contactProblem(value: string): string | null {
+  const digits = value.replace(/\D/g, "").length;
+  if (!/^[0-9+()\-.\s]+$/.test(value) || digits < 7 || digits > 15) {
+    return "Please enter a valid contact number.";
+  }
+  return null;
+}
+
+function checkText(issues: string[], label: string, value: string, max: number): void {
+  const v = value.trim();
+  if (!v) return;
+  if (v.length > max) {
+    issues.push(`${label} is too long (maximum ${max} characters).`);
+  } else if (/[<>]/.test(v)) {
+    issues.push(`${label} contains characters that are not allowed.`);
+  }
+}
+
 function getEmploymentIssues(form: SraFormState): string[] {
   const issues: string[] = [];
 
@@ -641,7 +776,9 @@ function getEmploymentIssues(form: SraFormState): string[] {
     } else {
       const n = Number(months);
       if (n < SRA_MIN_MONTHS_LOOKING || n > SRA_MAX_MONTHS_LOOKING) {
-        issues.push(`Months looking for work must be between ${SRA_MIN_MONTHS_LOOKING} and ${SRA_MAX_MONTHS_LOOKING}.`);
+        issues.push(
+          `Months looking for work must be between ${SRA_MIN_MONTHS_LOOKING} and ${SRA_MAX_MONTHS_LOOKING}.`
+        );
       }
     }
 
@@ -659,108 +796,143 @@ function getEmploymentIssues(form: SraFormState): string[] {
   return issues;
 }
 
-/**
- * Lists every problem with a new applicant's form. The exact message texts are
- * matched by SraSchedulesDesign (hasIssue), so don't reword them. Not used for
- * returning applicants, whose details are already saved.
- */
 export function getSraIssues(
   form: SraFormState,
   emailVerified: boolean
 ): string[] {
   const issues: string[] = [];
-
-  /** Adds a "too long" message when a trimmed value is over its limit. */
-  const checkLength = (value: string, max: number, label: string) => {
-    if (value.trim().length > max) issues.push(`${label} is too long (${max} characters max).`);
-  };
-
-  /** Adds a message when a value is not one of the allowed options (empty values are left to the "required" checks). */
-  const checkOption = (value: string, allowed: string[], label: string) => {
-    if (value.trim() && !allowed.includes(value)) issues.push(`Please choose a valid ${label}.`);
-  };
+  const L = SRA_LIMITS;
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
   }
 
-  if (!form.firstName.trim())  issues.push("First name is required.");
-  if (!form.middleName.trim()) issues.push("Middle name is required.");
-  if (!form.lastName.trim())   issues.push("Last name is required.");
-  checkLength(form.firstName,  SRA_LIMITS.name, "First name");
-  checkLength(form.middleName, SRA_LIMITS.name, "Middle name");
-  checkLength(form.lastName,   SRA_LIMITS.name, "Last name");
+  // ── Names ──
+  const first  = form.firstName.trim();
+  const middle = form.middleName.trim();
+  const last   = form.lastName.trim();
 
-  if (!form.email.trim()) {
+  if (!first) {
+    issues.push("First name is required.");
+  } else if (first.length > L.name) {
+    issues.push(`First name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(first, "First name", false);
+    if (p) issues.push(p);
+  }
+
+  if (!middle) {
+    issues.push("Middle name is required.");
+  } else if (middle.length > L.name) {
+    issues.push(`Middle name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(middle, "Middle name", true);
+    if (p) issues.push(p);
+  }
+
+  if (!last) {
+    issues.push("Last name is required.");
+  } else if (last.length > L.name) {
+    issues.push(`Last name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(last, "Last name", false);
+    if (p) issues.push(p);
+  }
+
+  // ── Email ──
+  const emailTrim = form.email.trim();
+  if (!emailTrim) {
     issues.push("Email address is required.");
-  } else if (form.email.trim().length > SRA_LIMITS.email) {
-    issues.push(`Email is too long (${SRA_LIMITS.email} characters max).`);
-  } else if (!isEmail(form.email.trim())) {
+  } else if (emailTrim.length > L.email) {
+    issues.push("Email address is too long.");
+  } else if (!isEmail(emailTrim)) {
     issues.push("Please enter a valid email address.");
-  } else if (isDisposableEmail(form.email.trim())) {
+  } else if (isDisposableEmail(emailTrim)) {
     issues.push("Temporary/disposable email addresses are not allowed. Please use a permanent email.");
   } else {
-    const suggestion = findLikelyDomainTypo(form.email.trim());
-    if (suggestion) {
-      issues.push(`Did you mean ${suggestion}? Please double-check your email for typos.`);
+    const suggestedDomain = findLikelyDomainTypo(emailTrim);
+    if (suggestedDomain) {
+      const [localPart] = emailTrim.split("@");
+      issues.push(`Did you mean ${localPart}@${suggestedDomain}? Please double-check your email for typos.`);
     }
   }
 
-  if (!form.contact.trim()) {
+  // ── Contact, address, birthday ──
+  const contactTrim = form.contact.trim();
+  if (!contactTrim) {
     issues.push("Contact number is required.");
-  } else if (form.contact.trim().length > SRA_LIMITS.contact || !isValidContact(form.contact)) {
-    issues.push("Please enter a valid contact number.");
+  } else if (contactTrim.length > L.contact) {
+    issues.push(`Contact number is too long (maximum ${L.contact} characters).`);
+  } else {
+    const p = contactProblem(contactTrim);
+    if (p) issues.push(p);
   }
 
-  if (!form.address.trim()) issues.push("Address is required.");
-  checkLength(form.address, SRA_LIMITS.address, "Address");
+  if (!form.address.trim()) {
+    issues.push("Address is required.");
+  } else {
+    checkText(issues, "Address", form.address, L.address);
+  }
 
-  const birthdayIssue = getBirthdayIssue(form.birthday);
-  if (birthdayIssue) issues.push(birthdayIssue);
+  if (!form.birthday.trim()) {
+    issues.push("Birthday is required.");
+  } else {
+    const p = birthdayProblem(form.birthday.trim());
+    if (p) issues.push(p);
+  }
 
+  // ── Drop-downs ──
   if (!form.gender.trim())            issues.push("Gender is required.");
   if (!form.civilStatus.trim())       issues.push("Civil status is required.");
   if (!form.hasDisability.trim())     issues.push("Please indicate if you have a disability.");
+  if (form.hasDisability === "Yes")   checkText(issues, "Disability details", form.disabilityDetails, L.disabilityDetails);
   if (!form.employmentStatus.trim())  issues.push("Employment status is required.");
+
+  // ── Employed / Unemployed sub-questions ──
+  issues.push(...getEmploymentIssues(form));
+
   if (!form.ofwStatus.trim())         issues.push("OFW status is required.");
   if (!form.fourPsBeneficiary.trim()) issues.push("Please indicate if you are a 4Ps beneficiary.");
 
-  checkOption(form.gender,            SRA_GENDER_OPTIONS,     "gender");
-  checkOption(form.civilStatus,       SRA_CIVIL_OPTIONS,      "civil status");
-  checkOption(form.hasDisability,     SRA_DISABILITY_OPTIONS, "disability answer");
-  checkOption(form.employmentStatus,  SRA_EMPLOYMENT_OPTIONS, "employment status");
-  checkOption(form.ofwStatus,         SRA_OFW_OPTIONS,        "OFW answer");
-  checkOption(form.fourPsBeneficiary, SRA_FOURPS_OPTIONS,     "4Ps answer");
-
-  issues.push(...getEmploymentIssues(form));
-
-  checkLength(form.disabilityDetails, SRA_LIMITS.disabilityDetails, "Disability details");
-
+  // ── Education ──
   if (!form.educationalAttainment.trim()) issues.push("Educational attainment is required.");
-  if (!form.school.trim())                issues.push("School name is required.");
-  if (!form.degree.trim())                issues.push("Degree/Course is required.");
-  checkOption(
-    form.educationalAttainment,
-    SRA_EDUCATION_LEVELS.map(l => l.label),
-    "educational attainment"
-  );
-  checkLength(form.school, SRA_LIMITS.school, "School name");
-  checkLength(form.degree, SRA_LIMITS.degree, "Degree/Course");
 
-  if (!form.preferredOccupation.trim())   issues.push("Preferred occupation is required.");
-  if (!form.preferredWorkLocation.trim()) issues.push("Preferred work location is required.");
-  checkLength(form.preferredOccupation,   SRA_LIMITS.occupation, "Preferred occupation");
-  checkLength(form.preferredWorkLocation, SRA_LIMITS.location,   "Preferred work location");
+  if (!form.school.trim()) {
+    issues.push("School name is required.");
+  } else {
+    checkText(issues, "School", form.school, L.school);
+  }
 
+  if (!form.degree.trim()) {
+    issues.push("Degree/Course is required.");
+  } else {
+    checkText(issues, "Course / degree", form.degree, L.degree);
+  }
+
+  // ── Preferences ──
+  if (!form.preferredOccupation.trim()) {
+    issues.push("Preferred occupation is required.");
+  } else {
+    checkText(issues, "Preferred occupation", form.preferredOccupation, L.preferredOccupation);
+  }
+
+  if (!form.preferredWorkLocation.trim()) {
+    issues.push("Preferred work location is required.");
+  } else {
+    checkText(issues, "Preferred work location", form.preferredWorkLocation, L.preferredWorkLocation);
+  }
+
+  // ── Languages ──
   if (form.languages.length === 0) {
     issues.push("Please select at least one language you're proficient in.");
-  } else if (form.languages.some(l => !SRA_LANGUAGE_OPTIONS.includes(l))) {
-    issues.push("Please choose languages from the list.");
   }
-  if (form.languages.includes("Others") && !form.otherLanguage.trim()) {
-    issues.push("Please specify your other language(s).");
+  if (form.languages.includes("Others")) {
+    if (!form.otherLanguage.trim()) {
+      issues.push("Please specify your other language(s).");
+    } else {
+      checkText(issues, "Other language", form.otherLanguage, L.otherLanguage);
+    }
   }
-  checkLength(form.otherLanguage, SRA_LIMITS.otherLanguage, "Other language");
 
   if (!form.consentGiven) {
     issues.push("You must agree to the data privacy consent before submitting.");
@@ -769,75 +941,58 @@ export function getSraIssues(
   return issues;
 }
 
+// ── localStorage helpers ──────────────────────────────────────────────────────
+
 const LS_FORM      = "peso_sra_draft";
-const LS_SUBMITTED = "peso_sra_submitted";
+const LS_SUBMITTED = "peso_sra_submitted";   // old key: only removed now, never stored again
 
 const EMPTY_FORM: SraFormState = {
-  sraId:                  "",
-  sraName:                "",
-  sraDate:                "",
-  sraTime:                "",
-  sraVenue:               "",
-  firstName:              "",
-  middleName:             "",
-  lastName:               "",
-  email:                  "",
-  contact:                "",
-  address:                "",
-  birthday:               "",
-  gender:                 "",
-  civilStatus:            "",
-  hasDisability:          "",
-  disabilityDetails:      "",
-  employmentStatus:       "",
-  employmentType:         "",
-  employmentTypeDetail:   "",
-  monthsLookingForWork:   "",
-  unemployedReason:       "",
+  sraId:             "",
+  sraName:           "",
+  sraDate:           "",
+  sraTime:           "",
+  sraVenue:          "",
+  firstName:             "",
+  middleName:            "",
+  lastName:              "",
+  email:                 "",
+  contact:               "",
+  address:               "",
+  birthday:              "",
+  gender:                "",
+  civilStatus:           "",
+  hasDisability:         "",
+  disabilityDetails:     "",
+  employmentStatus:      "",
+  employmentType:        "",
+  employmentTypeDetail:  "",
+  monthsLookingForWork:  "",
+  unemployedReason:      "",
   unemployedReasonDetail: "",
-  ofwStatus:              "",
-  fourPsBeneficiary:      "",
-  educationalAttainment:  "",
-  school:                 "",
-  degree:                 "",
-  preferredOccupation:    "",
-  preferredWorkLocation:  "",
-  languages:              [],
-  otherLanguage:          "",
-  consentGiven:           false,
+  ofwStatus:             "",
+  fourPsBeneficiary:     "",
+  educationalAttainment: "",
+  school:                "",
+  degree:                "",
+  preferredOccupation:   "",
+  preferredWorkLocation: "",
+  languages:             [],
+  otherLanguage:         "",
+  consentGiven:          false,
 };
 
 const SENSITIVE_FIELDS: (keyof SraFormState)[] = ["email", "contact", "address"];
 
-/** Reads the saved draft, type-checking every field so a corrupted draft falls back to empty values; older drafts without the employment fields get blanks. */
 function loadForm(): SraFormState {
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
-
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return EMPTY_FORM;
-    const saved = parsed as Record<string, unknown>;
-
-    const merged: Record<string, unknown> = { ...EMPTY_FORM };
-    for (const key of Object.keys(EMPTY_FORM) as (keyof SraFormState)[]) {
-      const value = saved[key];
-      if (key === "languages") {
-        if (Array.isArray(value)) {
-          merged[key] = value.filter((v): v is string => typeof v === "string");
-        }
-      } else if (typeof value === typeof EMPTY_FORM[key]) {
-        merged[key] = value;
-      }
-    }
-
-    merged.languages = (merged.languages as string[]).filter(l => SRA_LANGUAGE_OPTIONS.includes(l));
-
-    return merged as unknown as SraFormState;
+    const parsed = JSON.parse(raw) as Partial<SraFormState>;
+    // Drafts saved before the employment fields existed simply get blanks.
+    return { ...EMPTY_FORM, ...parsed };
   } catch { return EMPTY_FORM; }
 }
 
-/** Saves the form draft in the browser, leaving out email, contact and address. */
 function saveForm(form: SraFormState): void {
   try {
     const safeToStore: Partial<SraFormState> = { ...form };
@@ -846,18 +1001,6 @@ function saveForm(form: SraFormState): void {
   } catch { /* silent */ }
 }
 
-/** True when this browser already completed a registration as a new applicant. */
-function loadSubmitted(): boolean {
-  try { return localStorage.getItem(LS_SUBMITTED) === "true"; }
-  catch { return false; }
-}
-
-/** Remembers in the browser that a new registration was completed. */
-function saveSubmitted(): void {
-  try { localStorage.setItem(LS_SUBMITTED, "true"); } catch { /* silent */ }
-}
-
-/** Removes the saved draft and the "submitted" flag from the browser. */
 function clearDraft(): void {
   try {
     localStorage.removeItem(LS_FORM);
@@ -865,7 +1008,8 @@ function clearDraft(): void {
   } catch { /* silent */ }
 }
 
-/** Root SRA page: holds all state and handlers and passes them to SraSchedulesDesign. */
+// ── Root component ────────────────────────────────────────────────────────────
+
 export default function SraSchedules() {
   const navigate = useNavigate();
 
@@ -873,19 +1017,16 @@ export default function SraSchedules() {
   const [attempted, setAttempted]         = useState(false);
   const [submitting, setSubmitting]       = useState(false);
   const [submitError, setSubmitError]     = useState<string | null>(null);
-  const [submitSuccess, setSubmitSuccess] = useState(() => loadSubmitted());
+  const [submitSuccess, setSubmitSuccess] = useState(false);   // lives only in this visit; a reload goes back to the form
+  const [editingDetails, setEditingDetails] = useState(false); // returning applicant editing their saved details
+  const [savedOnly, setSavedOnly]         = useState(false);   // they saved edits without a new registration
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
-
-  const [events, setEvents]             = useState<SraEvent[]>([]);
-  const [eventsStatus, setEventsStatus] = useState<SraEventsStatus>("loading");
-
-  const [emailVerified, setEmailVerified]         = useState(false);
-  const [verificationToken, setVerificationToken] = useState<string | null>(null);
-
+  const [events, setEvents]               = useState<SraEvent[]>([]);
+  const [eventsStatus, setEventsStatus]   = useState<SraEventsStatus>("loading");
+  const [emailVerified, setEmailVerified]           = useState(false);
+  const [verificationToken, setVerificationToken]   = useState<string | null>(null);
   const [returningApplicant, setReturningApplicant] = useState<SraReturningApplicant | null>(null);
-
-  /** Reloads the list of recruitment activities and updates the loading status. */
   const loadEvents = useCallback(async () => {
     setEventsStatus("loading");
     const result = await fetchSraEvents();
@@ -903,7 +1044,7 @@ export default function SraSchedules() {
 
   useEffect(() => {
     if (eventsStatus !== "ready" || !form.sraId || submitSuccess) return;
-    const match = events.find(e => e.id === form.sraId);
+    const match = events.find(f => f.id === form.sraId);
     setForm(prev => {
       if (!match) {
         return {
@@ -938,22 +1079,30 @@ export default function SraSchedules() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
+  // Older versions remembered "already submitted" in the browser, which kept showing the
+  // confirmation page forever. Clear that leftover.
+  useEffect(() => {
+    try { localStorage.removeItem(LS_SUBMITTED); } catch { /* silent */ }
+  }, []);
+
   const isMounted = useRef(false);
   useEffect(() => {
     if (!isMounted.current) { isMounted.current = true; return; }
+    // A returning person's details come from the server: never keep them in the browser.
+    if (returningApplicant) return;
     saveForm(form);
-  }, [form]);
+  }, [form, returningApplicant]);
 
   useEffect(() => {
     if (submitSuccess) {
       formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [submitSuccess]);
-
   useEffect(() => {
     if (returningApplicant) {
       formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    // Only when it switches between null and a value, not on every refresh of the summary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!returningApplicant]);
 
@@ -961,13 +1110,11 @@ export default function SraSchedules() {
     ? getSraIssues(form, emailVerified)
     : [];
 
-  /** Merges changed fields into the form and clears any old submit error. */
   const updateForm = (patch: Partial<SraFormState>) => {
     setForm(prev => ({ ...prev, ...patch }));
     setSubmitError(null);
   };
 
-  /** Adds or removes one language from the selected languages. */
   const toggleLanguage = (lang: string) => {
     setForm(prev => ({
       ...prev,
@@ -978,7 +1125,6 @@ export default function SraSchedules() {
     setSubmitError(null);
   };
 
-  /** Picks an event for registration (unless its deadline has passed) and scrolls to the form. */
   const handleSelectSra = (event: SraEvent) => {
     if (isDeadlinePassed(event.deadline)) return;
 
@@ -997,8 +1143,9 @@ export default function SraSchedules() {
     }, 50);
   };
 
-  /** Goes back to the event list, clears the chosen event, and refreshes the list. */
   const handleBackToEvents = () => {
+    setEditingDetails(false);
+    setSavedOnly(false);
     setForm(prev => ({
       ...prev,
       sraId:    "",
@@ -1010,10 +1157,9 @@ export default function SraSchedules() {
     }));
     setAttempted(false);
     setSubmitError(null);
-    void loadEvents();
+    void loadEvents(); // pick up anything the admin changed meanwhile
   };
 
-  /** Runs after the email code is confirmed; a returning applicant switches the page to the "Welcome back" view. */
   const handleEmailVerified = (
     email: string,
     token: string,
@@ -1021,27 +1167,39 @@ export default function SraSchedules() {
   ) => {
     const summary = normalizeReturningApplicant(returning);
 
+    // Returning person: fill the form with what we have on file (they can edit all but the email).
     setForm(prev => ({
       ...prev,
+      ...(summary?.profile ?? {}),
       email,
       ...(summary ? { consentGiven: false } : {}),
     }));
+    setEditingDetails(false);
+    setSavedOnly(false);
     setVerificationToken(token);
     setEmailVerified(true);
     setReturningApplicant(summary);
     setSubmitError(null);
   };
 
-  /** Cancels the completed email verification so a different email can be used. */
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setReturningApplicant(null);
     setSubmitError(null);
-    setForm(prev => ({ ...prev, email: "", consentGiven: false }));
+    setEditingDetails(false);
+    setSavedOnly(false);
+    // Someone else's saved details must not stay on screen: start the form over, keep the chosen event.
+    setForm(prev => ({
+      ...EMPTY_FORM,
+      sraId:    prev.sraId,
+      sraName:  prev.sraName,
+      sraDate:  prev.sraDate,
+      sraTime:  prev.sraTime,
+      sraVenue: prev.sraVenue,
+    }));
+    setReturningApplicant(null);
   };
 
-  /** Validates and submits a new applicant's registration. */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAttempted(true);
@@ -1066,15 +1224,19 @@ export default function SraSchedules() {
     setSubmitting(false);
 
     if (result.success) {
-      saveSubmitted();
+      clearDraft();
+      // From now on this person is "returning" in this visit: they can edit or register for another event.
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSavedOnly(false);
       setSubmitSuccess(true);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
     }
   };
 
-  /** Registers a returning applicant for the selected event after checking duplicates, deadline and consent. */
+  // ── Returning applicant: save edits + register for the selected event ─────
   const handleSubmitReturning = async () => {
+    setAttempted(true);
     setSubmitError(null);
 
     if (!returningApplicant || !emailVerified || !verificationToken) {
@@ -1087,28 +1249,24 @@ export default function SraSchedules() {
       return;
     }
 
-    if (returningApplicant.registeredEventIds.includes(form.sraId)) {
-      setSubmitError("You're already registered for this recruitment activity.");
-      return;
-    }
-
-    const event = events.find(ev => ev.id === form.sraId);
-    if (event && isDeadlinePassed(event.deadline)) {
+    const alreadyHere = returningApplicant.registeredEventIds.includes(form.sraId);
+    const event = events.find(f => f.id === form.sraId);
+    if (!alreadyHere && event && isDeadlinePassed(event.deadline)) {
       setSubmitError("Registration for this recruitment activity has closed.");
       return;
     }
 
-    if (!form.consentGiven) {
-      setSubmitError("You must agree to the data privacy consent before registering.");
-      return;
-    }
+    if (getSraIssues(form, emailVerified).length > 0) return;
 
     setSubmitting(true);
-    const result = await registerReturningRequest(form.email, verificationToken, form.sraId);
+    const result = await submitReturningSra(form, verificationToken);
     setSubmitting(false);
 
     if (result.success) {
+      clearDraft();
       if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSavedOnly(!!result.alreadyRegistered);
+      setEditingDetails(false);
       setSubmitSuccess(true);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
@@ -1116,36 +1274,32 @@ export default function SraSchedules() {
     }
   };
 
-  /** Saves a returning applicant's new contact number and/or address. */
-  const handleUpdateDetails = async (
-    patch: { contact?: string; address?: string }
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (!emailVerified || !verificationToken) {
-      return { success: false, error: "Your email verification has expired. Please verify your email again." };
-    }
-
-    const result = await updateDetailsRequest(form.email, verificationToken, patch);
-    if (result.success && result.returningApplicant) {
-      setReturningApplicant(result.returningApplicant);
-    }
-    return { success: result.success, error: result.error };
+  // "Edit my details" on the confirmation page.
+  const handleEditDetails = () => {
+    setForm(prev => ({ ...prev, consentGiven: false }));
+    setAttempted(false);
+    setSubmitError(null);
+    setSavedOnly(false);
+    setSubmitSuccess(false);
+    setEditingDetails(true);
   };
 
-  /** Starts another registration: a returning applicant stays verified and only picks a new event, a new applicant starts from a blank form. */
   const handleRegisterAnother = () => {
     if (returningApplicant && emailVerified && verificationToken) {
       setForm(prev => ({
         ...prev,
-        sraId:        "",
-        sraName:      "",
-        sraDate:      "",
-        sraTime:      "",
-        sraVenue:     "",
+        sraId:    "",
+        sraName:  "",
+        sraDate:  "",
+        sraTime:  "",
+        sraVenue: "",
         consentGiven: false,
       }));
       setAttempted(false);
       setSubmitError(null);
       setSubmitSuccess(false);
+      setEditingDetails(false);
+      setSavedOnly(false);
       void loadEvents();
       return;
     }
@@ -1158,6 +1312,8 @@ export default function SraSchedules() {
     setEmailVerified(false);
     setVerificationToken(null);
     setReturningApplicant(null);
+    setEditingDetails(false);
+    setSavedOnly(false);
   };
 
   return (
@@ -1174,6 +1330,8 @@ export default function SraSchedules() {
       formTopRef={formTopRef}
       emailVerified={emailVerified}
       returningApplicant={returningApplicant}
+      editingDetails={editingDetails}
+      savedOnly={savedOnly}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectSra={handleSelectSra}
@@ -1185,7 +1343,7 @@ export default function SraSchedules() {
       onNavigateHome={() => navigate("/")}
       onRegisterAnother={handleRegisterAnother}
       onSubmitReturning={handleSubmitReturning}
-      onUpdateDetails={handleUpdateDetails}
+      onEditDetails={handleEditDetails}
     />
   );
 }

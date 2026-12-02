@@ -5,6 +5,7 @@ import isEmail from "validator/lib/isEmail";
 import disposableDomains from "disposable-email-domains";
 import LraSchedulesDesign from "./LraSchedulesDesign";
 
+// ── Types ─────────────────────────────────────────────────────────────────────
 export interface LraPosition {
   company: string;
   position: string;
@@ -68,6 +69,12 @@ export interface LraRegistration {
   venue: string;
 }
 
+/** A saved profile in the exact shape of the form (everything except the email and the event). */
+export type LraProfile = Omit<
+  LraFormState,
+  "lraId" | "lraName" | "lraDate" | "lraTime" | "lraVenue" | "email" | "consentGiven"
+>;
+
 export interface LraReturningApplicant {
   name: string;
   contactMasked: string;
@@ -76,7 +83,10 @@ export interface LraReturningApplicant {
   preferredOccupation: string;
   registrations: LraRegistration[];
   registeredEventIds: string[];
+  profile: LraProfile | null;
 }
+
+// ── Data ─────────────────────────────────────────────────────────────────────
 
 export const LRA_EDUCATION_LEVELS = [
   { rank: 1, label: "Elementary Graduate" },
@@ -128,6 +138,8 @@ export const LRA_DEGREE_OPTIONS = [
   "Bachelor of Secondary Education",
 ];
 
+// NOTE: these option lists must match the ALLOWED_... lists in LraSchedules.gs.
+// The server refuses any value that is not in its copy of the list.
 export const LRA_GENDER_OPTIONS     = ["Male", "Female"];
 export const LRA_CIVIL_OPTIONS      = ["Single", "Married", "Widowed", "Separated", "Divorced"];
 export const LRA_DISABILITY_OPTIONS = ["None", "Yes"];
@@ -135,6 +147,10 @@ export const LRA_EMPLOYMENT_OPTIONS = ["Employed", "Unemployed"];
 export const LRA_OFW_OPTIONS        = ["Yes", "No"];
 export const LRA_FOURPS_OPTIONS     = ["Yes", "No"];
 export const LRA_LANGUAGE_OPTIONS   = ["Filipino", "English", "Hiligaynon/Ilonggo", "Cebuano", "Others"];
+
+// ── Employment sub-options ────────────────────────────────────────────────────
+// These lists must match ALLOWED_EMPLOYED_TYPE / ALLOWED_UNEMPLOYED_REASON in
+// LraSchedules.gs exactly (same spelling, same capitalisation).
 
 export const LRA_EMPLOYED_TYPE_OPTIONS = [
   "Wage employed",
@@ -149,6 +165,7 @@ export const LRA_EMPLOYED_TYPE_OPTIONS = [
   "Other",
 ];
 
+/** Employed types that also need typed details. */
 export const LRA_EMPLOYED_NEEDS_DETAIL = ["Self-employed", "Other"];
 
 export const LRA_UNEMPLOYED_ABROAD = "Terminated/Laid off (abroad)";
@@ -171,16 +188,11 @@ export const LRA_MAX_FREE_TEXT_CHARS = 1000;
 export const LRA_MIN_MONTHS_LOOKING  = 0;
 export const LRA_MAX_MONTHS_LOOKING  = 250;
 
-export const LRA_ADDRESS_MAX = 300;
-export const LRA_CONTACT_MAX = 30;
-
-/** Counts the words in a typed box, treating any run of spaces as one (same rule as the server). */
 export function lraCountWords(value: string): number {
   const t = String(value ?? "").replace(/\s+/g, " ").trim();
   return t ? t.split(" ").length : 0;
 }
 
-/** Returns an error message for a typed "please specify" box (empty, too many words, too many characters), or null when it is fine. */
 function freeTextProblem(label: string, value: string, required: boolean): string | null {
   const v = String(value ?? "").replace(/\s+/g, " ").trim();
   if (!v) return required ? `${label} is required.` : null;
@@ -194,20 +206,36 @@ function freeTextProblem(label: string, value: string, required: boolean): strin
   return null;
 }
 
-/** Converts a "YYYY-MM-DD" deadline into the millisecond time its last day ends (Philippine time), or null when there is no deadline. */
+
+export const LRA_LIMITS = {
+  name:                60,
+  email:               254,
+  contact:             30,
+  address:             300,
+  disabilityDetails:   300,
+  school:              150,
+  degree:              150,
+  preferredOccupation: 300,
+  preferredWorkLocation: 200,
+  otherLanguage:       40,
+} as const;
+
+export const LRA_MIN_AGE = 15;
+export const LRA_MAX_AGE = 100;
+
+
 function deadlineEndMs(deadline: string | null): number | null {
   if (!deadline) return null;
   const ms = new Date(deadline + "T23:59:59+08:00").getTime();
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** True once the end of the deadline day has passed; an event with no deadline never closes. */
+/** True once the end of the deadline day has passed. A event with no deadline is never "passed". */
 export function isDeadlinePassed(deadline: string | null): boolean {
   const end = deadlineEndMs(deadline);
   return end !== null && Date.now() > end;
 }
 
-/** Formats a "YYYY-MM-DD" deadline as a readable date such as "October 30, 2026". */
 export function formatDeadline(deadline: string): string {
   return new Date(deadline + "T12:00:00+08:00").toLocaleDateString("en-PH", {
     year:     "numeric",
@@ -226,7 +254,6 @@ export interface TimeRemaining {
   expired: boolean;
 }
 
-/** Returns the days, hours, minutes and seconds left until a deadline; call it again on every timer tick. */
 export function getTimeRemaining(deadline: string): TimeRemaining {
   const end     = deadlineEndMs(deadline) ?? 0;
   const totalMs = Math.max(0, end - Date.now());
@@ -239,12 +266,14 @@ export function getTimeRemaining(deadline: string): TimeRemaining {
   return { totalMs, days, hours, minutes, seconds, expired: totalMs <= 0 };
 }
 
+// ── Positions helpers ─────────────────────────────────────────────────────────
+
 export interface PositionGroup {
   company: string;
   positions: LraPosition[];
 }
 
-/** Groups an event's positions by company (ignoring letter case) while keeping the admin's order. */
+/** Groups a event's positions by company (case-insensitive), keeping the admin's order. */
 export function groupPositionsByCompany(positions: LraPosition[]): PositionGroup[] {
   const groups: PositionGroup[] = [];
   const indexByKey: Record<string, number> = {};
@@ -261,13 +290,51 @@ export function groupPositionsByCompany(positions: LraPosition[]): PositionGroup
   return groups;
 }
 
-/** Builds the lowercase "company||position" key that identifies one position. */
 export function positionKey(p: Pick<LraPosition, "company" | "position">): string {
   return p.company.trim().toLowerCase() + "||" + p.position.trim().toLowerCase();
 }
 
-export const LRA_SUBMIT_URL =
-  "https://script.google.com/macros/s/AKfycbxA77GlpsX826J0KNmkf8COAg_o8oJwE-tY0cqOuLTL8NSr_-KwWQ3-WRAaEuX1rw9rzQ/exec";
+
+// Laravel API. VITE_API_URL may be "http://host" or "http://host/api": both work.
+//   GET  {API}/lra                      active LRA events (no employer emails)
+//   POST {API}/lra/otp/send             email a 6-digit code (needs a Turnstile token)
+//   POST {API}/lra/otp/verify           check the code -> token (+ summary for a returning email)
+//   POST {API}/lra/register             NEW applicant (needs the token)
+//   POST {API}/lra/register-returning   RETURNING applicant registers for another event (needs the token)
+//   POST {API}/lra/update-details       RETURNING applicant changes contact / address (needs the token)
+const API_BASE = `${(
+  (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
+).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
+
+export const LRA_API = `${API_BASE}/lra`;
+export const LRA_OTP_URL = `${LRA_API}/otp`;
+
+const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
+
+interface ApiResult {
+  status: number;                         // 0 = the request never reached the server
+  data: Record<string, unknown> | null;
+}
+
+async function postJson(url: string, body: unknown): Promise<ApiResult> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, data: data && typeof data === "object" ? (data as Record<string, unknown>) : null };
+  } catch {
+    return { status: 0, data: null };
+  }
+}
+
+/** Laravel sends { error } for our messages and { message } for throttling / framework errors. */
+function errorFrom(r: ApiResult): string {
+  if (r.status === 0) return "Network error — please check your connection and try again.";
+  if (r.status === 429) return "Too many attempts. Please wait a moment and try again.";
+  const e = r.data?.error ?? r.data?.message;
+  return typeof e === "string" && e ? e : "Something went wrong. Please try again.";
+}
+
+// ── Fetch recruitment activities ───────────────────────────────────────────────────────────
 
 interface RawLraPosition {
   company?: unknown;
@@ -288,7 +355,6 @@ interface RawLraEvent {
   positions?: unknown;
 }
 
-/** Safely turns the server's raw positions list into clean LraPosition objects; anything malformed becomes an empty list. */
 function parsePositions(raw: unknown): LraPosition[] {
   if (!Array.isArray(raw)) return [];
 
@@ -312,33 +378,28 @@ function parsePositions(raw: unknown): LraPosition[] {
   return result;
 }
 
-/** Loads the open recruitment activities (LRA events) from the Apps Script backend. */
 export async function fetchLraEvents(): Promise<{
   success: boolean;
   events: LraEvent[];
   error?: string;
 }> {
   try {
-    const res = await fetch(LRA_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify({ action: "getLraEvents" }),
-    });
+    const res = await fetch(LRA_API, { headers: { Accept: "application/json" } });
     const data = await res.json();
 
     if (!data.success || !Array.isArray(data.events)) {
-      return { success: false, events: [], error: data.error || "Could not load recruitment activities." };
+      return { success: false, events: [], error: data.error || data.message || "Could not load recruitment activities." };
     }
 
-    const events: LraEvent[] = (data.events as RawLraEvent[]).map(e => ({
-      id:        String(e.id ?? ""),
-      name:      String(e.name ?? ""),
-      image:     e.image ? String(e.image) : null,
-      date:      String(e.date ?? ""),
-      time:      String(e.time ?? ""),
-      venue:     String(e.venue ?? ""),
-      deadline:  e.deadline ? String(e.deadline) : null,
-      positions: parsePositions(e.positions),
+    const events: LraEvent[] = (data.events as RawLraEvent[]).map(f => ({
+      id:        String(f.id ?? ""),
+      name:      String(f.name ?? ""),
+      image:     f.image ? String(f.image) : null,
+      date:      String(f.date ?? ""),
+      time:      String(f.time ?? ""),
+      venue:     String(f.venue ?? ""),
+      deadline:  f.deadline ? String(f.deadline) : null,
+      positions: parsePositions(f.positions),
     }));
 
     return { success: true, events };
@@ -347,7 +408,8 @@ export async function fetchLraEvents(): Promise<{
   }
 }
 
-/** Turns the server's returning-applicant summary into a safe object, or null when the email is new. */
+// ── Returning applicant: parse the server summary ────────────────────────────
+
 export function normalizeReturningApplicant(raw: unknown): LraReturningApplicant | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -359,9 +421,9 @@ export function normalizeReturningApplicant(raw: unknown): LraReturningApplicant
         .filter((p): p is Record<string, unknown> => !!p && typeof p === "object")
         .map(p => ({
           eventName: str(p.eventName),
-          date:      str(p.date),
-          time:      str(p.time),
-          venue:     str(p.venue),
+          date:     str(p.date),
+          time:     str(p.time),
+          venue:    str(p.venue),
         }))
         .filter(p => p.eventName)
     : [];
@@ -378,11 +440,50 @@ export function normalizeReturningApplicant(raw: unknown): LraReturningApplicant
     preferredOccupation: str(r.preferredOccupation),
     registrations,
     registeredEventIds,
+    profile:             normalizeProfile(r.profile),
   };
 }
 
-/** Builds the request body for a new registration, sending only the employment answers that belong to the chosen status. */
-export function buildLraPayload(form: LraFormState, verificationToken: string) {
+function normalizeProfile(raw: unknown): LraProfile | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  return {
+    firstName:              str(r.firstName),
+    middleName:             str(r.middleName),
+    lastName:               str(r.lastName),
+    contact:                str(r.contact),
+    address:                str(r.address),
+    birthday:               str(r.birthday),
+    gender:                 str(r.gender),
+    civilStatus:            str(r.civilStatus),
+    hasDisability:          str(r.hasDisability),
+    disabilityDetails:      str(r.disabilityDetails),
+    employmentStatus:       str(r.employmentStatus),
+    employmentType:         str(r.employmentType),
+    employmentTypeDetail:   str(r.employmentTypeDetail),
+    monthsLookingForWork:   str(r.monthsLookingForWork),
+    unemployedReason:       str(r.unemployedReason),
+    unemployedReasonDetail: str(r.unemployedReasonDetail),
+    ofwStatus:              str(r.ofwStatus),
+    fourPsBeneficiary:      str(r.fourPsBeneficiary),
+    educationalAttainment:  str(r.educationalAttainment),
+    school:                 str(r.school),
+    degree:                 str(r.degree),
+    preferredOccupation:    str(r.preferredOccupation),
+    preferredWorkLocation:  str(r.preferredWorkLocation),
+    languages:              Array.isArray(r.languages) ? r.languages.filter((l): l is string => typeof l === "string") : [],
+    otherLanguage:          str(r.otherLanguage),
+  };
+}
+
+// ── Payload builder ───────────────────────────────────────────────────────────
+
+export function buildLraPayload(
+  form: LraFormState,
+  verificationToken: string
+) {
   const isEmployed   = form.employmentStatus === "Employed";
   const isUnemployed = form.employmentStatus === "Unemployed";
 
@@ -390,120 +491,142 @@ export function buildLraPayload(form: LraFormState, verificationToken: string) {
   const unemployedNeedsDetail = isUnemployed && LRA_UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
 
   return {
-    formType:               "lra",
-    verificationToken:      verificationToken,
-    lraId:                  form.lraId,
-    lraName:                form.lraName,
-    lraDate:                form.lraDate,
-    lraTime:                form.lraTime,
-    lraVenue:               form.lraVenue,
-    firstName:              form.firstName.trim(),
-    middleName:             form.middleName.trim(),
-    lastName:               form.lastName.trim(),
-    email:                  form.email.trim(),
-    contact:                form.contact.trim(),
-    address:                form.address.trim(),
-    birthday:               form.birthday,
-    gender:                 form.gender,
-    civilStatus:            form.civilStatus,
-    hasDisability:          form.hasDisability,
-    disabilityDetails:      form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
-    employmentStatus:       form.employmentStatus,
-    employmentType:         isEmployed ? form.employmentType : "",
-    employmentTypeDetail:   employedNeedsDetail ? form.employmentTypeDetail.trim() : "",
-    monthsLookingForWork:   isUnemployed ? form.monthsLookingForWork.trim() : "",
-    unemployedReason:       isUnemployed ? form.unemployedReason : "",
+    verificationToken:     verificationToken,
+    lraId:             form.lraId,
+    lraName:           form.lraName,
+    lraDate:           form.lraDate,
+    lraTime:           form.lraTime,
+    lraVenue:          form.lraVenue,
+    firstName:             form.firstName.trim(),
+    middleName:            form.middleName.trim(),
+    lastName:              form.lastName.trim(),
+    email:                 form.email.trim(),
+    contact:               form.contact.trim(),
+    address:               form.address.trim(),
+    birthday:              form.birthday,
+    gender:                form.gender,
+    civilStatus:           form.civilStatus,
+    hasDisability:         form.hasDisability,
+    disabilityDetails:     form.hasDisability === "Yes" ? form.disabilityDetails.trim() : "",
+    employmentStatus:      form.employmentStatus,
+    employmentType:        isEmployed ? form.employmentType : "",
+    employmentTypeDetail:  employedNeedsDetail ? form.employmentTypeDetail.trim() : "",
+    monthsLookingForWork:  isUnemployed ? form.monthsLookingForWork.trim() : "",
+    unemployedReason:      isUnemployed ? form.unemployedReason : "",
     unemployedReasonDetail: unemployedNeedsDetail ? form.unemployedReasonDetail.trim() : "",
-    ofwStatus:              form.ofwStatus,
-    fourPsBeneficiary:      form.fourPsBeneficiary,
-    educationalAttainment:  form.educationalAttainment,
-    school:                 form.school.trim(),
-    degree:                 form.degree.trim(),
-    preferredOccupation:    form.preferredOccupation.trim(),
-    preferredWorkLocation:  form.preferredWorkLocation.trim(),
-    languages:              form.languages,
-    otherLanguage:          form.languages.includes("Others") ? form.otherLanguage.trim() : "",
+    ofwStatus:             form.ofwStatus,
+    fourPsBeneficiary:     form.fourPsBeneficiary,
+    educationalAttainment: form.educationalAttainment,
+    school:                form.school.trim(),
+    degree:                form.degree.trim(),
+    preferredOccupation:   form.preferredOccupation.trim(),
+    preferredWorkLocation: form.preferredWorkLocation.trim(),
+    languages:             form.languages,
+    otherLanguage:         form.languages.includes("Others") ? form.otherLanguage.trim() : "",
+    consentGiven:          form.consentGiven,
   };
 }
 
-/** Sends a new applicant's registration to the server and returns success or an error message. */
-export async function submitLra(
-  form: LraFormState,
-  verificationToken: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const res = await fetch(LRA_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify(buildLraPayload(form, verificationToken)),
-    });
-    const data = await res.json();
+// ── Submission ────────────────────────────────────────────────────────────────
 
-    if (data.success) return { success: true };
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
-}
-
-export interface ReturningResult {
+export interface SubmitResult {
   success: boolean;
   error?: string;
+  alreadyRegistered?: boolean;                       // returning applicant who only saved edits
   returningApplicant?: LraReturningApplicant | null;
 }
 
-/** Sends a returning-applicant request and returns the result with the refreshed applicant summary. */
-async function postReturning(body: Record<string, unknown>): Promise<ReturningResult> {
-  try {
-    const res = await fetch(LRA_SUBMIT_URL, {
-      method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body:    JSON.stringify(body),
-    });
-    const data = await res.json();
-
-    if (data.success) {
-      return { success: true, returningApplicant: normalizeReturningApplicant(data.returningApplicant) };
-    }
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
+function toSubmitResult(r: ApiResult): SubmitResult {
+  if (r.data?.success) {
+    return {
+      success: true,
+      alreadyRegistered: r.data.alreadyRegistered === true,
+      returningApplicant: normalizeReturningApplicant(r.data.returningApplicant),
+    };
   }
+  return { success: false, error: errorFrom(r) };
 }
 
-/** Registers a verified, existing applicant for one more event; only the event ID is sent. */
-export function registerReturningRequest(
-  email: string,
-  verificationToken: string,
-  lraId: string
-): Promise<ReturningResult> {
-  return postReturning({
-    action: "registerReturning",
-    email: email.trim(),
-    verificationToken,
-    lraId,
-  });
+/** NEW applicant: creates the profile and the registration. */
+export async function submitLra(
+  form: LraFormState,
+  verificationToken: string
+): Promise<SubmitResult> {
+  return toSubmitResult(await postJson(`${LRA_API}/register`, buildLraPayload(form, verificationToken)));
 }
 
-/** Updates only the contact number and/or address of a verified, existing applicant. */
-export function updateDetailsRequest(
-  email: string,
-  verificationToken: string,
-  patch: { contact?: string; address?: string }
-): Promise<ReturningResult> {
-  const body: Record<string, unknown> = {
-    action: "updateDetails",
-    email: email.trim(),
-    verificationToken,
-  };
-  if (patch.contact) body.contact = patch.contact.trim();
-  if (patch.address) body.address = patch.address.trim();
-  return postReturning(body);
+/** RETURNING applicant: saves the edited profile, then registers for the event (unless already registered). */
+export async function submitReturningLra(
+  form: LraFormState,
+  verificationToken: string
+): Promise<SubmitResult> {
+  return toSubmitResult(await postJson(`${LRA_API}/register-returning`, buildLraPayload(form, verificationToken)));
 }
+
+// ── Email verification (replaces the shared Apps Script hook for this page) ──
+// Same shape the design expects: status, error, token, returningApplicant, cooldown, sendCode, verifyCode.
+
+export type LraVerifyStatus = "idle" | "sending" | "sent" | "verifying" | "verified" | "error";
+
+const OTP_RESEND_SECONDS = 60;
+
+export function useLraVerification(otpUrl: string) {
+  const [status, setStatus]     = useState<LraVerifyStatus>("idle");
+  const [error, setError]       = useState<string | null>(null);
+  const [token, setToken]       = useState<string | null>(null);
+  const [returningApplicant, setReturningApplicant] = useState<LraReturningApplicant | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const sendCode = useCallback(async (email: string, formLabel: string, turnstileToken: string) => {
+    setStatus("sending");
+    setError(null);
+
+    const r = await postJson(`${otpUrl}/send`, {
+      email: email.trim().toLowerCase(),
+      formLabel,
+      turnstileToken,
+    });
+
+    if (r.data?.success) {
+      setStatus("sent");
+      setCooldown(OTP_RESEND_SECONDS);
+    } else {
+      setStatus("error");   // back to the email box, with the message
+      setError(errorFrom(r));
+    }
+  }, [otpUrl]);
+
+  const verifyCode = useCallback(async (email: string, code: string) => {
+    setStatus("verifying");
+    setError(null);
+
+    const r = await postJson(`${otpUrl}/verify`, {
+      email: email.trim().toLowerCase(),
+      code: code.trim(),
+    });
+
+    if (r.data?.success && typeof r.data.token === "string") {
+      setReturningApplicant(normalizeReturningApplicant(r.data.returningApplicant));
+      setToken(r.data.token);
+      setStatus("verified");
+    } else {
+      setStatus("sent");    // stay on the code box so they can try again
+      setError(errorFrom(r));
+    }
+  }, [otpUrl]);
+
+  return { status, error, token, returningApplicant, cooldown, sendCode, verifyCode };
+}
+
+// ── Validation ────────────────────────────────────────────────────────────────
 
 const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
-
-/** True if the email's domain belongs to a known throwaway email provider. */
 export function isDisposableEmail(value: string): boolean {
   const domain = value.trim().split("@")[1]?.toLowerCase();
   return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
@@ -512,17 +635,15 @@ export function isDisposableEmail(value: string): boolean {
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",
   "yahoo.com",
-  "outlook.com",
   "hotmail.com",
+  "outlook.com",
   "icloud.com",
   "aol.com",
-  "yahoo.com.ph",
   "protonmail.com",
   "live.com",
   "msn.com",
 ];
 
-/** Counts how many single-letter edits separate two strings (used to spot email domain typos). */
 function levenshteinDistance(a: string, b: string): number {
   const m = a.length;
   const n = b.length;
@@ -543,65 +664,95 @@ function levenshteinDistance(a: string, b: string): number {
   return dp[m][n];
 }
 
-/** Returns the corrected email when the domain looks like a typo of a popular one (e.g. gmial.com), otherwise null. */
-function findLikelyDomainTypo(email: string): string | null {
-  const parts = email.trim().split("@");
-  if (parts.length !== 2) return null;
-  const [local, domain] = parts;
-  const domainLower = domain.toLowerCase();
-
-  if (POPULAR_EMAIL_DOMAINS.includes(domainLower)) return null;
+export function findLikelyDomainTypo(value: string): string | null {
+  const domain = value.trim().split("@")[1]?.toLowerCase();
+  if (!domain) return null;
+  if (POPULAR_EMAIL_DOMAINS.includes(domain)) return null;
 
   for (const popular of POPULAR_EMAIL_DOMAINS) {
-    const distance = levenshteinDistance(domainLower, popular);
+    const distance = levenshteinDistance(domain, popular);
     if (distance > 0 && distance <= 2) {
-      return `${local}@${popular}`;
+      return popular;
     }
   }
   return null;
 }
 
-const LRA_MAX_EMAIL_LEN  = 200;
-const LRA_MIN_AGE        = 15;
-const LRA_MAX_AGE        = 100;
-const LRA_NAME_BAD_CHARS = /[<>{}[\]\\|^~`$%*=;"@]/;
-
-/** True when a name has at least one letter, no unsafe characters, and is at most 60 characters. */
-function isValidPersonName(v: string): boolean {
-  const t = v.trim();
-  return t.length <= 60 && /\p{L}/u.test(t) && !LRA_NAME_BAD_CHARS.test(t);
+// ── Field-format helpers (mirror the server rules in LraSchedules.gs) ─────
+export function isValidIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-/** True when a contact number only uses digits, spaces, + ( ) - and has 7 to 15 digits. */
-export function isValidContactNumber(v: string): boolean {
-  if (!/^[0-9 ()+-]+$/.test(v) || v.length > LRA_CONTACT_MAX) return false;
-  const digits = v.replace(/\D/g, "").length;
-  return digits >= 7 && digits <= 15;
+export function todayManila(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 }
 
-/** Returns a message when the birthday is not a real date, is in the future, or gives an age outside 15 to 100; otherwise null. */
-function getBirthdayIssue(birthday: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthday);
-  if (!m) return "Birthday is not a valid date.";
-  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-  const dt = new Date(Date.UTC(y, mo - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
-    return "Birthday is not a valid date.";
+function ageOn(birthIso: string, todayIso: string): number {
+  const [by, bm, bd] = birthIso.split("-").map(Number);
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  let age = ty - by;
+  if (tm < bm || (tm === bm && td < bd)) age--;
+  return age;
+}
+
+export function birthdayBounds(): { min: string; max: string } {
+  const today = todayManila();
+  const y = Number(today.slice(0, 4));
+  const mmdd = today.slice(4); // "-MM-DD"
+  return {
+    min: `${y - LRA_MAX_AGE - 1}${mmdd}`,
+    max: `${y - LRA_MIN_AGE}${mmdd}`,
+  };
+}
+
+function birthdayProblem(value: string): string | null {
+  if (!isValidIsoDate(value)) return "Please enter a valid birthday.";
+  const today = todayManila();
+  if (value > today) return "Birthday can't be in the future.";
+  const age = ageOn(value, today);
+  if (age < LRA_MIN_AGE) {
+    return `Applicants must be at least ${LRA_MIN_AGE} years old.`;
   }
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
-  if (birthday > today) return "Birthday can't be in the future.";
-  const ty = Number(today.slice(0, 4));
-  const tail = today.slice(4);
-  if (birthday > `${ty - LRA_MIN_AGE}${tail}`) return `Applicants must be at least ${LRA_MIN_AGE} years old.`;
-  if (birthday < `${ty - LRA_MAX_AGE}${tail}`) return "Birthday is not a valid date.";
+  if (age > LRA_MAX_AGE) return "Please check your birthday.";
   return null;
 }
 
-/**
- * Checks the employed / unemployed sub-questions. The messages start with fixed
- * text because LraSchedulesDesign finds each one by prefix to show it under the
- * right field, so don't reword the beginnings.
- */
+function hasLetter(s: string): boolean {
+  for (const c of s) {
+    if (c.toLowerCase() !== c.toUpperCase()) return true;
+  }
+  return false;
+}
+
+function nameProblem(value: string, label: string, allowNA: boolean): string | null {
+  if (allowNA && value.toUpperCase() === "N/A") return null;
+  if (!hasLetter(value) || /[\d{}[\]=+*@#$%^&|\\/;:"?!~`_]/.test(value)) {
+    return `${label} contains characters that are not allowed.`;
+  }
+  return null;
+}
+
+function contactProblem(value: string): string | null {
+  const digits = value.replace(/\D/g, "").length;
+  if (!/^[0-9+()\-.\s]+$/.test(value) || digits < 7 || digits > 15) {
+    return "Please enter a valid contact number.";
+  }
+  return null;
+}
+
+function checkText(issues: string[], label: string, value: string, max: number): void {
+  const v = value.trim();
+  if (!v) return;
+  if (v.length > max) {
+    issues.push(`${label} is too long (maximum ${max} characters).`);
+  } else if (/[<>]/.test(v)) {
+    issues.push(`${label} contains characters that are not allowed.`);
+  }
+}
+
 function getEmploymentIssues(form: LraFormState): string[] {
   const issues: string[] = [];
 
@@ -625,7 +776,9 @@ function getEmploymentIssues(form: LraFormState): string[] {
     } else {
       const n = Number(months);
       if (n < LRA_MIN_MONTHS_LOOKING || n > LRA_MAX_MONTHS_LOOKING) {
-        issues.push(`Months looking for work must be between ${LRA_MIN_MONTHS_LOOKING} and ${LRA_MAX_MONTHS_LOOKING}.`);
+        issues.push(
+          `Months looking for work must be between ${LRA_MIN_MONTHS_LOOKING} and ${LRA_MAX_MONTHS_LOOKING}.`
+        );
       }
     }
 
@@ -643,78 +796,142 @@ function getEmploymentIssues(form: LraFormState): string[] {
   return issues;
 }
 
-/**
- * Lists every problem with a new applicant's form. The "... is required."
- * messages are matched by exact text in LraSchedulesDesign (hasIssue), so don't
- * reword them. Not used for returning applicants, whose details are already saved.
- */
 export function getLraIssues(
   form: LraFormState,
   emailVerified: boolean
 ): string[] {
   const issues: string[] = [];
+  const L = LRA_LIMITS;
 
   if (!emailVerified) {
     issues.push("Please verify your email before continuing.");
   }
 
-  if (!form.firstName.trim())  issues.push("First name is required.");
-  else if (!isValidPersonName(form.firstName)) issues.push("First name is not valid.");
-  if (!form.middleName.trim()) issues.push("Middle name is required.");
-  else if (!isValidPersonName(form.middleName)) issues.push("Middle name is not valid.");
-  if (!form.lastName.trim())   issues.push("Last name is required.");
-  else if (!isValidPersonName(form.lastName)) issues.push("Last name is not valid.");
+  // ── Names ──
+  const first  = form.firstName.trim();
+  const middle = form.middleName.trim();
+  const last   = form.lastName.trim();
 
-  if (!form.email.trim()) {
+  if (!first) {
+    issues.push("First name is required.");
+  } else if (first.length > L.name) {
+    issues.push(`First name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(first, "First name", false);
+    if (p) issues.push(p);
+  }
+
+  if (!middle) {
+    issues.push("Middle name is required.");
+  } else if (middle.length > L.name) {
+    issues.push(`Middle name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(middle, "Middle name", true);
+    if (p) issues.push(p);
+  }
+
+  if (!last) {
+    issues.push("Last name is required.");
+  } else if (last.length > L.name) {
+    issues.push(`Last name is too long (maximum ${L.name} characters).`);
+  } else {
+    const p = nameProblem(last, "Last name", false);
+    if (p) issues.push(p);
+  }
+
+  // ── Email ──
+  const emailTrim = form.email.trim();
+  if (!emailTrim) {
     issues.push("Email address is required.");
-  } else if (form.email.trim().length > LRA_MAX_EMAIL_LEN) {
+  } else if (emailTrim.length > L.email) {
     issues.push("Email address is too long.");
-  } else if (!isEmail(form.email.trim())) {
+  } else if (!isEmail(emailTrim)) {
     issues.push("Please enter a valid email address.");
-  } else if (isDisposableEmail(form.email.trim())) {
+  } else if (isDisposableEmail(emailTrim)) {
     issues.push("Temporary/disposable email addresses are not allowed. Please use a permanent email.");
   } else {
-    const suggestion = findLikelyDomainTypo(form.email.trim());
-    if (suggestion) {
-      issues.push(`Did you mean ${suggestion}? Please double-check your email for typos.`);
+    const suggestedDomain = findLikelyDomainTypo(emailTrim);
+    if (suggestedDomain) {
+      const [localPart] = emailTrim.split("@");
+      issues.push(`Did you mean ${localPart}@${suggestedDomain}? Please double-check your email for typos.`);
     }
   }
 
-  if (!form.contact.trim())           issues.push("Contact number is required.");
-  else if (!isValidContactNumber(form.contact.trim())) issues.push("Please enter a valid contact number.");
-  if (!form.address.trim())           issues.push("Address is required.");
-  else if (form.address.trim().length > LRA_ADDRESS_MAX) issues.push("Address is too long (maximum 300 characters).");
-  if (!form.birthday.trim())          issues.push("Birthday is required.");
-  else {
-    const birthdayIssue = getBirthdayIssue(form.birthday);
-    if (birthdayIssue) issues.push(birthdayIssue);
+  // ── Contact, address, birthday ──
+  const contactTrim = form.contact.trim();
+  if (!contactTrim) {
+    issues.push("Contact number is required.");
+  } else if (contactTrim.length > L.contact) {
+    issues.push(`Contact number is too long (maximum ${L.contact} characters).`);
+  } else {
+    const p = contactProblem(contactTrim);
+    if (p) issues.push(p);
   }
+
+  if (!form.address.trim()) {
+    issues.push("Address is required.");
+  } else {
+    checkText(issues, "Address", form.address, L.address);
+  }
+
+  if (!form.birthday.trim()) {
+    issues.push("Birthday is required.");
+  } else {
+    const p = birthdayProblem(form.birthday.trim());
+    if (p) issues.push(p);
+  }
+
+  // ── Drop-downs ──
   if (!form.gender.trim())            issues.push("Gender is required.");
   if (!form.civilStatus.trim())       issues.push("Civil status is required.");
   if (!form.hasDisability.trim())     issues.push("Please indicate if you have a disability.");
+  if (form.hasDisability === "Yes")   checkText(issues, "Disability details", form.disabilityDetails, L.disabilityDetails);
   if (!form.employmentStatus.trim())  issues.push("Employment status is required.");
 
+  // ── Employed / Unemployed sub-questions ──
   issues.push(...getEmploymentIssues(form));
 
   if (!form.ofwStatus.trim())         issues.push("OFW status is required.");
   if (!form.fourPsBeneficiary.trim()) issues.push("Please indicate if you are a 4Ps beneficiary.");
 
+  // ── Education ──
   if (!form.educationalAttainment.trim()) issues.push("Educational attainment is required.");
-  if (!form.school.trim())                issues.push("School name is required.");
-  else if (form.school.trim().length > 150) issues.push("School name is too long (maximum 150 characters).");
-  if (!form.degree.trim())                issues.push("Degree/Course is required.");
-  else if (form.degree.trim().length > 150) issues.push("Degree/Course is too long (maximum 150 characters).");
 
-  if (!form.preferredOccupation.trim())   issues.push("Preferred occupation is required.");
-  else if (form.preferredOccupation.trim().length > 300) issues.push("Preferred occupation is too long (maximum 300 characters).");
-  if (!form.preferredWorkLocation.trim()) issues.push("Preferred work location is required.");
-  else if (form.preferredWorkLocation.trim().length > 200) issues.push("Preferred work location is too long (maximum 200 characters).");
+  if (!form.school.trim()) {
+    issues.push("School name is required.");
+  } else {
+    checkText(issues, "School", form.school, L.school);
+  }
 
+  if (!form.degree.trim()) {
+    issues.push("Degree/Course is required.");
+  } else {
+    checkText(issues, "Course / degree", form.degree, L.degree);
+  }
+
+  // ── Preferences ──
+  if (!form.preferredOccupation.trim()) {
+    issues.push("Preferred occupation is required.");
+  } else {
+    checkText(issues, "Preferred occupation", form.preferredOccupation, L.preferredOccupation);
+  }
+
+  if (!form.preferredWorkLocation.trim()) {
+    issues.push("Preferred work location is required.");
+  } else {
+    checkText(issues, "Preferred work location", form.preferredWorkLocation, L.preferredWorkLocation);
+  }
+
+  // ── Languages ──
   if (form.languages.length === 0) {
     issues.push("Please select at least one language you're proficient in.");
   }
-  if (form.languages.includes("Others") && !form.otherLanguage.trim()) {
-    issues.push("Please specify your other language(s).");
+  if (form.languages.includes("Others")) {
+    if (!form.otherLanguage.trim()) {
+      issues.push("Please specify your other language(s).");
+    } else {
+      checkText(issues, "Other language", form.otherLanguage, L.otherLanguage);
+    }
   }
 
   if (!form.consentGiven) {
@@ -724,57 +941,58 @@ export function getLraIssues(
   return issues;
 }
 
+// ── localStorage helpers ──────────────────────────────────────────────────────
+
 const LS_FORM      = "peso_lra_draft";
-const LS_SUBMITTED = "peso_lra_submitted";
+const LS_SUBMITTED = "peso_lra_submitted";   // old key: only removed now, never stored again
 
 const EMPTY_FORM: LraFormState = {
-  lraId:                  "",
-  lraName:                "",
-  lraDate:                "",
-  lraTime:                "",
-  lraVenue:               "",
-  firstName:              "",
-  middleName:             "",
-  lastName:               "",
-  email:                  "",
-  contact:                "",
-  address:                "",
-  birthday:               "",
-  gender:                 "",
-  civilStatus:            "",
-  hasDisability:          "",
-  disabilityDetails:      "",
-  employmentStatus:       "",
-  employmentType:         "",
-  employmentTypeDetail:   "",
-  monthsLookingForWork:   "",
-  unemployedReason:       "",
+  lraId:             "",
+  lraName:           "",
+  lraDate:           "",
+  lraTime:           "",
+  lraVenue:          "",
+  firstName:             "",
+  middleName:            "",
+  lastName:              "",
+  email:                 "",
+  contact:               "",
+  address:               "",
+  birthday:              "",
+  gender:                "",
+  civilStatus:           "",
+  hasDisability:         "",
+  disabilityDetails:     "",
+  employmentStatus:      "",
+  employmentType:        "",
+  employmentTypeDetail:  "",
+  monthsLookingForWork:  "",
+  unemployedReason:      "",
   unemployedReasonDetail: "",
-  ofwStatus:              "",
-  fourPsBeneficiary:      "",
-  educationalAttainment:  "",
-  school:                 "",
-  degree:                 "",
-  preferredOccupation:    "",
-  preferredWorkLocation:  "",
-  languages:              [],
-  otherLanguage:          "",
-  consentGiven:           false,
+  ofwStatus:             "",
+  fourPsBeneficiary:     "",
+  educationalAttainment: "",
+  school:                "",
+  degree:                "",
+  preferredOccupation:   "",
+  preferredWorkLocation: "",
+  languages:             [],
+  otherLanguage:         "",
+  consentGiven:          false,
 };
 
 const SENSITIVE_FIELDS: (keyof LraFormState)[] = ["email", "contact", "address"];
 
-/** Loads the saved form draft from the browser; older drafts without the employment fields get blanks. */
 function loadForm(): LraFormState {
   try {
     const raw = localStorage.getItem(LS_FORM);
     if (!raw) return EMPTY_FORM;
     const parsed = JSON.parse(raw) as Partial<LraFormState>;
+    // Drafts saved before the employment fields existed simply get blanks.
     return { ...EMPTY_FORM, ...parsed };
   } catch { return EMPTY_FORM; }
 }
 
-/** Saves the form draft in the browser, leaving out email, contact and address. */
 function saveForm(form: LraFormState): void {
   try {
     const safeToStore: Partial<LraFormState> = { ...form };
@@ -783,18 +1001,6 @@ function saveForm(form: LraFormState): void {
   } catch { /* silent */ }
 }
 
-/** True when this browser already completed a registration as a new applicant. */
-function loadSubmitted(): boolean {
-  try { return localStorage.getItem(LS_SUBMITTED) === "true"; }
-  catch { return false; }
-}
-
-/** Remembers in the browser that a new registration was completed. */
-function saveSubmitted(): void {
-  try { localStorage.setItem(LS_SUBMITTED, "true"); } catch { /* silent */ }
-}
-
-/** Removes the saved draft and the "submitted" flag from the browser. */
 function clearDraft(): void {
   try {
     localStorage.removeItem(LS_FORM);
@@ -802,7 +1008,8 @@ function clearDraft(): void {
   } catch { /* silent */ }
 }
 
-/** Root LRA page: holds all state and handlers and passes them to LraSchedulesDesign. */
+// ── Root component ────────────────────────────────────────────────────────────
+
 export default function LraSchedules() {
   const navigate = useNavigate();
 
@@ -810,19 +1017,16 @@ export default function LraSchedules() {
   const [attempted, setAttempted]         = useState(false);
   const [submitting, setSubmitting]       = useState(false);
   const [submitError, setSubmitError]     = useState<string | null>(null);
-  const [submitSuccess, setSubmitSuccess] = useState(() => loadSubmitted());
+  const [submitSuccess, setSubmitSuccess] = useState(false);   // lives only in this visit; a reload goes back to the form
+  const [editingDetails, setEditingDetails] = useState(false); // returning applicant editing their saved details
+  const [savedOnly, setSavedOnly]         = useState(false);   // they saved edits without a new registration
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
-
-  const [events, setEvents]             = useState<LraEvent[]>([]);
-  const [eventsStatus, setEventsStatus] = useState<LraEventsStatus>("loading");
-
-  const [emailVerified, setEmailVerified]         = useState(false);
-  const [verificationToken, setVerificationToken] = useState<string | null>(null);
-
+  const [events, setEvents]               = useState<LraEvent[]>([]);
+  const [eventsStatus, setEventsStatus]   = useState<LraEventsStatus>("loading");
+  const [emailVerified, setEmailVerified]           = useState(false);
+  const [verificationToken, setVerificationToken]   = useState<string | null>(null);
   const [returningApplicant, setReturningApplicant] = useState<LraReturningApplicant | null>(null);
-
-  /** Reloads the list of recruitment activities and updates the loading status. */
   const loadEvents = useCallback(async () => {
     setEventsStatus("loading");
     const result = await fetchLraEvents();
@@ -840,7 +1044,7 @@ export default function LraSchedules() {
 
   useEffect(() => {
     if (eventsStatus !== "ready" || !form.lraId || submitSuccess) return;
-    const match = events.find(e => e.id === form.lraId);
+    const match = events.find(f => f.id === form.lraId);
     setForm(prev => {
       if (!match) {
         return {
@@ -875,22 +1079,30 @@ export default function LraSchedules() {
     return () => mq.removeEventListener("change", update);
   }, []);
 
+  // Older versions remembered "already submitted" in the browser, which kept showing the
+  // confirmation page forever. Clear that leftover.
+  useEffect(() => {
+    try { localStorage.removeItem(LS_SUBMITTED); } catch { /* silent */ }
+  }, []);
+
   const isMounted = useRef(false);
   useEffect(() => {
     if (!isMounted.current) { isMounted.current = true; return; }
+    // A returning person's details come from the server: never keep them in the browser.
+    if (returningApplicant) return;
     saveForm(form);
-  }, [form]);
+  }, [form, returningApplicant]);
 
   useEffect(() => {
     if (submitSuccess) {
       formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, [submitSuccess]);
-
   useEffect(() => {
     if (returningApplicant) {
       formTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
+    // Only when it switches between null and a value, not on every refresh of the summary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!returningApplicant]);
 
@@ -898,13 +1110,11 @@ export default function LraSchedules() {
     ? getLraIssues(form, emailVerified)
     : [];
 
-  /** Merges changed fields into the form and clears any old submit error. */
   const updateForm = (patch: Partial<LraFormState>) => {
     setForm(prev => ({ ...prev, ...patch }));
     setSubmitError(null);
   };
 
-  /** Adds or removes one language from the selected languages. */
   const toggleLanguage = (lang: string) => {
     setForm(prev => ({
       ...prev,
@@ -915,7 +1125,6 @@ export default function LraSchedules() {
     setSubmitError(null);
   };
 
-  /** Picks an event for registration (unless its deadline has passed) and scrolls to the form. */
   const handleSelectLra = (event: LraEvent) => {
     if (isDeadlinePassed(event.deadline)) return;
 
@@ -934,8 +1143,9 @@ export default function LraSchedules() {
     }, 50);
   };
 
-  /** Goes back to the event list, clears the chosen event, and refreshes the list. */
   const handleBackToEvents = () => {
+    setEditingDetails(false);
+    setSavedOnly(false);
     setForm(prev => ({
       ...prev,
       lraId:    "",
@@ -947,10 +1157,9 @@ export default function LraSchedules() {
     }));
     setAttempted(false);
     setSubmitError(null);
-    void loadEvents();
+    void loadEvents(); // pick up anything the admin changed meanwhile
   };
 
-  /** Runs after the email code is confirmed; a returning applicant switches the page to the "Welcome back" view. */
   const handleEmailVerified = (
     email: string,
     token: string,
@@ -958,27 +1167,39 @@ export default function LraSchedules() {
   ) => {
     const summary = normalizeReturningApplicant(returning);
 
+    // Returning person: fill the form with what we have on file (they can edit all but the email).
     setForm(prev => ({
       ...prev,
+      ...(summary?.profile ?? {}),
       email,
       ...(summary ? { consentGiven: false } : {}),
     }));
+    setEditingDetails(false);
+    setSavedOnly(false);
     setVerificationToken(token);
     setEmailVerified(true);
     setReturningApplicant(summary);
     setSubmitError(null);
   };
 
-  /** Cancels the completed email verification so a different email can be used. */
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setReturningApplicant(null);
     setSubmitError(null);
-    setForm(prev => ({ ...prev, email: "", consentGiven: false }));
+    setEditingDetails(false);
+    setSavedOnly(false);
+    // Someone else's saved details must not stay on screen: start the form over, keep the chosen event.
+    setForm(prev => ({
+      ...EMPTY_FORM,
+      lraId:    prev.lraId,
+      lraName:  prev.lraName,
+      lraDate:  prev.lraDate,
+      lraTime:  prev.lraTime,
+      lraVenue: prev.lraVenue,
+    }));
+    setReturningApplicant(null);
   };
 
-  /** Validates and submits a new applicant's registration. */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAttempted(true);
@@ -1003,15 +1224,19 @@ export default function LraSchedules() {
     setSubmitting(false);
 
     if (result.success) {
-      saveSubmitted();
+      clearDraft();
+      // From now on this person is "returning" in this visit: they can edit or register for another event.
+      if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSavedOnly(false);
       setSubmitSuccess(true);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
     }
   };
 
-  /** Registers a returning applicant for the selected event after checking duplicates, deadline and consent. */
+  // ── Returning applicant: save edits + register for the selected event ─────
   const handleSubmitReturning = async () => {
+    setAttempted(true);
     setSubmitError(null);
 
     if (!returningApplicant || !emailVerified || !verificationToken) {
@@ -1024,28 +1249,24 @@ export default function LraSchedules() {
       return;
     }
 
-    if (returningApplicant.registeredEventIds.includes(form.lraId)) {
-      setSubmitError("You're already registered for this recruitment activity.");
-      return;
-    }
-
-    const event = events.find(ev => ev.id === form.lraId);
-    if (event && isDeadlinePassed(event.deadline)) {
+    const alreadyHere = returningApplicant.registeredEventIds.includes(form.lraId);
+    const event = events.find(f => f.id === form.lraId);
+    if (!alreadyHere && event && isDeadlinePassed(event.deadline)) {
       setSubmitError("Registration for this recruitment activity has closed.");
       return;
     }
 
-    if (!form.consentGiven) {
-      setSubmitError("You must agree to the data privacy consent before registering.");
-      return;
-    }
+    if (getLraIssues(form, emailVerified).length > 0) return;
 
     setSubmitting(true);
-    const result = await registerReturningRequest(form.email, verificationToken, form.lraId);
+    const result = await submitReturningLra(form, verificationToken);
     setSubmitting(false);
 
     if (result.success) {
+      clearDraft();
       if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
+      setSavedOnly(!!result.alreadyRegistered);
+      setEditingDetails(false);
       setSubmitSuccess(true);
     } else {
       setSubmitError(result.error || "Something went wrong. Please try again.");
@@ -1053,36 +1274,32 @@ export default function LraSchedules() {
     }
   };
 
-  /** Saves a returning applicant's new contact number and/or address. */
-  const handleUpdateDetails = async (
-    patch: { contact?: string; address?: string }
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (!emailVerified || !verificationToken) {
-      return { success: false, error: "Your email verification has expired. Please verify your email again." };
-    }
-
-    const result = await updateDetailsRequest(form.email, verificationToken, patch);
-    if (result.success && result.returningApplicant) {
-      setReturningApplicant(result.returningApplicant);
-    }
-    return { success: result.success, error: result.error };
+  // "Edit my details" on the confirmation page.
+  const handleEditDetails = () => {
+    setForm(prev => ({ ...prev, consentGiven: false }));
+    setAttempted(false);
+    setSubmitError(null);
+    setSavedOnly(false);
+    setSubmitSuccess(false);
+    setEditingDetails(true);
   };
 
-  /** Starts another registration: a returning applicant stays verified and only picks a new event, a new applicant starts from a blank form. */
   const handleRegisterAnother = () => {
     if (returningApplicant && emailVerified && verificationToken) {
       setForm(prev => ({
         ...prev,
-        lraId:        "",
-        lraName:      "",
-        lraDate:      "",
-        lraTime:      "",
-        lraVenue:     "",
+        lraId:    "",
+        lraName:  "",
+        lraDate:  "",
+        lraTime:  "",
+        lraVenue: "",
         consentGiven: false,
       }));
       setAttempted(false);
       setSubmitError(null);
       setSubmitSuccess(false);
+      setEditingDetails(false);
+      setSavedOnly(false);
       void loadEvents();
       return;
     }
@@ -1095,6 +1312,8 @@ export default function LraSchedules() {
     setEmailVerified(false);
     setVerificationToken(null);
     setReturningApplicant(null);
+    setEditingDetails(false);
+    setSavedOnly(false);
   };
 
   return (
@@ -1111,6 +1330,8 @@ export default function LraSchedules() {
       formTopRef={formTopRef}
       emailVerified={emailVerified}
       returningApplicant={returningApplicant}
+      editingDetails={editingDetails}
+      savedOnly={savedOnly}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectLra={handleSelectLra}
@@ -1122,7 +1343,7 @@ export default function LraSchedules() {
       onNavigateHome={() => navigate("/")}
       onRegisterAnother={handleRegisterAnother}
       onSubmitReturning={handleSubmitReturning}
-      onUpdateDetails={handleUpdateDetails}
+      onEditDetails={handleEditDetails}
     />
   );
 }

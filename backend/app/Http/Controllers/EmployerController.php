@@ -228,8 +228,11 @@ class EmployerController extends Controller
     {
         $user = $request->user();
 
-        $app     = Application::with(['applicant', 'job.company'])->find($id);
-        $company = $app?->job?->company;
+        $app = Application::with(['applicant', 'job'])->find($id);
+
+        // job_listings has a `company` text column (the name) that shadows the company() relation,
+        // so look the company up by id instead of reading $job->company.
+        $company = $app?->job?->company_id ? Company::find($app->job->company_id) : null;
 
         // Same answer for "does not exist" and "not yours".
         if (! $app || ! $company || (string) $company->owner_user_id !== (string) $user->getKey() || ! $app->applicant) {

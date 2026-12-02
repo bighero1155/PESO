@@ -4,7 +4,21 @@ import type { AdminEvent, AdminEventPosition, EventInput, EventPositionInput, Ev
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
 
-const KIND = "fair";
+type EventKind = "fair" | "lra" | "sra";
+
+interface KindLabels {
+  label: string;     // "Job fair" / "LRA": used in sentences and titles
+  plural: string;    // "job fairs" / "LRAs"
+  page: string;      // name of the public page
+  example: string;   // placeholder for the name field
+  csv: string;       // CSV file name prefix
+}
+
+const KINDS: Record<EventKind, KindLabels> = {
+  fair: { label: "Job fair", plural: "job fairs", page: "Job Fair", example: "Capiz Job Fair 2026", csv: "JobFair" },
+  lra:  { label: "LRA",      plural: "LRAs",      page: "LRA",      example: "Capiz LRA 2026",      csv: "LRA" },
+  sra:  { label: "SRA",      plural: "SRAs",      page: "SRA",      example: "Capiz SRA 2026",      csv: "SRA" },
+};
 
 function fmtDate(iso: string): string {
   if (!iso) return "—";
@@ -55,9 +69,9 @@ function Confirm({
 // ── Event form (create / edit) ───────────────────────────────────────────────
 
 function EventFormModal({
-  event, onClose, onSaved, toast,
+  kind, L, event, onClose, onSaved, toast,
 }: {
-  event: AdminEvent | null; onClose: () => void; onSaved: () => void; toast: ToastFn;
+  kind: EventKind; L: KindLabels; event: AdminEvent | null; onClose: () => void; onSaved: () => void; toast: ToastFn;
 }) {
   const [f, setF] = useState<EventInput>({
     name: event?.name ?? "",
@@ -80,9 +94,9 @@ function EventFormModal({
 
     setBusy(true);
     try {
-      if (event) await api.updateEvent(KIND, event.id, f);
-      else await api.createEvent(KIND, f);
-      toast(event ? "Job fair updated." : "Job fair created.");
+      if (event) await api.updateEvent(kind, event.id, f);
+      else await api.createEvent(kind, f);
+      toast(event ? `${L.label} updated.` : `${L.label} created.`);
       onSaved();
       onClose();
     } catch (e) {
@@ -92,11 +106,11 @@ function EventFormModal({
   };
 
   return (
-    <Modal title={event ? "Edit job fair" : "New job fair"} width={620} onClose={onClose}>
+    <Modal title={event ? `Edit ${L.label}` : `New ${L.label}`} width={620} onClose={onClose}>
       <div className="adm-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
         <div style={{ gridColumn: "1 / -1" }}>
           <Field label="Name" required>
-            <input style={inputStyle} value={f.name} maxLength={200} onChange={e => set({ name: e.target.value })} placeholder="e.g. Capiz Job Fair 2026" />
+            <input style={inputStyle} value={f.name} maxLength={200} onChange={e => set({ name: e.target.value })} placeholder={`e.g. ${L.example}`} />
           </Field>
         </div>
         <Field label="Event date" required>
@@ -147,9 +161,9 @@ interface PosForm {
 const EMPTY_POS: PosForm = { company: "", position: "", employerEmail: "", minEducationRank: "0", skills: "", description: "" };
 
 function PositionsModal({
-  event, onClose, onChanged, toast,
+  kind, L, event, onClose, onChanged, toast,
 }: {
-  event: AdminEvent; onClose: () => void; onChanged: () => void; toast: ToastFn;
+  kind: EventKind; L: KindLabels; event: AdminEvent; onClose: () => void; onChanged: () => void; toast: ToastFn;
 }) {
   const [editingId, setEditingId] = useState<number | "new" | null>(null);
   const [f, setF] = useState<PosForm>(EMPTY_POS);
@@ -188,8 +202,8 @@ function PositionsModal({
 
     setBusy(true);
     try {
-      if (editingId === "new") await api.addEventPosition(KIND, event.id, body);
-      else if (editingId !== null) await api.updateEventPosition(KIND, event.id, editingId, body);
+      if (editingId === "new") await api.addEventPosition(kind, event.id, body);
+      else if (editingId !== null) await api.updateEventPosition(kind, event.id, editingId, body);
       toast("Position saved.");
       setEditingId(null);
       onChanged();
@@ -204,7 +218,7 @@ function PositionsModal({
     if (!removing) return;
     setBusy(true);
     try {
-      await api.removeEventPosition(KIND, event.id, removing.id);
+      await api.removeEventPosition(kind, event.id, removing.id);
       toast("Position removed.");
       setRemoving(null);
       onChanged();
@@ -293,7 +307,7 @@ function PositionsModal({
       {removing && (
         <Confirm
           title="Remove position"
-          message={`Remove "${removing.position}" (${removing.company}) from this job fair? People already registered for it keep their registration.`}
+          message={`Remove "${removing.position}" (${removing.company}) from this ${L.label}? People already registered for it keep their registration.`}
           confirmLabel="Remove"
           busy={busy}
           onConfirm={() => void remove()}
@@ -312,7 +326,7 @@ function csvCell(v: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-function downloadRegistrantsCsv(eventName: string, rows: EventRegistrant[]): void {
+function downloadRegistrantsCsv(prefix: string, eventName: string, rows: EventRegistrant[]): void {
   const cols: [string, (r: EventRegistrant) => unknown][] = [
     ["Registered", r => r.registeredAt],
     ["Name", r => r.name],
@@ -338,25 +352,25 @@ function downloadRegistrantsCsv(eventName: string, rows: EventRegistrant[]): voi
   const lines = [cols.map(c => csvCell(c[0])).join(",")];
   for (const r of rows) lines.push(cols.map(c => csvCell(c[1](r))).join(","));
 
-  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-const safe = eventName.replace(/[^\w-]+/g, "_").slice(0, 60) || "event";
+  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const safe = eventName.replace(/[^\w-]+/g, "_").slice(0, 60) || "event";
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `JobFair_${safe}_${todayManila()}.csv`;
+  a.download = `${prefix}_${safe}_${todayManila()}.csv`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);
 }
 
-function RegistrantsModal({ event, onClose, toast }: { event: AdminEvent; onClose: () => void; toast: ToastFn }) {
+function RegistrantsModal({ kind, L, event, onClose, toast }: { kind: EventKind; L: KindLabels; event: AdminEvent; onClose: () => void; toast: ToastFn }) {
   const [rows, setRows] = useState<EventRegistrant[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ack, setAck] = useState(false);
 
   useEffect(() => {
     let live = true;
-    api.eventRegistrants(KIND, event.id)
+    api.eventRegistrants(kind, event.id)
       .then(res => { if (live) setRows(res.registrants); })
       .catch(e => { if (live) setError((e as Error).message); });
     return () => { live = false; };
@@ -379,7 +393,7 @@ function RegistrantsModal({ event, onClose, toast }: { event: AdminEvent; onClos
               <Button
                 kind="success"
                 disabled={!rows.length || !ack}
-                onClick={() => { downloadRegistrantsCsv(event.name, rows); toast("CSV downloaded."); }}
+                onClick={() => { downloadRegistrantsCsv(L.csv, event.name, rows); toast("CSV downloaded."); }}
               >
                 ⬇ Download CSV
               </Button>
@@ -427,7 +441,8 @@ type Dialog =
   | { kind: "registrants"; id: string }
   | { kind: "delete"; event: AdminEvent };
 
-export default function AdminJobFairs() {
+function AdminEventsPage({ kind }: { kind: EventKind }) {
+  const L = KINDS[kind];
   const { node: toastNode, show } = useToast();
 
   const [events, setEvents] = useState<AdminEvent[] | null>(null);
@@ -438,19 +453,19 @@ export default function AdminJobFairs() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await api.events(KIND);
+      const res = await api.events(kind);
       setEvents(res.events);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [kind]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setEvents(null); void load(); }, [load]);
 
   const toggle = async (ev: AdminEvent) => {
     try {
-      await api.setEventActive(KIND, ev.id, !ev.active);
-      show(ev.active ? "Job fair switched off." : "Job fair switched on.");
+      await api.setEventActive(kind, ev.id, !ev.active);
+      show(ev.active ? `${L.label} switched off.` : `${L.label} switched on.`);
       await load();
     } catch (e) {
       show((e as Error).message, "error");
@@ -460,8 +475,8 @@ export default function AdminJobFairs() {
   const doDelete = async (ev: AdminEvent) => {
     setBusy(true);
     try {
-      await api.deleteEvent(KIND, ev.id);
-      show("Job fair deleted.");
+      await api.deleteEvent(kind, ev.id);
+      show(`${L.label} deleted.`);
       setDialog(null);
       await load();
     } catch (e) {
@@ -481,12 +496,12 @@ export default function AdminJobFairs() {
       {toastNode}
 
       <Panel
-        title="Job fairs"
-        actions={<Button kind="navy" onClick={() => setDialog({ kind: "form", event: null })}>+ New job fair</Button>}
+        title={L.label === "LRA" ? "LRA (Local Recruitment Activity)" : L.label === "SRA" ? "SRA (Special Recruitment Activity)" : "Job fairs"}
+        actions={<Button kind="navy" onClick={() => setDialog({ kind: "form", event: null })}>+ New {L.label}</Button>}
       >
         <p style={{ margin: 0, color: COLORS.bodyText, fontSize: "0.84rem", lineHeight: 1.5 }}>
-          Active fairs appear on the public Job Fair page and are open to approved employers, who can add their own positions.
-          A fair that already has registrations can't be deleted; switch it off instead.
+          Active events appear on the public {L.page} page and are open to approved employers, who can add their own positions.
+          One that already has registrations can't be deleted; switch it off instead.
         </p>
       </Panel>
 
@@ -499,7 +514,7 @@ export default function AdminJobFairs() {
             <table className="adm-table">
               <thead>
                 <tr>
-                  <th>Job fair</th><th>Date</th><th>Venue</th><th>Deadline</th><th>Positions</th><th>Registrants</th><th>Status</th><th />
+                  <th>{L.label}</th><th>Date</th><th>Venue</th><th>Deadline</th><th>Positions</th><th>Registrants</th><th>Status</th><th />
                 </tr>
               </thead>
               <tbody>
@@ -535,7 +550,7 @@ export default function AdminJobFairs() {
                   );
                 })}
                 {events.length === 0 && (
-                  <tr><td colSpan={8} style={{ textAlign: "center", padding: "32px 0", color: COLORS.mutedText }}>No job fairs yet. Create one to get started.</td></tr>
+                  <tr><td colSpan={8} style={{ textAlign: "center", padding: "32px 0", color: COLORS.mutedText }}>No {L.plural} yet. Create one to get started.</td></tr>
                 )}
               </tbody>
             </table>
@@ -544,15 +559,15 @@ export default function AdminJobFairs() {
       )}
 
       {dialog?.kind === "form" && (
-        <EventFormModal event={dialog.event} onClose={() => setDialog(null)} onSaved={() => void load()} toast={show} />
+        <EventFormModal kind={kind} L={L} event={dialog.event} onClose={() => setDialog(null)} onSaved={() => void load()} toast={show} />
       )}
       {posEvent && (
-        <PositionsModal event={posEvent} onClose={() => setDialog(null)} onChanged={() => void load()} toast={show} />
+        <PositionsModal kind={kind} L={L} event={posEvent} onClose={() => setDialog(null)} onChanged={() => void load()} toast={show} />
       )}
-      {regEvent && <RegistrantsModal event={regEvent} onClose={() => setDialog(null)} toast={show} />}
+      {regEvent && <RegistrantsModal kind={kind} L={L} event={regEvent} onClose={() => setDialog(null)} toast={show} />}
       {dialog?.kind === "delete" && (
         <Confirm
-          title="Delete job fair"
+          title={`Delete ${L.label}`}
           message={`Delete "${dialog.event.name}" and all its positions? This can't be undone.`}
           confirmLabel="Delete"
           busy={busy}
@@ -562,4 +577,19 @@ export default function AdminJobFairs() {
       )}
     </>
   );
+}
+
+/** Admin → Job Fairs. */
+export default function AdminJobFairs() {
+  return <AdminEventsPage kind="fair" />;
+}
+
+/** Admin → LRA. Same page, same backend (admin/events/lra). */
+export function AdminLra() {
+  return <AdminEventsPage kind="lra" />;
+}
+
+/** Admin → SRA. Same page, same backend (admin/events/sra). */
+export function AdminSra() {
+  return <AdminEventsPage kind="sra" />;
 }

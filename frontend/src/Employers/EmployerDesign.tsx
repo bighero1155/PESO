@@ -151,11 +151,23 @@ function ModulePill({ kind }: { kind: ModuleKey }) {
   );
 }
 
+// One plain sentence per module so the employer knows what the tab is for.
+const MODULE_HINT: Record<ModuleKey, string> = {
+  jobs: "Your job openings and the people who applied. Change an applicant's status and they are notified by email.",
+  fair: "Job fairs you are part of, and upcoming ones you can still join.",
+  lra: "Local recruitment activities you are part of, and upcoming ones you can still join.",
+  sra: "Special recruitment activities you are part of, and upcoming ones you can still join.",
+};
+
 function ModuleHeading({ module }: { module: ModuleKey }) {
   const m = MODULE_STYLE[module];
   return (
-    <div id={`module-${module}`} style={{ scrollMarginTop: 70, borderLeft: `5px solid ${m.color}`, paddingLeft: 14 }}>
+    <div
+      id={`module-${module}`}
+      style={{ scrollMarginTop: 70, background: m.bg, borderLeft: `6px solid ${m.color}`, borderRadius: 12, padding: "16px 20px" }}
+    >
       <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)", color: C.navy, margin: 0 }}>{m.full}</h2>
+      <p style={{ color: C.body, fontSize: "0.88rem", margin: "4px 0 0", lineHeight: 1.5 }}>{MODULE_HINT[module]}</p>
     </div>
   );
 }
@@ -876,7 +888,7 @@ function SubHeading({ text, hint }: { text: string; hint?: string }) {
 }
 
 function DashboardView(props: EmployerDesignProps) {
-  const { dashboard, loading, loadError, onRefresh, onSignOut, onNavigateHome } = props;
+  const { dashboard, loading, loadError, onSignOut, onNavigateHome } = props;
   const [filter, setFilter] = useState<"All" | ApplicationStatus>("All");
   const [pwOpen, setPwOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
@@ -922,32 +934,33 @@ function DashboardView(props: EmployerDesignProps) {
     return parts.join(", ");
   };
 
-  const goTo = (k: ModuleKey) =>
-    document.getElementById(`module-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Only one module is shown at a time; fall back to the first one if the chosen tab disappears.
+  const [tab, setTab] = useState<ModuleKey | null>(null);
+  const activeTab: ModuleKey | undefined = tab && sections.includes(tab) ? tab : sections[0];
 
-  const stats: { label: string; value: number; color: string }[] = [
-    { label: "Open positions", value: jobs.filter(j => j.state === "open").length, color: C.navy },
-    { label: "Applications", value: applicants.length, color: C.navy },
-    { label: "New", value: count("New"), color: C.navy },
-    { label: "Interview", value: count("Interview"), color: C.amberText },
-    { label: "Hired", value: count("Hired"), color: C.greenText },
+  const stats: { label: string; value: number; color: string; bg: string }[] = [
+    { label: "Open positions", value: jobs.filter(j => j.state === "open").length, color: C.navy, bg: "white" },
+    { label: "Applicants", value: applicants.length, color: C.navy, bg: "white" },
+    ...APPLICATION_STATUSES.map(s => ({ label: s, value: count(s), ...STATUS_STYLE[s] })),
   ];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <button type="button" onClick={onRefresh} disabled={loading} style={btn("ghost", loading)}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
-        {dashboard && canCreate && sections.length > 0 && (
-          <button type="button" onClick={toggleCompanyForm} aria-expanded={addingCompany} style={btn(addingCompany ? "ghost" : "green")}>
-            {addingCompany ? "Close company form" : "Add a company"}
-          </button>
-        )}
-        <button type="button" onClick={() => setDocsOpen(v => !v)} aria-expanded={docsOpen} style={btn("ghost")}>Documents</button>
-        <button type="button" onClick={() => setPwOpen(v => !v)} style={btn("ghost")}>Change password</button>
-        <button type="button" onClick={onSignOut} style={btn("ghost")}>Sign out</button>
-        <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
+      {/* Toolbar: main actions on the left, account actions on the right */}
+      <div className="emp-card" style={{ ...card, padding: "14px 18px", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {dashboard && canCreate && sections.length > 0 && (
+            <button type="button" onClick={toggleCompanyForm} aria-expanded={addingCompany} style={btn(addingCompany ? "ghost" : "green")}>
+              {addingCompany ? "Close company form" : "+ Add a company"}
+            </button>
+          )}
+        </div>
+        <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap", marginLeft: "auto" }}>
+          <button type="button" onClick={() => setDocsOpen(v => !v)} aria-expanded={docsOpen} style={btn("ghost")}>Documents</button>
+          <button type="button" onClick={() => setPwOpen(v => !v)} aria-expanded={pwOpen} style={btn("ghost")}>Change password</button>
+          <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
+          <button type="button" onClick={onSignOut} style={btn("danger")}>Sign out</button>
+        </div>
       </div>
 
       {loadError && <ErrorBox message={loadError} />}
@@ -974,25 +987,33 @@ function DashboardView(props: EmployerDesignProps) {
       {dashboard && (
         <>
           {sections.length > 1 && (
-            <div>
-              <SubHeading text="Your modules" hint="Tap a module to jump to it." />
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginTop: 10 }}>
-                {sections.map(k => {
-                  const m = MODULE_STYLE[k];
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => goTo(k)}
-                      style={{ ...card, padding: "14px 16px", textAlign: "left", border: "none", borderTop: `4px solid ${m.color}`, cursor: "pointer", fontFamily: FONT }}
-                    >
-                      <div style={{ fontSize: "0.72rem", fontWeight: 800, color: m.color, letterSpacing: 0.6, textTransform: "uppercase" }}>{m.label}</div>
-                      <div style={{ fontSize: "0.95rem", fontWeight: 800, color: C.navy, marginTop: 4 }}>{m.full}</div>
-                      <div style={{ fontSize: "0.8rem", color: C.body, marginTop: 4 }}>{summary(k)}</div>
-                    </button>
-                  );
-                })}
-              </div>
+            <div role="tablist" aria-label="Modules" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10 }}>
+              {sections.map(k => {
+                const m = MODULE_STYLE[k];
+                const on = k === activeTab;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setTab(k)}
+                    style={{
+                      textAlign: "left", cursor: "pointer", fontFamily: FONT, borderRadius: 12, padding: "12px 16px",
+                      background: on ? m.color : "white",
+                      border: `2px solid ${on ? m.color : C.line}`,
+                      boxShadow: on ? "0 6px 18px rgba(26,29,94,0.15)" : "none",
+                      transition: "all .15s",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span aria-hidden style={{ width: 10, height: 10, borderRadius: 99, background: on ? "white" : m.color, flexShrink: 0 }} />
+                      <span style={{ fontSize: "0.95rem", fontWeight: 800, color: on ? "white" : C.navy }}>{m.label}</span>
+                    </div>
+                    <div style={{ fontSize: "0.8rem", marginTop: 4, color: on ? "rgba(255,255,255,0.85)" : C.body }}>{summary(k) || "—"}</div>
+                  </button>
+                );
+              })}
             </div>
           )}
 
@@ -1021,32 +1042,62 @@ function DashboardView(props: EmployerDesignProps) {
             </div>
           )}
 
-          {companies.length > 0 && (
+          {companies.length > 0 && activeTab === "jobs" && (
             <section aria-label={MODULE_STYLE.jobs.full} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <ModuleHeading module="jobs" />
 
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12 }}>
                 {stats.map(s => (
-                  <div key={s.label} style={{ ...card, padding: "16px 18px", borderTop: `4px solid ${s.color}` }}>
-                    <div style={{ fontSize: "1.9rem", fontWeight: 900, color: s.color, lineHeight: 1 }}>{s.value}</div>
-                    <div style={{ fontSize: "0.78rem", color: C.body, marginTop: 6 }}>{s.label}</div>
+                  <div key={s.label} style={{ background: s.bg, borderRadius: 12, padding: "14px 16px", border: `1.5px solid ${C.line}` }}>
+                    <div style={{ fontSize: "1.8rem", fontWeight: 900, color: s.color, lineHeight: 1 }}>{s.value}</div>
+                    <div style={{ fontSize: "0.8rem", fontWeight: 700, color: s.color, marginTop: 6 }}>{s.label}</div>
                   </div>
                 ))}
               </div>
 
               <ReportCard companies={companies} />
 
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <label htmlFor="emp-filter" style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy }}>Show applicants</label>
-                <select id="emp-filter" value={filter} onChange={e => setFilter(e.target.value as "All" | ApplicationStatus)} style={{ ...inputStyle, width: "auto", minWidth: 160 }}>
-                  <option value="All">All statuses</option>
-                  {APPLICATION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                </select>
+              <div className="emp-card" style={{ ...card, padding: "14px 18px" }}>
+                <div style={{ fontSize: "0.84rem", fontWeight: 700, color: C.navy, marginBottom: 10 }}>Show applicants with status:</div>
+                <div role="radiogroup" aria-label="Filter applicants by status" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {(["All", ...APPLICATION_STATUSES] as ("All" | ApplicationStatus)[]).map(s => {
+                    const on = filter === s;
+                    const sty = s === "All" ? { color: C.navy, bg: "rgba(26,29,94,0.08)" } : STATUS_STYLE[s];
+                    const n = s === "All" ? applicants.length : count(s);
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => setFilter(s)}
+                        style={{
+                          fontFamily: FONT, fontSize: "0.84rem", fontWeight: 700, cursor: "pointer",
+                          padding: "7px 14px", borderRadius: 99, minHeight: 36,
+                          border: `2px solid ${on ? sty.color : "transparent"}`,
+                          background: on ? sty.color : sty.bg,
+                          color: on ? "white" : sty.color,
+                        }}
+                      >
+                        {s} <span style={{ opacity: 0.8 }}>({n})</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {companies.map(c => (
-                <CompanySection key={c.company} company={c} filter={filter} {...props} />
-              ))}
+              {filter !== "All" && count(filter) === 0 ? (
+                <div className="emp-card" style={{ ...card, textAlign: "center", color: C.body }}>
+                  No applicants with the status <strong style={{ color: STATUS_STYLE[filter].color }}>{filter}</strong> yet.
+                  <div style={{ marginTop: 12 }}>
+                    <button type="button" onClick={() => setFilter("All")} style={btn("ghost")}>Show all applicants</button>
+                  </div>
+                </div>
+              ) : (
+                companies.map(c => (
+                  <CompanySection key={c.company} company={c} filter={filter} {...props} />
+                ))
+              )}
             </section>
           )}
 
@@ -1056,6 +1107,7 @@ function DashboardView(props: EmployerDesignProps) {
             const own = eventsOf(k);
             const open = joinOf(k);
             if (own.length === 0 && open.length === 0) return null;
+            if (k !== activeTab) return null;
             return (
               <section key={k} aria-label={MODULE_STYLE[k].full} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <ModuleHeading module={k} />
@@ -1355,7 +1407,7 @@ const tdStyle: React.CSSProperties = {
 };
 
 function ReportCard({ companies }: { companies: EmployerCompany[] }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   const multi = companies.length > 1;
   const rows = companies
@@ -1384,14 +1436,10 @@ function ReportCard({ companies }: { companies: EmployerCompany[] }) {
   const hired = sum(r => r.hired);
   const rejected = sum(r => r.rejected);
 
-  const tiles: { label: string; value: string | number; color: string }[] = [
-    { label: "Applicants", value: total, color: C.navy },
-    { label: "New", value: fresh, color: C.navy },
-    { label: "Interview", value: interview, color: C.amberText },
-    { label: "Hired", value: hired, color: C.greenText },
-    { label: "Not selected", value: rejected, color: C.red },
-    { label: "Interview rate", value: pct(interview + hired, total), color: C.amberText },
-    { label: "Hire rate", value: pct(hired, total), color: C.greenText },
+  // The counts per status are already shown above the report, so only the rates are here.
+  const tiles: { label: string; value: string | number; color: string; bg: string }[] = [
+    { label: "Interview rate", value: pct(interview + hired, total), ...STATUS_STYLE.Interview },
+    { label: "Hire rate", value: pct(hired, total), ...STATUS_STYLE.Hired },
   ];
 
   const waiting = rows.filter(r => r.fresh > 0);
@@ -1403,7 +1451,7 @@ function ReportCard({ companies }: { companies: EmployerCompany[] }) {
         <div>
           <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.15rem, 3.2vw, 1.45rem)", color: C.navy, margin: 0 }}>Report</h3>
           <p style={{ color: C.body, fontSize: "0.84rem", margin: "4px 0 0", lineHeight: 1.6 }}>
-            Applicants per position and how far they've got. Interview rate counts everyone interviewed or hired.
+            Applicants per position, rates, and what needs your attention.
           </p>
         </div>
         <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} style={btn("ghost")}>
@@ -1413,11 +1461,11 @@ function ReportCard({ companies }: { companies: EmployerCompany[] }) {
 
       {open && (
         <div style={{ display: "flex", flexDirection: "column", gap: 20, marginTop: 18 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 220px))", gap: 10 }}>
             {tiles.map(t => (
-              <div key={t.label} style={{ border: `1.5px solid ${C.line}`, borderTop: `4px solid ${t.color}`, borderRadius: 10, padding: "12px 14px" }}>
+              <div key={t.label} style={{ background: t.bg, borderRadius: 10, padding: "12px 14px" }}>
                 <div style={{ fontSize: "1.5rem", fontWeight: 900, color: t.color, lineHeight: 1 }}>{t.value}</div>
-                <div style={{ fontSize: "0.76rem", color: C.body, marginTop: 6 }}>{t.label}</div>
+                <div style={{ fontSize: "0.78rem", fontWeight: 700, color: t.color, marginTop: 6 }}>{t.label}</div>
               </div>
             ))}
           </div>
@@ -1504,18 +1552,22 @@ function ReportCard({ companies }: { companies: EmployerCompany[] }) {
 function CompanySection({ company, filter, onAddPosition, onUpdateJob, onSetJobActive, onSetStatus }: { company: EmployerCompany; filter: "All" | ApplicationStatus } & EmployerDesignProps) {
   const [adding, setAdding] = useState(false);
 
+  // With a status filter on, only show positions that have applicants with that status.
+  const jobs = filter === "All" ? company.jobs : company.jobs.filter(j => j.applicants.some(a => a.status === filter));
+  if (jobs.length === 0) return null;
+
   return (
     <section className="emp-card" style={card} aria-label={company.company}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ marginBottom: 6 }}><ModulePill kind="jobs" /></div>
-          <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.25rem, 3.5vw, 1.65rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
+          <div style={{ fontSize: "0.72rem", fontWeight: 800, color: C.muted, letterSpacing: 0.8, textTransform: "uppercase" }}>Company</div>
+          <h2 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.25rem, 3.5vw, 1.65rem)", color: C.navy, margin: "2px 0 0", wordBreak: "break-word" }}>
             {company.company}
           </h2>
-          <p style={{ color: C.body, fontSize: "0.84rem", margin: "4px 0 0" }}>{company.location}</p>
+          <p style={{ color: C.body, fontSize: "0.84rem", margin: "4px 0 0" }}>📍 {company.location}</p>
         </div>
         <button type="button" onClick={() => setAdding(v => !v)} style={btn(adding ? "ghost" : "green")}>
-          {adding ? "Close" : "Add a position"}
+          {adding ? "Close" : "+ Add a position"}
         </button>
       </div>
 
@@ -1535,7 +1587,7 @@ function CompanySection({ company, filter, onAddPosition, onUpdateJob, onSetJobA
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {company.jobs.map(j => (
+        {jobs.map(j => (
           <JobCard key={j.id} job={j} filter={filter} onUpdateJob={onUpdateJob} onSetJobActive={onSetJobActive} onSetStatus={onSetStatus} />
         ))}
       </div>
@@ -1556,7 +1608,10 @@ function JobCard({ job, filter, onUpdateJob, onSetJobActive, onSetStatus }: {
   const [error, setError]     = useState<string | null>(null);
 
   const st = STATE_STYLE[job.state];
-  const shown = filter === "All" ? job.applicants : job.applicants.filter(a => a.status === filter);
+  const filtering = filter !== "All";
+  const shown = filtering ? job.applicants.filter(a => a.status === filter) : job.applicants;
+  // A status filter opens the list straight away, so the matching applicants are visible without an extra click.
+  const listOpen = open || filtering;
   const hired = job.applicants.filter(a => a.status === "Hired").length;
   const interviewing = job.applicants.filter(a => a.status === "Interview").length;
 
@@ -1570,24 +1625,30 @@ function JobCard({ job, filter, onUpdateJob, onSetJobActive, onSetStatus }: {
   };
 
   return (
-    <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, overflow: "hidden" }}>
-      <div style={{ padding: "14px 16px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+    <div style={{ border: `1.5px solid ${C.line}`, borderLeft: `5px solid ${st.color}`, borderRadius: 10, overflow: "hidden" }}>
+      <div style={{ padding: "14px 16px", display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", background: "rgba(26,29,94,0.03)" }}>
         <div style={{ minWidth: 0, flex: "1 1 220px" }}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span style={{ color: C.navy, fontWeight: 800, fontSize: "1rem", wordBreak: "break-word" }}>{job.position}</span>
+            <span style={{ color: C.navy, fontWeight: 800, fontSize: "1.05rem", wordBreak: "break-word" }}>{job.position}</span>
             <Pill text={st.text} color={st.color} bg={st.bg} />
           </div>
-          <p style={{ color: C.body, fontSize: "0.8rem", margin: "4px 0 0" }}>
-            {job.applicants.length} applicant{job.applicants.length !== 1 ? "s" : ""}
-            {interviewing > 0 && `, ${interviewing} in interview`}
-            {hired > 0 && `, ${hired} hired`}
-            {job.expiresOn && `. Applications close ${formatExpiry(job.expiresOn)}`}
-          </p>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+            <span style={{ color: C.body, fontSize: "0.8rem", fontWeight: 700 }}>
+              {job.applicants.length} applicant{job.applicants.length !== 1 ? "s" : ""}
+            </span>
+            {interviewing > 0 && <Pill text={`${interviewing} Interview`} {...STATUS_STYLE.Interview} />}
+            {hired > 0 && <Pill text={`${hired} Hired`} {...STATUS_STYLE.Hired} />}
+            {job.expiresOn && (
+              <span style={{ color: C.muted, fontSize: "0.78rem" }}>· Closes {formatExpiry(job.expiresOn)}</span>
+            )}
+          </div>
         </div>
         <div className="emp-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} style={btn("navy")}>
-            {open ? "Hide applicants" : "View applicants"}
-          </button>
+          {!filtering && (
+            <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} style={btn("navy")}>
+              {open ? "Hide applicants" : "View applicants"}
+            </button>
+          )}
           <button type="button" onClick={() => setEditing(v => !v)} style={btn("ghost")}>{editing ? "Close editor" : "Edit"}</button>
           <button type="button" onClick={toggleActive} disabled={busy} style={btn(job.active ? "danger" : "green", busy)}>
             {job.active ? "Deactivate" : "Activate"}
@@ -1620,8 +1681,8 @@ function JobCard({ job, filter, onUpdateJob, onSetJobActive, onSetStatus }: {
         </div>
       )}
 
-      {open && (
-        <div style={{ borderTop: `1px solid ${C.line}`, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      {listOpen && (
+        <div style={{ borderTop: `1px solid ${C.line}`, padding: 16, display: "flex", flexDirection: "column", gap: 12, background: "#f7f8fc" }}>
           {shown.length === 0 ? (
             <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>
               {job.applicants.length === 0 ? "Nobody has applied for this position yet." : `No applicants with the status "${filter}".`}
@@ -1722,7 +1783,6 @@ function EventCard({ event, onAddEventPosition, onUpdateEventPosition, onRemoveE
         <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.15rem, 3.2vw, 1.45rem)", color: C.navy, margin: 0, wordBreak: "break-word" }}>
           {event.name}
         </h3>
-        <ModulePill kind={event.kind} />
         <Pill text={st.text} color={st.color} bg={st.bg} />
       </div>
 
@@ -1938,7 +1998,7 @@ function ApplicantRow({ jobId, applicant, onSetStatus }: {
   };
 
   return (
-    <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: 14, display: "flex", gap: 16, flexWrap: "wrap" }}>
+    <div style={{ background: "white", border: `1.5px solid ${C.line}`, borderLeft: `5px solid ${ss.color}`, borderRadius: 10, padding: 14, display: "flex", gap: 16, flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 260px", minWidth: 0 }}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <span style={{ color: C.navy, fontWeight: 800, wordBreak: "break-word" }}>{applicant.name || "Applicant"}</span>
@@ -1964,9 +2024,9 @@ function ApplicantRow({ jobId, applicant, onSetStatus }: {
         </dl>
       </div>
 
-      <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 10, background: "rgba(26,29,94,0.03)", borderRadius: 8, padding: 12 }}>
         <div>
-          <Label>Status</Label>
+          <Label>Update status</Label>
           <select value={status} onChange={e => setStatus(e.target.value as ApplicationStatus)} style={inputStyle}>
             {APPLICATION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>

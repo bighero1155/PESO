@@ -88,6 +88,10 @@ export interface PositionInput {
 
 export type ReferralStatus = "pending" | "sent" | "failed" | "no-employer";
 
+/** The employer's hiring decision on one application. */
+export type HireStatus = "New" | "Interview" | "Hired" | "Not selected";
+export const HIRE_STATUSES: HireStatus[] = ["New", "Interview", "Hired", "Not selected"];
+
 export interface ApplicationRow {
   id: number;
   jobId: string;
@@ -97,6 +101,10 @@ export interface ApplicationRow {
   error: string | null;
   referredAt: string | null;
   appliedAt: string | null;
+  hireStatus: HireStatus;
+  employerNote: string | null;
+  hireUpdatedAt: string | null;
+  hireUpdatedBy: string | null;
 }
 
 export interface ApplicantRow {
@@ -181,6 +189,7 @@ export interface Filters {
   education: string;
   employment: string;
   referral_status: string;
+  hire_status: string;
   from: string;
   to: string;
 }
@@ -190,6 +199,7 @@ export const EMPTY_FILTERS: Filters = {
   education: "",
   employment: "",
   referral_status: "",
+  hire_status: "",
   from: "",
   to: "",
 };
@@ -208,6 +218,7 @@ export interface Stats {
   pwd: number;
   topPositions: { label: string; count: number }[];
   referralStatus: Record<string, number>;
+  hireStatus: Record<string, number>;
   byDay: Record<string, number>;
 }
 
@@ -315,6 +326,80 @@ export interface EventRegistrant {
   preferredWorkLocation: string;
   languages: string;
   positions: string[];
+}
+
+// ── CDSP (school / institution visits) ───────────────────────────────────────
+
+export type CdspStatus = "pending" | "approved" | "rejected" | "cancelled";
+
+export const CDSP_GROUPS = ["Junior High School", "Senior High School", "College", "Faculty"];
+
+export interface CdspHeadcount {
+  label: string;
+  female: number;
+  male: number;
+}
+
+export interface AdminCdsp {
+  id: number;
+  status: CdspStatus;
+  statusReason: string;
+  institution: string;
+  eventDate: string;          // YYYY-MM-DD
+  timeRange: string;
+  teacherName: string;
+  teacherEmail: string;
+  teacherContact: string;
+  teacherPosition: string;
+  groups: string[];           // groups the teacher asked for
+  headcounts: CdspHeadcount[];// entered counts, or the groups with 0 / 0 until the admin fills them in
+  hasHeadcounts: boolean;
+  topics: string[];
+  photos: string[];           // Google Drive share links
+  submittedAt: string | null;
+  reviewedBy: string;
+  reviewedAt: string | null;
+}
+
+export interface CdspList {
+  activities: AdminCdsp[];
+  counts: Record<CdspStatus, number>;
+  groups: string[];
+}
+
+/** Admin add / edit. Keys match the server (snake_case). */
+export interface CdspInput {
+  institution: string;
+  event_date: string;
+  time_range: string;
+  teacher_name: string;
+  teacher_email: string;
+  teacher_contact: string;
+  teacher_position: string;
+  headcounts: CdspHeadcount[];
+  topics: string[];
+  photos: string[];
+}
+
+export type CdspPeriod = "full" | "am" | "pm";
+
+export interface CdspUnavailable {
+  id: number;
+  date: string;               // YYYY-MM-DD
+  period: CdspPeriod;
+  label: string;
+}
+
+export interface CdspUnavailableInput {
+  date: string;
+  period: CdspPeriod;
+  label: string;
+}
+
+/** approve / reject / cancel: the status is saved even when the email to the teacher fails. */
+export interface CdspStatusResult {
+  success: boolean;
+  emailError?: string;
 }
 
 // ── Session ──────────────────────────────────────────────────────────────────
@@ -471,6 +556,19 @@ export const api = {
     request<{ success: boolean }>("PUT", `/admin/events/${kind}/${id}/positions/${pid}`, body),
   removeEventPosition: (kind: string, id: string, pid: number) =>
     request<{ success: boolean }>("DELETE", `/admin/events/${kind}/${id}/positions/${pid}`),
+  cdspList: (status: string) => request<CdspList>("GET", "/admin/cdsp", undefined, { status }),
+  cdspCreate: (body: CdspInput) => request<{ id: number }>("POST", "/admin/cdsp", body),
+  cdspUpdate: (id: number, body: CdspInput) => request<{ success: boolean }>("PUT", `/admin/cdsp/${id}`, body),
+  cdspApprove: (id: number) => request<CdspStatusResult>("POST", `/admin/cdsp/${id}/approve`),
+  cdspReject: (id: number, reason: string) => request<CdspStatusResult>("POST", `/admin/cdsp/${id}/reject`, { reason }),
+  cdspCancel: (id: number, reason: string) => request<CdspStatusResult>("POST", `/admin/cdsp/${id}/cancel`, { reason }),
+  cdspDelete: (id: number) => request<{ success: boolean }>("DELETE", `/admin/cdsp/${id}`),
+  cdspUnavailable: () => request<{ dates: CdspUnavailable[] }>("GET", "/admin/cdsp/unavailable"),
+  cdspAddUnavailable: (body: CdspUnavailableInput) => request<{ id: number }>("POST", "/admin/cdsp/unavailable", body),
+  cdspUpdateUnavailable: (id: number, body: CdspUnavailableInput) =>
+    request<{ success: boolean }>("PUT", `/admin/cdsp/unavailable/${id}`, body),
+  cdspRemoveUnavailable: (id: number) => request<{ success: boolean }>("DELETE", `/admin/cdsp/unavailable/${id}`),
+
   eventRegistrants: (kind: string, id: string) =>
     request<{ event: { id: string; name: string }; registrants: EventRegistrant[] }>(
       "GET", `/admin/events/${kind}/${id}/registrants`),

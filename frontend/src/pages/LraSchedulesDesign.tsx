@@ -1,8 +1,7 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 import isEmail from "validator/lib/isEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { useEmailVerification } from "../../email/Emailverification";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import {
   LRA_EDUCATION_LEVELS,
@@ -23,11 +22,11 @@ import {
   LRA_OFW_OPTIONS,
   LRA_FOURPS_OPTIONS,
   LRA_LANGUAGE_OPTIONS,
-  LRA_SUBMIT_URL,
-  LRA_ADDRESS_MAX,
-  LRA_CONTACT_MAX,
+  LRA_OTP_URL,
+  useLraVerification,
+  LRA_LIMITS,
+  birthdayBounds,
   isDeadlinePassed,
-  isValidContactNumber,
   formatDeadline,
   getTimeRemaining,
   groupPositionsByCompany,
@@ -52,6 +51,8 @@ export interface LraSchedulesDesignProps {
   formTopRef: React.RefObject<HTMLDivElement | null>;
   emailVerified: boolean;
   returningApplicant: LraReturningApplicant | null;
+  editingDetails: boolean;
+  savedOnly: boolean;
   onUpdateForm: (patch: Partial<LraFormState>) => void;
   onToggleLanguage: (lang: string) => void;
   onSelectLra: (event: LraEvent) => void;
@@ -63,8 +64,10 @@ export interface LraSchedulesDesignProps {
   onNavigateHome: () => void;
   onRegisterAnother: () => void;
   onSubmitReturning: () => void;
-  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
+  onEditDetails: () => void;
 }
+
+// ── Design tokens ─────────────────────────────────────────────────────────────
 
 const COLORS = {
   red:       "#c0151a",
@@ -77,6 +80,7 @@ const COLORS = {
   mutedText: "#9a9ab0",
 };
 
+// Banner colors for events that have no image (cycled by card position).
 const PLACEHOLDER_PALETTE = [
   { bg: "#1a1d5e", accent: "#f5c842" },
   { bg: "#c0151a", accent: "#ffffff" },
@@ -122,16 +126,6 @@ const pageSubtext: React.CSSProperties = {
   maxWidth:     520,
 };
 
-const microLabel: React.CSSProperties = {
-  color:         COLORS.navy,
-  fontSize:      "0.7rem",
-  letterSpacing: 1.5,
-  textTransform: "uppercase",
-  fontWeight:    800,
-  marginBottom:  10,
-};
-
-/** Style for the big red action button, greyed out when disabled. */
 const primaryBtn = (disabled: boolean): React.CSSProperties => ({
   marginTop:     8,
   alignSelf:     "flex-start",
@@ -152,19 +146,23 @@ const primaryBtn = (disabled: boolean): React.CSSProperties => ({
   fontFamily:    "'Source Sans 3', sans-serif",
 });
 
+// ── Responsive CSS ────────────────────────────────────────────────────────────
+
 const RESPONSIVE_CSS = `
   html, body { -webkit-text-size-adjust: 100%; }
   .peso-root img { max-width: 100%; }
   .peso-deadline { max-width: 100%; white-space: normal !important; line-height: 1.4; }
 
+  /* Tablets / large phones */
   @media (max-width: 900px) {
     .peso-root input:not([type="checkbox"]),
     .peso-root select,
     .peso-root textarea {
-      font-size: 16px !important;
+      font-size: 16px !important; /* stops iOS Safari zooming into fields */
     }
   }
 
+  /* Phones */
   @media (max-width: 600px) {
     body { overflow-x: hidden; }
     .peso-header { padding: 10px 14px !important; }
@@ -182,25 +180,12 @@ const RESPONSIVE_CSS = `
   }
 `;
 
-/** Input style with a red border when the field has an error. */
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
 function fieldInputStyle(hasError: boolean): React.CSSProperties {
   return { ...inputStyle, border: hasError ? "1.5px solid #c0151a" : inputBorder };
 }
 
-/** Returns an error message for a bad contact number (same rule as the server), or null. */
-function contactProblem(value: string): string | null {
-  return isValidContactNumber(value.trim()) ? null : "Please enter a valid contact number.";
-}
-
-/** Returns an error message for a bad address (too long or angle brackets), or null. */
-function addressProblem(value: string): string | null {
-  const v = value.trim();
-  if (v.length > LRA_ADDRESS_MAX) return `Address is too long (maximum ${LRA_ADDRESS_MAX} characters).`;
-  if (/[<>]/.test(v)) return "Address contains characters that are not allowed.";
-  return null;
-}
-
-/** Labeled form field wrapper with an optional hint and error message. */
 function Field({
   label, required, hint, style, error, children,
 }: {
@@ -208,6 +193,8 @@ function Field({
   style?: React.CSSProperties; error?: string; children: React.ReactNode;
 }) {
   return (
+    // "peso-field" is only attached when the Field sits in a flex row (i.e. it
+    // has its own flex style), so on phones those rows collapse to one column.
     <div className={style ? "peso-field" : undefined} style={{ minWidth: 0, ...style }}>
       <label style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", columnGap: 10, marginBottom: 6 }}>
         <span style={{ color: COLORS.navy, fontSize: "0.85rem", fontWeight: 700 }}>
@@ -221,7 +208,6 @@ function Field({
   );
 }
 
-/** Red section title with a thin line, used to split the form into parts. */
 function SectionDivider({ title }: { title: string }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "6px 0 -4px" }}>
@@ -231,7 +217,8 @@ function SectionDivider({ title }: { title: string }) {
   );
 }
 
-/** Shows how many words were typed out of the allowed maximum, in red when over the limit. */
+// ── Word counter shown under the typable "please specify" boxes ───────────────
+
 function WordCountHint({ value }: { value: string }) {
   const words = lraCountWords(value);
   const over  = words > LRA_MAX_FREE_TEXT_WORDS || value.length > LRA_MAX_FREE_TEXT_CHARS;
@@ -242,7 +229,6 @@ function WordCountHint({ value }: { value: string }) {
   );
 }
 
-/** Data privacy consent checkbox with its certification text. */
 function ConsentBox({ checked, onChange, highlightError }: {
   checked: boolean; onChange: (v: boolean) => void; highlightError: boolean;
 }) {
@@ -273,6 +259,8 @@ function ConsentBox({ checked, onChange, highlightError }: {
   );
 }
 
+// ── ScrollSelect ──────────────────────────────────────────────────────────────
+
 interface ScrollSelectProps {
   value: string;
   placeholder: string;
@@ -282,7 +270,6 @@ interface ScrollSelectProps {
   visibleRows?: number;
 }
 
-/** Custom scrollable drop-down that supports mouse, touch and keyboard selection. */
 function ScrollSelect({ value, placeholder, options, onChange, hasError = false, visibleRows = 6 }: ScrollSelectProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -387,13 +374,14 @@ function ScrollSelect({ value, placeholder, options, onChange, hasError = false,
   );
 }
 
+// ── DegreeCombobox ────────────────────────────────────────────────────────────
+
 interface DegreeComboboxProps {
   value: string;
   onChange: (value: string) => void;
   hasError?: boolean;
 }
 
-/** Degree/Course picker with a search box and an "Others" option to type your own. */
 function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxProps) {
   const [open, setOpen]       = useState(false);
   const [query, setQuery]     = useState("");
@@ -512,6 +500,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
 
   return (
     <div ref={containerRef} style={{ position: "relative", width: "100%" }}>
+      {/* Trigger */}
       <div
         style={triggerStyle}
         onClick={() => { if (open) { setOpen(false); } else { openPanel(); } }}
@@ -534,6 +523,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
         </span>
       </div>
 
+      {/* Confirmation badge */}
       {hasValue && (
         <p style={{ fontSize: "0.76rem", color: COLORS.greenText, fontWeight: 600, margin: "5px 0 0", display: "flex", alignItems: "center", gap: 5, wordBreak: "break-word" }}>
           <span style={{ width: 7, height: 7, background: COLORS.green, borderRadius: "50%", display: "inline-block", flexShrink: 0 }} />
@@ -541,8 +531,10 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
         </p>
       )}
 
+      {/* Dropdown panel */}
       {open && (
         <div style={panelStyle}>
+          {/* Search */}
           <div style={{ padding: "8px 10px", borderBottom: "1px solid rgba(26,29,94,0.08)" }}>
             <input
               ref={searchRef}
@@ -554,6 +546,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             />
           </div>
 
+          {/* Options list */}
           <div style={{ maxHeight: `min(${ROW_HEIGHT * VISIBLE}px, 40vh)`, overflowY: "auto", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch" }}>
             {filtered.length > 0
               ? filtered.map(d => (
@@ -563,6 +556,7 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
             }
           </div>
 
+          {/* Others / type your own */}
           <div style={{ borderTop: "1.5px dashed rgba(26,29,94,0.12)" }}>
             <button
               type="button"
@@ -581,8 +575,8 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
                   ref={ownInputRef}
                   style={{ ...inputStyle, border: "1.5px solid rgba(192,21,26,0.4)", background: "rgba(192,21,26,0.03)", fontSize: "0.9rem" }}
                   placeholder="e.g. BS Geodetic Engineering"
+                  maxLength={LRA_LIMITS.degree}
                   value={ownText}
-                  maxLength={150}
                   onChange={e => { const val = e.target.value.toUpperCase(); setOwnText(val); onChange(val); }}
                   onKeyDown={e => { if (e.key === "Enter") commitOwn(); }}
                 />
@@ -596,7 +590,8 @@ function DegreeCombobox({ value, onChange, hasError = false }: DegreeComboboxPro
   );
 }
 
-/** One option row of a drop-down list with a hover highlight and a check mark when selected. */
+// ── HoverOption ───────────────────────────────────────────────────────────────
+
 function HoverOption({ label, isSelected, style, onClick }: {
   label: string;
   isSelected: boolean;
@@ -620,6 +615,17 @@ function HoverOption({ label, isSelected, style, onClick }: {
   );
 }
 
+// ── Inline email verification widget ──────────────────────────────────────────
+// Cloudflare Turnstile: "Send Code" and "Resend code" need a fresh Turnstile
+// token. Tokens are single-use, so the widget is reset after every send. The
+// token is forwarded to Apps Script (sendOtp), which verifies it server-side
+// BEFORE rate-limiting or sending any email.
+//
+// When the code is verified, the server may also send back a summary of the
+// applicant's earlier registrations (returningApplicant). It is passed up to
+// the page together with the token (useLraVerification in LraSchedules.tsx).
+
+// Kept outside the component so the widget doesn't re-render on every keystroke.
 const TURNSTILE_OPTIONS = { theme: "light", size: "flexible" } as const;
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
 
@@ -630,7 +636,6 @@ interface InlineEmailVerificationProps {
   onChangeEmail: () => void;
 }
 
-/** Email box with the security check, "Send Code" and 6-digit verification; reports the token and any earlier registrations once verified. */
 function InlineEmailVerification({
   formLabel, otpUrl, onVerified, onChangeEmail,
 }: InlineEmailVerificationProps) {
@@ -639,12 +644,13 @@ function InlineEmailVerification({
   const [cfToken, setCfToken] = useState("");
   const tsRef = useRef<TurnstileInstance>(null);
   const { status, error, token, returningApplicant, cooldown, sendCode, verifyCode } =
-    useEmailVerification<LraReturningApplicant>(otpUrl);
+    useLraVerification(otpUrl);
 
   const emailValid    = isEmail(email.trim());
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
   const showCodeEntry = status === "sent" || status === "verifying";
 
+  // Send/Resend need a valid email AND a fresh Turnstile token.
   const canSend = emailValid && !!cfToken && status !== "sending";
 
   useEffect(() => {
@@ -657,6 +663,7 @@ function InlineEmailVerification({
   const handleSend = () => {
     if (!canSend) return;
     sendCode(email.trim(), formLabel, cfToken);
+    // Turnstile tokens are single-use: clear it and ask for a new one.
     setCfToken("");
     tsRef.current?.reset();
   };
@@ -665,6 +672,7 @@ function InlineEmailVerification({
     if (code.length === 6 && status !== "verifying") verifyCode(email.trim(), code.trim());
   };
 
+  // ── Verified: compact pill, matches the old read-only box ───────────────
   if (status === "verified") {
     return (
       <div
@@ -695,15 +703,16 @@ function InlineEmailVerification({
     );
   }
 
+  // ── Idle / sending / sent / verifying / error: input + inline send/verify ──
   return (
     <div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input
           type="email"
-          maxLength={200}
           inputMode="email"
           autoCapitalize="none"
           autoCorrect="off"
+          maxLength={LRA_LIMITS.email}
           value={email}
           onChange={e => setEmail(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && editingEmail) handleSend(); }}
@@ -736,6 +745,8 @@ function InlineEmailVerification({
         )}
       </div>
 
+      {/* Turnstile: stays mounted in every non-verified state so Resend can
+          get a fresh token too. Managed mode is usually invisible. */}
       <div style={{ marginTop: 10, maxWidth: "100%", overflow: "hidden" }}>
         {TURNSTILE_SITE_KEY ? (
           <Turnstile
@@ -825,7 +836,8 @@ function InlineEmailVerification({
   );
 }
 
-/** Full-screen image viewer that closes on click or the Escape key. */
+// ── Image Lightbox ────────────────────────────────────────────────────────────
+
 function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -898,12 +910,14 @@ function ImageLightbox({ src, alt, onClose }: { src: string; alt: string; onClos
   );
 }
 
-/** Pads a number to two digits for the countdown display. */
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-/** One expandable position row inside an event card, showing education, description and requirements. */
+// ── Positions panel (read-only, used on the event cards) ───────────────────────
+// Collapsible list of the employers and positions the admin entered for a event,
+// grouped by company. Renders nothing when the event has no positions.
+
 function PositionRow({ position }: { position: LraPosition }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetails =
@@ -961,7 +975,6 @@ function PositionRow({ position }: { position: LraPosition }) {
   );
 }
 
-/** Collapsible list of the employers and positions of an event, grouped by company. */
 function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   positions: LraPosition[];
   isMobile: boolean;
@@ -1024,7 +1037,11 @@ function EventPositionsPanel({ positions, isMobile, defaultOpen = false }: {
   );
 }
 
-/** One position row of the blue positions card, expandable to show its details. */
+// ── Available Positions card (blue, read-only) ────────────────────────────────
+// Same look as the blue card on the Jobs page. It only LISTS the positions at
+// the selected event (applicants don't pick any). On desktop it sits beside the
+// form (sticky). On phones it sits above the form and can be collapsed.
+
 function PositionInfoRow({ position, venue }: { position: LraPosition; venue: string }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetails =
@@ -1094,7 +1111,6 @@ function PositionInfoRow({ position, venue }: { position: LraPosition; venue: st
   );
 }
 
-/** Blue read-only card that lists and searches the positions offered at the selected event. */
 function AvailablePositionsCard({ positions, venue, isMobile }: {
   positions: LraPosition[];
   venue: string;
@@ -1133,6 +1149,7 @@ function AvailablePositionsCard({ positions, venue, isMobile }: {
 
   return (
     <div style={{ flex: isMobile ? "none" : "0 0 38%", order: isMobile ? 1 : 2, minWidth: 0 }}>
+      {/* top: 82 keeps the sticky card clear of the fixed 58px navbar. */}
       <div style={{ position: isMobile ? "static" : "sticky", top: 82 }}>
         <div style={{ background: COLORS.navy, borderRadius: 14, overflow: "hidden", boxShadow: "0 8px 32px rgba(26,29,94,0.18)" }}>
           <div style={{ padding: isMobile && !showBody ? "16px 20px" : isMobile ? "18px 20px 16px" : "24px 24px 20px" }}>
@@ -1203,7 +1220,8 @@ function AvailablePositionsCard({ positions, venue, isMobile }: {
   );
 }
 
-/** Live countdown badge showing the time left before registration closes. */
+// ── Deadline badge (header, shown once a event is selected) ────────────────────
+
 function DeadlineBadge({ deadline }: { deadline: string }) {
   const [time, setTime] = useState(() => getTimeRemaining(deadline));
 
@@ -1236,7 +1254,7 @@ function DeadlineBadge({ deadline }: { deadline: string }) {
     );
   }
 
-  const urgent = time.totalMs < 1000 * 60 * 60 * 24;
+  const urgent = time.totalMs < 1000 * 60 * 60 * 24; // under 24h left
 
   const countdownStr = `${time.days > 0 ? `${time.days}d ` : ""}${pad2(time.hours)}:${pad2(time.minutes)}:${pad2(time.seconds)}`;
 
@@ -1262,7 +1280,8 @@ function DeadlineBadge({ deadline }: { deadline: string }) {
   );
 }
 
-/** Screen that loads and lists the open LRA events as cards, with loading, error and empty states. */
+// ── LRA Selection Screen ─────────────────────────────────────────────────
+
 function LraSelectionScreen({
   events,
   eventsStatus,
@@ -1319,6 +1338,7 @@ function LraSelectionScreen({
         </>
       )}
 
+      {/* Cards grid: ~340px cards, centered; a single event is centered and a bit larger */}
       {eventsStatus === "ready" && events.length > 0 && (
         <div style={{
           display:             "grid",
@@ -1345,6 +1365,7 @@ function LraSelectionScreen({
         </div>
       )}
 
+      {/* Full-image lightbox */}
       {lightboxEvent?.image && (
         <ImageLightbox
           src={lightboxEvent.image}
@@ -1356,7 +1377,6 @@ function LraSelectionScreen({
   );
 }
 
-/** One event card with its image, schedule, deadline, positions and the Register button. */
 function LraEventCard({ event, index, isMobile, single = false, onSelect, onViewImage }: {
   event: LraEvent;
   index: number;
@@ -1392,6 +1412,7 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
+      {/* Image / Placeholder banner */}
       <div
         style={{ position: "relative", height: isMobile ? 170 : single ? 240 : 190, overflow: "hidden", background: "rgba(26,29,94,0.04)", cursor: canExpand ? "zoom-in" : "default" }}
         onClick={() => { if (canExpand) onViewImage(); }}
@@ -1424,6 +1445,7 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
           />
         )}
 
+        {/* Placeholder shows by default until the real image finishes loading, or permanently if it fails/doesn't exist */}
         {(!showImage || !imageLoaded) && (
           <div style={{ position: "absolute", inset: 0, width: "100%", height: "100%", background: placeholder.bg, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 10 }}>
             <img src={pesoLogo} alt="PESO" style={{ width: 54, height: 54, objectFit: "contain", opacity: 0.7, filter: "brightness(0) invert(1)" }} />
@@ -1431,16 +1453,19 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
           </div>
         )}
 
+        {/* Gradient overlay, only once the real image is actually showing */}
         {canExpand && (
           <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 70, background: "linear-gradient(to top, rgba(0,0,0,0.45), transparent)", pointerEvents: "none" }} />
         )}
 
+        {/* Closed ribbon */}
         {closed && (
           <div style={{ position: "absolute", top: 12, left: 12, background: COLORS.red, color: "white", fontWeight: 800, fontSize: "0.68rem", letterSpacing: 2, textTransform: "uppercase", padding: "5px 10px", borderRadius: 6, pointerEvents: "none" }}>
             Registration Closed
           </div>
         )}
 
+        {/* Expand hint */}
         {canExpand && (
           <div
             style={{
@@ -1466,11 +1491,13 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
         )}
       </div>
 
+      {/* Card body */}
       <div style={{ padding: isMobile ? "18px 16px 20px" : single ? "22px 26px 24px" : "18px 20px 20px" }}>
         <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: single && !isMobile ? "1.35rem" : "1.15rem", color: COLORS.navy, margin: "0 0 8px", lineHeight: 1.3, wordBreak: "break-word" }}>
           {event.name}
         </h3>
 
+        {/* Date / Time / Venue info */}
         <div style={{ display: "flex", flexDirection: "column", gap: 5, marginBottom: 10 }}>
           <span style={{ fontSize: "0.84rem", color: COLORS.bodyText }}>
             📅 {event.date} &nbsp;·&nbsp; 🕗 {event.time}
@@ -1480,6 +1507,7 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
           </span>
         </div>
 
+        {/* This event's own registration deadline */}
         {event.deadline && (
           <p style={{ margin: "0 0 12px", fontSize: "0.78rem", fontWeight: 700, color: closed ? COLORS.red : "#8a6a00" }}>
             ⏰ {closed ? `Registration closed on ${formatDeadline(event.deadline)}` : `Registration closes ${formatDeadline(event.deadline)}`}
@@ -1487,6 +1515,7 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
         )}
         {!event.deadline && <div style={{ height: 4 }} />}
 
+        {/* Employers & positions the admin listed for this event */}
         <EventPositionsPanel positions={event.positions} isMobile={isMobile} />
 
         <button
@@ -1503,13 +1532,18 @@ function LraEventCard({ event, index, isMobile, single = false, onSelect, onView
   );
 }
 
-/** Confirmation page shown after a registration, with the event details and a "register for another" button for returning applicants. */
-function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegisterAnother }: {
+// ── Success page ──────────────────────────────────────────────────────────────
+// Used for both new and returning applicants. A returning applicant also gets
+// a "Register for another recruitment activity" button.
+
+function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly, onRegisterAnother, onEditDetails }: {
   form: LraFormState;
   firstName: string;
   isMobile: boolean;
   canRegisterAnother: boolean;
+  savedOnly: boolean;
   onRegisterAnother: () => void;
+  onEditDetails: () => void;
 }) {
 
   return (
@@ -1517,24 +1551,33 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
       <div style={{ background: "white", borderRadius: isMobile ? 16 : 20, boxShadow: "0 20px 64px rgba(26,29,94,0.14)", padding: isMobile ? "28px 18px" : "64px 76px", maxWidth: 1280, width: "100%", animation: "fadeUp 0.4s ease both" }}>
         <div style={{ display: "flex", gap: isMobile ? 28 : 64, flexWrap: "wrap", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "center" : "flex-start" }}>
 
+          {/* Left: logo + greeting */}
           <div style={{ flex: isMobile ? "none" : "0 0 360px", textAlign: isMobile ? "center" : "left", display: "flex", flexDirection: "column", alignItems: isMobile ? "center" : "flex-start", maxWidth: "100%" }}>
             <img src={pesoLogo} alt="PESO" style={{ width: isMobile ? 120 : 300, height: isMobile ? 120 : 300, objectFit: "contain", marginBottom: isMobile ? 16 : 24 }} />
-            <h1 style={{ ...pageHeading, fontSize: isMobile ? "1.6rem" : "2.4rem", marginBottom: 16, wordBreak: "break-word" }}>You're registered, {firstName}!</h1>
+            <h1 style={{ ...pageHeading, fontSize: isMobile ? "1.6rem" : "2.4rem", marginBottom: 16, wordBreak: "break-word" }}>
+              {savedOnly ? `Your details were updated, ${firstName}!` : `You're registered, ${firstName}!`}
+            </h1>
             <p style={{ color: COLORS.bodyText, fontSize: isMobile ? "0.92rem" : "1.05rem", lineHeight: 1.7, margin: 0, wordBreak: "break-word" }}>
-              Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.
+              {savedOnly
+                ? "Your registration for this recruitment activity is unchanged."
+                : <>Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.</>}
             </p>
           </div>
 
+          {/* Right: summary + reminders.
+              In the stacked (mobile) layout the flex-basis would act as a MIN HEIGHT,
+              so it's only applied on desktop. */}
           <div style={{ flex: isMobile ? "none" : "1 1 440px", width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: isMobile ? 18 : 26 }}>
 
+            {/* Registration summary */}
             <div style={{ background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.09)", borderRadius: 14, padding: isMobile ? "18px 16px" : "26px 30px", textAlign: "left" }}>
               <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.navy, marginBottom: 18 }}>Event Details:</p>
               <div style={{ display: "flex", flexDirection: "column", gap: 13 }}>
                 {([
                   ["Recruitment Activity", form.lraName],
-                  ["Date",                 form.lraDate],
-                  ["Time",                 form.lraTime],
-                  ["Venue",                form.lraVenue],
+                  ["Date",     form.lraDate],
+                  ["Time",     form.lraTime],
+                  ["Venue",    form.lraVenue],
                 ] as [string, string][]).map(([label, value]) => (
                   <div key={label} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "2px 12px", fontSize: isMobile ? "0.9rem" : "1rem" }}>
                     <span style={{ color: COLORS.mutedText, flexShrink: 0 }}>{label}</span>
@@ -1544,6 +1587,7 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
               </div>
             </div>
 
+            {/* Reminder box */}
             <div style={{ background: "rgba(245,200,66,0.10)", border: "1.5px solid rgba(245,200,66,0.35)", borderRadius: 14, padding: isMobile ? "16px 16px" : "24px 30px", textAlign: "left" }}>
               <p style={{ fontSize: "0.78rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: "#8a6a00", marginBottom: 14 }}>Important Reminder:</p>
               <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1557,6 +1601,13 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
 
             {canRegisterAnother && (
               <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={onEditDetails}
+                  style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
+                >
+                  ✏️ Edit my details
+                </button>
                 <button
                   type="button"
                   onClick={onRegisterAnother}
@@ -1573,7 +1624,10 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, onRegister
   );
 }
 
-/** Top block of the form and welcome-back view: back button, "Registering for" badge, event details and the closed notice. */
+// ── Event header block (shared by the new-applicant form and the returning view) ──
+// Back button, "Registering for" badge, event details strip, and the "closed"
+// notice. Renders the same in both modes.
+
 function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
   isMobile: boolean;
   form: LraFormState;
@@ -1582,6 +1636,7 @@ function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
 }) {
   return (
     <>
+      {/* Back to event selection */}
       <button
         onClick={onBackToEvents}
         style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, padding: "10px 14px", minHeight: 40, borderRadius: 7, fontWeight: 700, fontSize: "0.82rem", fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.15s", marginBottom: 20 }}
@@ -1591,17 +1646,20 @@ function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
         ← Change Activity
       </button>
 
+      {/* Selected event badge */}
       <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(26,29,94,0.05)", border: "1.5px solid rgba(26,29,94,0.12)", borderRadius: 99, padding: "5px 14px", marginBottom: 18, maxWidth: "100%", width: "fit-content" }}>
         <span style={{ fontSize: "0.68rem", fontWeight: 800, letterSpacing: 2, textTransform: "uppercase", color: COLORS.red, flexShrink: 0 }}>Registering for</span>
         <span style={{ fontSize: "0.88rem", fontWeight: 700, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{form.lraName}</span>
       </div>
 
+      {/* Event details strip */}
       <div style={{ display: "flex", gap: isMobile ? "6px 14px" : 20, flexWrap: "wrap", marginBottom: 14, padding: isMobile ? "10px 14px" : "12px 16px", background: "rgba(26,29,94,0.03)", border: "1.5px solid rgba(26,29,94,0.08)", borderRadius: 10 }}>
         <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>📅 <strong style={{ color: COLORS.navy }}>{form.lraDate}</strong></span>
         <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText }}>🕗 <strong style={{ color: COLORS.navy }}>{form.lraTime}</strong></span>
         <span style={{ fontSize: isMobile ? "0.78rem" : "0.83rem", color: COLORS.bodyText, minWidth: 0, wordBreak: "break-word" }}>📍 <strong style={{ color: COLORS.navy }}>{form.lraVenue}</strong></span>
       </div>
 
+      {/* Closed while the form was open */}
       {closedDeadline && (
         <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", marginBottom: 20 }}>
           <p style={{ color: COLORS.red, fontSize: "0.88rem", fontWeight: 700, margin: 0 }}>
@@ -1613,333 +1671,6 @@ function EventHeader({ isMobile, form, closedDeadline, onBackToEvents }: {
   );
 }
 
-interface ReturningApplicantViewProps {
-  applicant: LraReturningApplicant;
-  email: string;
-  isMobile: boolean;
-  form: LraFormState;
-  closedDeadline: string | null;
-  selectedClosed: boolean;
-  submitting: boolean;
-  submitError: string | null;
-  onUpdateForm: (patch: Partial<LraFormState>) => void;
-  onBackToEvents: () => void;
-  onChangeEmail: () => void;
-  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
-  onSubmitReturning: () => void;
-}
-
-/** "Welcome back" view for an email that already has registrations: summary, past events and the one-click registration for the selected event. */
-function ReturningApplicantView({
-  applicant, email, isMobile, form, closedDeadline, selectedClosed, submitting, submitError,
-  onUpdateForm, onBackToEvents, onChangeEmail, onUpdateDetails, onSubmitReturning,
-}: ReturningApplicantViewProps) {
-
-  const alreadyRegistered = applicant.registeredEventIds.includes(form.lraId);
-  const submitDisabled    = submitting || !form.consentGiven || selectedClosed || alreadyRegistered;
-
-  const cardStyle: React.CSSProperties = {
-    background:   "white",
-    borderRadius: isMobile ? 12 : 14,
-    boxShadow:    "0 8px 32px rgba(26,29,94,0.08)",
-    padding:      isMobile ? "18px 16px" : "32px 36px",
-    animation:    "slideIn 0.3s ease both",
-  };
-
-  const subHeading: React.CSSProperties = { ...pageHeading, fontSize: "clamp(1.3rem, 3.5vw, 1.7rem)" };
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: isMobile ? 18 : 24 }}>
-
-      <div className="peso-card" style={cardStyle}>
-        <EventHeader isMobile={isMobile} form={form} closedDeadline={closedDeadline} onBackToEvents={onBackToEvents} />
-      </div>
-
-      <ApplicantSummaryCard
-        applicant={applicant}
-        email={email}
-        isMobile={isMobile}
-        onChangeEmail={onChangeEmail}
-        onUpdateDetails={onUpdateDetails}
-      />
-
-      <div className="peso-card" style={cardStyle}>
-        <span style={labelCaps}>Your Registrations</span>
-        <h2 style={subHeading}>Recruitment activities you've registered for</h2>
-        {applicant.registrations.length === 0 ? (
-          <p style={{ color: COLORS.mutedText, fontSize: "0.88rem", margin: 0 }}>No registrations recorded yet.</p>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 14 }}>
-            {applicant.registrations.map((r, i) => (
-              <RegistrationRow key={`${r.eventName}-${i}`} eventName={r.eventName} date={r.date} time={r.time} venue={r.venue} />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="peso-card" style={cardStyle}>
-        <span style={labelCaps}>{alreadyRegistered ? "Registration Status" : "Register Now"}</span>
-        <h2 style={subHeading}>{form.lraName}</h2>
-
-        {alreadyRegistered ? (
-          <div style={{ marginTop: 12 }}>
-            <div style={{ background: "rgba(63,174,90,0.07)", border: "1.5px solid rgba(63,174,90,0.3)", borderRadius: 10, padding: "16px 18px", animation: "fadeUp 0.25s ease both" }}>
-              <p style={{ color: COLORS.greenText, fontWeight: 800, fontSize: "0.95rem", margin: "0 0 6px" }}>
-                ✅ You're already registered for this recruitment activity.
-              </p>
-              <p style={{ color: COLORS.bodyText, fontSize: "0.88rem", lineHeight: 1.6, margin: 0 }}>
-                Your confirmation was sent to your email. Please take a screenshot of it and present it at the
-                registration area on the day of the recruitment activity.
-              </p>
-            </div>
-            <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 16 }}>
-              <button
-                type="button"
-                onClick={onBackToEvents}
-                style={{ background: "transparent", border: "1.5px solid rgba(26,29,94,0.15)", color: COLORS.navy, cursor: "pointer", padding: "12px 22px", minHeight: 46, borderRadius: 8, fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Source Sans 3', sans-serif" }}
-              >
-                ← Choose another activity
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <p style={{ ...pageSubtext, marginBottom: 20 }}>
-              You don't need to fill out the form again. We'll use the details already on file.
-              Review your contact number and address above, then confirm below.
-            </p>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-              <SectionDivider title="Data Privacy Consent" />
-
-              <ConsentBox
-                checked={form.consentGiven}
-                onChange={checked => onUpdateForm({ consentGiven: checked })}
-                highlightError={false}
-              />
-
-              {submitError && (
-                <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px", animation: "fadeUp 0.25s ease both" }}>
-                  <p style={{ color: COLORS.red, fontSize: "0.85rem", margin: 0, wordBreak: "break-word" }}>⚠️ {submitError}</p>
-                </div>
-              )}
-
-              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-                <button
-                  type="button"
-                  onClick={onSubmitReturning}
-                  disabled={submitDisabled}
-                  style={{ ...primaryBtn(submitDisabled), justifyContent: "center" }}
-                  onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
-                  onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
-                >
-                  {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
-                  {submitting ? "Registering…" : "Register for this activity"}
-                </button>
-              </div>
-
-              {!form.consentGiven && !selectedClosed && (
-                <p style={{ color: COLORS.mutedText, fontSize: "0.8rem", marginTop: -4, marginBottom: 0 }}>
-                  Please agree to the Data Privacy Consent above to enable registration.
-                </p>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Summary card for a returning applicant with an inline editor for the contact number and address. */
-function ApplicantSummaryCard({
-  applicant, email, isMobile, onChangeEmail, onUpdateDetails,
-}: {
-  applicant: LraReturningApplicant;
-  email: string;
-  isMobile: boolean;
-  onChangeEmail: () => void;
-  onUpdateDetails: (patch: { contact?: string; address?: string }) => Promise<{ success: boolean; error?: string }>;
-}) {
-  const [editing, setEditing]     = useState(false);
-  const [contact, setContact]     = useState("");
-  const [address, setAddress]     = useState("");
-  const [saving, setSaving]       = useState(false);
-  const [err, setErr]             = useState<string | null>(null);
-  const [savedNote, setSavedNote] = useState(false);
-
-  const contactTrimmed = contact.trim();
-  const addressTrimmed = address.trim();
-  const contactBad = contactTrimmed ? contactProblem(contactTrimmed) : null;
-  const addressBad = addressTrimmed ? addressProblem(addressTrimmed) : null;
-
-  const startEdit = () => {
-    setEditing(true);
-    setErr(null);
-    setSavedNote(false);
-  };
-
-  const cancelEdit = () => {
-    setEditing(false);
-    setContact("");
-    setAddress("");
-    setErr(null);
-  };
-
-  const save = async () => {
-    if (saving) return;
-    if (!contactTrimmed && !addressTrimmed) {
-      setErr("Enter a new contact number or address to update.");
-      return;
-    }
-    if (contactBad) { setErr(contactBad); return; }
-    if (addressBad) { setErr(addressBad); return; }
-
-    setSaving(true);
-    setErr(null);
-    try {
-      const patch: { contact?: string; address?: string } = {};
-      if (contactTrimmed) patch.contact = contactTrimmed;
-      if (addressTrimmed) patch.address = addressTrimmed;
-      const res = await onUpdateDetails(patch);
-      if (res.success) {
-        setEditing(false);
-        setContact("");
-        setAddress("");
-        setSavedNote(true);
-      } else {
-        setErr(res.error || "We couldn't update your details. Please try again.");
-      }
-    } catch {
-      setErr("We couldn't update your details. Please try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const smallBtn = (primary: boolean, disabled = false): React.CSSProperties => ({
-    background:   disabled ? "#ccc" : primary ? COLORS.red : "transparent",
-    color:        primary ? "white" : COLORS.navy,
-    border:       primary ? "none" : "1.5px solid rgba(26,29,94,0.15)",
-    padding:      "0 18px",
-    minHeight:    40,
-    borderRadius: 7,
-    fontWeight:   700,
-    fontSize:     "0.82rem",
-    cursor:       disabled ? "not-allowed" : "pointer",
-    fontFamily:   "'Source Sans 3', sans-serif",
-  });
-
-  return (
-    <div style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", overflow: "hidden", animation: "slideIn 0.3s ease both" }}>
-      <div style={{ background: COLORS.navy, padding: isMobile ? "20px 20px 18px" : "26px 36px 22px" }}>
-        <span style={{ display: "inline-block", fontSize: "0.7rem", fontWeight: 700, letterSpacing: 3, textTransform: "uppercase", color: COLORS.gold, marginBottom: 6 }}>
-          Welcome Back
-        </span>
-        <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.4rem, 4vw, 1.9rem)", color: "white", lineHeight: 1.2, margin: "0 0 10px", wordBreak: "break-word" }}>
-          {applicant.name || "Applicant"}
-        </h1>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <span style={{ color: "rgba(255,255,255,0.85)", fontSize: "0.85rem", fontWeight: 600, wordBreak: "break-all", minWidth: 0 }}>
-            ✓ {email}
-          </span>
-          <button
-            type="button"
-            onClick={onChangeEmail}
-            style={{ background: "transparent", border: "none", color: COLORS.gold, fontWeight: 700, fontSize: "0.8rem", cursor: "pointer", padding: "6px 2px", fontFamily: "'Source Sans 3', sans-serif" }}
-          >
-            Use a different email
-          </button>
-        </div>
-      </div>
-
-      <div style={{ padding: isMobile ? "20px 20px 24px" : "26px 36px 30px" }}>
-        <p style={{ color: COLORS.bodyText, fontSize: "0.9rem", lineHeight: 1.65, margin: "0 0 20px" }}>
-          We found your earlier registration. Here's what we have on file.
-        </p>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "16px 24px" }}>
-          <SummaryItem label="Preferred occupation" value={applicant.preferredOccupation || "—"} />
-          <SummaryItem label="Highest education" value={applicant.education || "—"} />
-          <SummaryItem label="Contact number" value={applicant.contactMasked || "—"} />
-          <div style={{ minWidth: 0, gridColumn: "1 / -1" }}>
-            <SummaryItem label="Address" value={applicant.address || "—"} />
-          </div>
-        </div>
-
-        <div style={{ borderTop: "1px solid rgba(26,29,94,0.08)", marginTop: 22, paddingTop: 18 }}>
-          {!editing ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-              <button type="button" onClick={startEdit} style={{ ...smallBtn(false), display: "flex", alignItems: "center", gap: 6 }}>
-                ✏️ Update contact number or address
-              </button>
-              {savedNote && (
-                <span style={{ color: COLORS.greenText, fontSize: "0.82rem", fontWeight: 700 }}>
-                  ✓ Details updated. Future registrations will use the new details.
-                </span>
-              )}
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, animation: "expandDown 0.18s ease both" }}>
-              <p style={{ color: COLORS.bodyText, fontSize: "0.82rem", margin: 0, lineHeight: 1.55 }}>
-                Fill in only what you want to change.
-              </p>
-              <Field label="New contact number" hint="Leave blank to keep the current one" error={contactBad ?? undefined}>
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  maxLength={LRA_CONTACT_MAX}
-                  style={fieldInputStyle(!!contactBad)}
-                  value={contact}
-                  onChange={e => setContact(e.target.value)}
-                  placeholder="09XXXXXXXXX"
-                />
-              </Field>
-              <Field
-                label="New address"
-                hint="Leave blank to keep the current one"
-                error={addressBad ?? undefined}
-              >
-                <input
-                  autoComplete="street-address"
-                  maxLength={LRA_ADDRESS_MAX}
-                  style={fieldInputStyle(!!addressBad)}
-                  value={address}
-                  onChange={e => setAddress(e.target.value.toUpperCase())}
-                  placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
-                />
-              </Field>
-
-              {err && <p style={{ color: COLORS.red, fontSize: "0.82rem", fontWeight: 600, margin: 0 }}>⚠️ {err}</p>}
-
-              <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                <button type="button" onClick={save} disabled={saving} style={smallBtn(true, saving)}>
-                  {saving ? "Saving…" : "Save changes"}
-                </button>
-                <button type="button" onClick={cancelEdit} disabled={saving} style={smallBtn(false)}>
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Small label and value pair used in the applicant summary. */
-function SummaryItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ minWidth: 0 }}>
-      <p style={{ ...microLabel, color: COLORS.mutedText, marginBottom: 4 }}>{label}</p>
-      <p style={{ color: COLORS.navy, fontWeight: 700, fontSize: "0.92rem", margin: 0, wordBreak: "break-word" }}>{value}</p>
-    </div>
-  );
-}
-
-/** One row of the "already registered" list with the event name, schedule and a Registered badge. */
 function RegistrationRow({ eventName, date, time, venue }: { eventName: string; date: string; time: string; venue: string }) {
   const subline = [date, time, venue].filter(Boolean).join(" • ");
 
@@ -1958,14 +1689,18 @@ function RegistrationRow({ eventName, date, time, venue }: { eventName: string; 
   );
 }
 
-/** Main LRA page: event selection, the new-applicant form (with the employed and unemployed sections), the welcome-back view, and the success page. */
+// ── Root ──────────────────────────────────────────────────────────────────────
+
 export default function LraSchedulesDesign({
   form, events, eventsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, returningApplicant, onUpdateForm, onToggleLanguage,
+  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, onUpdateForm, onToggleLanguage,
   onSelectLra, onBackToEvents, onReloadEvents, onEmailVerified, onChangeEmail, onSubmit,
-  onRegisterAnother, onSubmitReturning, onUpdateDetails,
+  onRegisterAnother, onSubmitReturning, onEditDetails,
 }: LraSchedulesDesignProps) {
 
+  // Bumped whenever "Change email" is clicked, to force a fresh
+  // InlineEmailVerification instance (and thus a fresh useLraVerification
+  // hook) back at idle — the hook itself has no reset function.
   const [emailWidgetKey, setEmailWidgetKey] = useState(0);
 
   const handleEmailChangeClick = () => {
@@ -1976,9 +1711,12 @@ export default function LraSchedulesDesign({
   const hasIssue = (...exactMessages: string[]) =>
     exactMessages.some(msg => issues.includes(msg));
 
+  // First issue whose text starts with any of the given prefixes (or undefined).
+  // Used for the employment fields, which can fail in more than one way.
   const firstIssue = (...prefixes: string[]) =>
     issues.find(i => prefixes.some(p => i.startsWith(p)));
 
+  // Employment sub-questions (messages come from the validation in LraSchedules.tsx).
   const employmentTypeIssue   = firstIssue("Please select your type of employment");
   const employmentDetailIssue = firstIssue("Employment details");
   const monthsIssue           = firstIssue("Months looking for work");
@@ -1992,6 +1730,8 @@ export default function LraSchedulesDesign({
   const unemployedNeedsDetail = LRA_UNEMPLOYED_NEEDS_DETAIL.includes(form.unemployedReason);
   const isAbroad              = form.unemployedReason === LRA_UNEMPLOYED_ABROAD;
 
+  // Changing the status clears the answers that belonged to the other status,
+  // so stale values are never sent.
   const handleEmploymentStatusChange = (value: string) => {
     onUpdateForm({
       employmentStatus: value,
@@ -2003,6 +1743,8 @@ export default function LraSchedulesDesign({
     });
   };
 
+  // Typed details: uppercase like the rest of the form, and "<" / ">" are removed
+  // because the server refuses them.
   const cleanDetail = (value: string) => value.toUpperCase().replace(/[<>]/g, "");
 
   const detailTextareaStyle = (hasError: boolean): React.CSSProperties => ({
@@ -2023,23 +1765,21 @@ export default function LraSchedulesDesign({
     animation: "expandDown 0.18s ease both",
   };
 
-  const todayManila = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
-  const birthdayMax = `${Number(todayManila.slice(0, 4)) - 15}${todayManila.slice(4)}`;
-  const birthdayMin = `${Number(todayManila.slice(0, 4)) - 100}${todayManila.slice(4)}`;
-
-  const birthdayIssue = issues.find(i =>
-    i === "Birthday is required." || i === "Birthday is not a valid date." ||
-    i === "Birthday can't be in the future." || i.startsWith("Applicants must be at least")
-  );
-
-  const lraSelected   = !!form.lraId;
-  const selectedEvent = events.find(e => e.id === form.lraId);
+  const lraSelected  = !!form.lraId;
+  const selectedEvent  = events.find(f => f.id === form.lraId);
   const selectedClosed = !!selectedEvent && isDeadlinePassed(selectedEvent.deadline);
   const eventHasPositions = !!selectedEvent && selectedEvent.positions.length > 0;
   const closedDeadline = selectedClosed && selectedEvent?.deadline ? selectedEvent.deadline : null;
 
-  const submitDisabled = submitting || !form.consentGiven || !emailVerified || selectedClosed;
+  // A returning person who is already registered for this event sees the confirmation page,
+  // with "Edit my details" to open the (prefilled) form again.
+  const alreadyHere = !!returningApplicant && returningApplicant.registeredEventIds.includes(form.lraId);
+  const showSuccess = submitSuccess || (alreadyHere && !editingDetails);
+
+  // After the deadline, new registrations are closed but an existing one can still be edited.
+  const submitDisabled = submitting || !form.consentGiven || !emailVerified || (selectedClosed && !alreadyHere);
   const consentError   = attempted && !form.consentGiven;
+  const birthdayRange  = birthdayBounds();
 
   const educationOptions = LRA_EDUCATION_LEVELS.map(lvl => ({
     value: lvl.label,
@@ -2054,21 +1794,27 @@ export default function LraSchedulesDesign({
     <>
       <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet" />
       <style>{`
-        @keyframes fadeUp     { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes slideIn    { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes spin       { to { transform:rotate(360deg); } }
+        @keyframes fadeUp    { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes slideIn   { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes spin      { to { transform:rotate(360deg); } }
         @keyframes expandDown { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes fadeIn     { from { opacity:0; } to { opacity:1; } }
-        @keyframes popIn      { from { opacity:0; transform:scale(0.96); } to { opacity:1; transform:scale(1); } }
+        @keyframes fadeIn    { from { opacity:0; } to { opacity:1; } }
+        @keyframes popIn     { from { opacity:0; transform:scale(0.96); } to { opacity:1; transform:scale(1); } }
         * { box-sizing:border-box; }
         body { font-family:'Source Sans 3',sans-serif; background:#fdf8f0; }
         ${RESPONSIVE_CSS}
       `}</style>
 
+      {/* Shared site navbar (fixed, 58px tall). The root div below adds 58px
+          of top padding so nothing hides behind it. */}
       <PesoNavbar />
 
       <div className="peso-root" style={{ minHeight: "100vh", background: "#fdf8f0", padding: "58px 0 80px" }}>
 
+        {/* ── Sub-bar ──
+            The logo/home button moved into PesoNavbar, so this is now a navy
+            strip under it with the page title, the selected event, and the
+            deadline countdown. */}
         <header className="peso-header" style={{ background: COLORS.navy, padding: isMobile ? "10px 14px" : "10px 24px" }}>
           <div style={{ maxWidth: 1180, margin: "0 auto", display: "flex", alignItems: "center", gap: isMobile ? 8 : 12, minHeight: 34, flexWrap: "wrap" }}>
             {!isMobile ? (
@@ -2086,26 +1832,30 @@ export default function LraSchedulesDesign({
                 LRA Pre-Registration{lraSelected ? ` · ${form.lraName}` : ""}
               </span>
             )}
-            {lraSelected && returningApplicant && !submitSuccess && (
+            {lraSelected && returningApplicant && !showSuccess && (
               <span style={{ marginLeft: isMobile ? 0 : "auto", fontSize: "0.75rem", fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: COLORS.navy, background: COLORS.gold, padding: "4px 12px", borderRadius: 99, whiteSpace: "nowrap" }}>
                 Returning Applicant
               </span>
             )}
           </div>
-          {lraSelected && !submitSuccess && selectedEvent?.deadline && (
+          {/* Each event has its own deadline, so the countdown only shows once one is picked */}
+          {lraSelected && !showSuccess && selectedEvent?.deadline && (
             <div style={{ maxWidth: 1180, margin: "0 auto", marginTop: 8 }}>
               <DeadlineBadge deadline={selectedEvent.deadline} />
             </div>
           )}
         </header>
 
-        {submitSuccess ? (
+        {/* ── Body ── */}
+        {showSuccess ? (
           <SuccessPage
             form={form}
             firstName={successFirstName}
             isMobile={isMobile}
             canRegisterAnother={!!returningApplicant}
+            savedOnly={savedOnly}
             onRegisterAnother={onRegisterAnother}
+            onEditDetails={onEditDetails}
           />
         ) : !lraSelected ? (
           <LraSelectionScreen
@@ -2118,31 +1868,34 @@ export default function LraSchedulesDesign({
         ) : (
           <div style={{ maxWidth: eventHasPositions ? 1180 : 860, margin: "0 auto", padding: isMobile ? "20px 14px 0" : "40px 24px 0" }}>
 
+            {/* ── Form (new applicant) or Welcome-back view (returning applicant) ── */}
             <div
               ref={formTopRef}
               style={{ display: "flex", gap: isMobile ? 18 : 28, flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "stretch" : "flex-start", scrollMarginTop: 80 }}
             >
               <div style={{ flex: isMobile ? "none" : "1 1 0%", order: isMobile ? 2 : 1, minWidth: 0 }}>
-              {returningApplicant ? (
-                <ReturningApplicantView
-                  applicant={returningApplicant}
-                  email={form.email}
-                  isMobile={isMobile}
-                  form={form}
-                  closedDeadline={closedDeadline}
-                  selectedClosed={selectedClosed}
-                  submitting={submitting}
-                  submitError={submitError}
-                  onUpdateForm={onUpdateForm}
-                  onBackToEvents={onBackToEvents}
-                  onChangeEmail={handleEmailChangeClick}
-                  onUpdateDetails={onUpdateDetails}
-                  onSubmitReturning={onSubmitReturning}
-                />
-              ) : (
               <div className="peso-card" style={{ background: "white", borderRadius: isMobile ? 12 : 14, boxShadow: "0 8px 32px rgba(26,29,94,0.08)", padding: isMobile ? "18px 16px" : "32px 36px", animation: "slideIn 0.3s ease both" }}>
 
                 <EventHeader isMobile={isMobile} form={form} closedDeadline={closedDeadline} onBackToEvents={onBackToEvents} />
+
+                {returningApplicant && (
+                  <div style={{ background: "rgba(245,200,66,0.10)", border: "1.5px solid rgba(245,200,66,0.35)", borderRadius: 12, padding: isMobile ? "14px" : "18px 22px", marginBottom: 22, animation: "fadeUp 0.25s ease both" }}>
+                    <p style={{ margin: "0 0 6px", fontWeight: 800, color: COLORS.navy, fontSize: "0.95rem" }}>
+                      Welcome back, {returningApplicant.name || "Applicant"}!
+                    </p>
+                    <p style={{ margin: 0, color: COLORS.bodyText, fontSize: "0.86rem", lineHeight: 1.6 }}>
+                      Your saved details are filled in below. Review and update anything except your email, then{" "}
+                      {alreadyHere ? "save your changes" : "register for this recruitment activity"}.
+                    </p>
+                    {returningApplicant.registrations.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
+                        {returningApplicant.registrations.map((r, i) => (
+                          <RegistrationRow key={`${r.eventName}-${i}`} eventName={r.eventName} date={r.date} time={r.time} venue={r.venue} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <span style={labelCaps}>LRA Pre-Registration</span>
                 <h1 style={pageHeading}>Personal Information</h1>
@@ -2152,18 +1905,20 @@ export default function LraSchedulesDesign({
 
                 <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
 
+                  {/* Name */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.", "First name is not valid.") ? (hasIssue("First name is not valid.") ? "First name is not valid." : "First name is required.") : undefined}>
-                      <input style={fieldInputStyle(hasIssue("First name is required.", "First name is not valid."))} maxLength={60} value={form.firstName} autoComplete="given-name" onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
+                    <Field label="First Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("First name is required.") ? "First name is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("First name is required."))} value={form.firstName} autoComplete="given-name" maxLength={LRA_LIMITS.name} onChange={e => onUpdateForm({ firstName: e.target.value.toUpperCase() })} placeholder="JUAN" />
                     </Field>
-                    <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.", "Middle name is not valid.") ? (hasIssue("Middle name is not valid.") ? "Middle name is not valid." : "Middle name is required.") : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Middle name is required.", "Middle name is not valid."))} maxLength={60} value={form.middleName} autoComplete="additional-name" onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
+                    <Field label="Middle Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 160px" }} error={hasIssue("Middle name is required.") ? "Middle name is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Middle name is required."))} value={form.middleName} autoComplete="additional-name" maxLength={LRA_LIMITS.name} onChange={e => onUpdateForm({ middleName: e.target.value.toUpperCase() })} placeholder="SANTOS" />
                     </Field>
-                    <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.", "Last name is not valid.") ? (hasIssue("Last name is not valid.") ? "Last name is not valid." : "Last name is required.") : undefined}>
-                      <input style={fieldInputStyle(hasIssue("Last name is required.", "Last name is not valid."))} maxLength={60} value={form.lastName} autoComplete="family-name" onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
+                    <Field label="Last Name" required style={{ flex: isMobile ? "1 1 100%" : "1 1 200px" }} error={hasIssue("Last name is required.") ? "Last name is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Last name is required."))} value={form.lastName} autoComplete="family-name" maxLength={LRA_LIMITS.name} onChange={e => onUpdateForm({ lastName: e.target.value.toUpperCase() })} placeholder="DELA CRUZ" />
                     </Field>
                   </div>
 
+                  {/* Email (inline three-state verification widget) + Contact */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field
                       label="Email Address"
@@ -2171,37 +1926,52 @@ export default function LraSchedulesDesign({
                       style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }}
                       error={hasIssue("Please verify your email before continuing.") ? "Please verify your email before continuing." : undefined}
                     >
-                      <InlineEmailVerification
-                        key={emailWidgetKey}
-                        formLabel={form.lraName || "LRA Registration"}
-                        otpUrl={LRA_SUBMIT_URL}
-                        onVerified={onEmailVerified}
-                        onChangeEmail={handleEmailChangeClick}
-                      />
+                      {emailVerified ? (
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 8, border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)", minHeight: 44 }}>
+                          <span style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
+                            ✓ {form.email}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleEmailChangeClick}
+                            style={{ background: "transparent", border: "none", color: COLORS.red, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
+                          >
+                            Use a different email
+                          </button>
+                        </div>
+                      ) : (
+                        <InlineEmailVerification
+                          key={emailWidgetKey}
+                          formLabel={form.lraName || "LRA Registration"}
+                          otpUrl={LRA_OTP_URL}
+                          onVerified={onEmailVerified}
+                          onChangeEmail={handleEmailChangeClick}
+                        />
+                      )}
                     </Field>
-                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.", "Please enter a valid contact number.") ? (hasIssue("Please enter a valid contact number.") ? "Please enter a valid contact number." : "Contact number is required.") : undefined}>
-                      <input type="tel" inputMode="tel" autoComplete="tel" maxLength={LRA_CONTACT_MAX} style={fieldInputStyle(hasIssue("Contact number is required.", "Please enter a valid contact number."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
+                    <Field label="Contact Number" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Contact number is required.") ? "Contact number is required." : undefined}>
+                      <input type="tel" inputMode="tel" autoComplete="tel" maxLength={LRA_LIMITS.contact} style={fieldInputStyle(hasIssue("Contact number is required."))} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />
                     </Field>
                   </div>
 
-                  <Field label="Address ( House No./Street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.", "Address is too long (maximum 300 characters).") ? (hasIssue("Address is too long (maximum 300 characters).") ? "Address is too long (maximum 300 characters)." : "Address is required.") : undefined}>
+                  {/* Address */}
+                  <Field label="Address ( House No./Street, District/Brgy, Municipality/City, Province )" required error={hasIssue("Address is required.") ? "Address is required." : undefined}>
                     <input
-                      style={fieldInputStyle(hasIssue("Address is required.", "Address is too long (maximum 300 characters)."))}
-                      maxLength={LRA_ADDRESS_MAX}
+                      style={fieldInputStyle(hasIssue("Address is required."))}
                       value={form.address}
                       autoComplete="street-address"
+                      maxLength={LRA_LIMITS.address}
                       onChange={e => onUpdateForm({ address: e.target.value.toUpperCase() })}
                       placeholder="HOUSE NO./STREET, DISTRICT/BRGY, MUNICIPALITY/CITY, PROVINCE"
                     />
                   </Field>
 
-                  <SectionDivider title="Personal Profile" />
-
+                  {/* Birthday + Gender + Civil Status */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={birthdayIssue}>
-                      <input type="date" min={birthdayMin} max={birthdayMax} style={fieldInputStyle(!!birthdayIssue)} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
+                    <Field label="Birthday" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Birthday is required.") ? "Birthday is required." : undefined}>
+                      <input type="date" min={birthdayRange.min} max={birthdayRange.max} style={fieldInputStyle(hasIssue("Birthday is required."))} value={form.birthday} onChange={e => onUpdateForm({ birthday: e.target.value })} />
                     </Field>
-                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Sex is required." : undefined}>
+                    <Field label="Sex" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Gender is required.") ? "Gender is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Gender is required."))} value={form.gender} onChange={e => onUpdateForm({ gender: e.target.value })}>
                         <option value="">Select Sex</option>
                         {LRA_GENDER_OPTIONS.map(g => <option key={g} value={g}>{g}</option>)}
@@ -2215,6 +1985,7 @@ export default function LraSchedulesDesign({
                     </Field>
                   </div>
 
+                  {/* Disability */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Disability" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Please indicate if you have a disability.") ? "Please indicate if you have a disability." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Please indicate if you have a disability."))} value={form.hasDisability} onChange={e => onUpdateForm({ hasDisability: e.target.value, ...(e.target.value !== "Yes" ? { disabilityDetails: "" } : {}) })}>
@@ -2224,11 +1995,12 @@ export default function LraSchedulesDesign({
                     </Field>
                     {form.hasDisability === "Yes" && (
                       <Field label="Please specify (optional)" style={{ flex: isMobile ? "1 1 100%" : "2 1 240px" }}>
-                        <input maxLength={300} style={inputStyle} value={form.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
+                        <input style={inputStyle} value={form.disabilityDetails} maxLength={LRA_LIMITS.disabilityDetails} onChange={e => onUpdateForm({ disabilityDetails: e.target.value.toUpperCase() })} placeholder="E.G. VISUAL IMPAIRMENT, MOBILITY IMPAIRMENT, ETC." />
                       </Field>
                     )}
                   </div>
 
+                  {/* Employment + OFW + 4Ps */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                     <Field label="Employment Status" required style={{ flex: isMobile ? "1 1 100%" : "1 1 180px" }} error={hasIssue("Employment status is required.") ? "Employment status is required." : undefined}>
                       <select style={fieldInputStyle(hasIssue("Employment status is required."))} value={form.employmentStatus} onChange={e => handleEmploymentStatusChange(e.target.value)}>
@@ -2250,6 +2022,7 @@ export default function LraSchedulesDesign({
                     </Field>
                   </div>
 
+                  {/* ── Employed: type of employment (+ details for Self-employed / Other) ── */}
                   {isEmployed && (
                     <div style={employmentPanelStyle}>
                       <Field label="Type of Employment" required error={employmentTypeIssue}>
@@ -2288,6 +2061,7 @@ export default function LraSchedulesDesign({
                     </div>
                   )}
 
+                  {/* ── Unemployed: months looking for work + reason (+ details) ── */}
                   {isUnemployed && (
                     <div style={employmentPanelStyle}>
                       <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
@@ -2360,6 +2134,7 @@ export default function LraSchedulesDesign({
 
                   <SectionDivider title="Educational Background" />
 
+                  {/* Educational Attainment */}
                   <Field label="Educational Attainment" required error={hasIssue("Educational attainment is required.") ? "Educational attainment is required." : undefined}>
                     <ScrollSelect
                       value={form.educationalAttainment}
@@ -2371,36 +2146,39 @@ export default function LraSchedulesDesign({
                     />
                   </Field>
 
+                  {/* School + Degree */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="School" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("School name is required.", "School name is too long (maximum 150 characters).") ? (hasIssue("School name is too long (maximum 150 characters).") ? "School name is too long (maximum 150 characters)." : "School name is required.") : undefined}>
+                    <Field label="School" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("School name is required.") ? "School name is required." : undefined}>
                       <input
-                        style={fieldInputStyle(hasIssue("School name is required.", "School name is too long (maximum 150 characters)."))}
-                        maxLength={150}
+                        style={fieldInputStyle(hasIssue("School name is required."))}
                         value={form.school}
+                        maxLength={LRA_LIMITS.school}
                         onChange={e => onUpdateForm({ school: e.target.value.toUpperCase() })}
                         placeholder="E.G. FILAMER CHRISTIAN UNIVERSITY"
                       />
                     </Field>
-                    <Field label="Degree / Course" required hint="Pick from list or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Degree/Course is required.", "Degree/Course is too long (maximum 150 characters).") ? (hasIssue("Degree/Course is too long (maximum 150 characters).") ? "Degree/Course is too long (maximum 150 characters)." : "Degree/Course is required.") : undefined}>
+                    <Field label="Degree / Course" required hint="Pick from list or type your own" style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Degree/Course is required.") ? "Degree/Course is required." : undefined}>
                       <DegreeCombobox
                         value={form.degree}
                         onChange={v => onUpdateForm({ degree: v })}
-                        hasError={hasIssue("Degree/Course is required.", "Degree/Course is too long (maximum 150 characters).")}
+                        hasError={hasIssue("Degree/Course is required.")}
                       />
                     </Field>
                   </div>
 
                   <SectionDivider title="Job Preferences" />
 
+                  {/* Preferred Occupation + Location */}
                   <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                    <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters).") ? (hasIssue("Preferred occupation is too long (maximum 300 characters).") ? "Preferred occupation is too long (maximum 300 characters)." : "Preferred occupation is required.") : undefined}>
-                      <input maxLength={300} style={fieldInputStyle(hasIssue("Preferred occupation is required.", "Preferred occupation is too long (maximum 300 characters)."))} value={form.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
+                    <Field label="Preferred Occupation" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred occupation is required.") ? "Preferred occupation is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Preferred occupation is required."))} value={form.preferredOccupation} maxLength={LRA_LIMITS.preferredOccupation} onChange={e => onUpdateForm({ preferredOccupation: e.target.value.toUpperCase() })} placeholder="E.G. CASHIER, OFFICE STAFF, DRIVER" />
                     </Field>
-                    <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters).") ? (hasIssue("Preferred work location is too long (maximum 200 characters).") ? "Preferred work location is too long (maximum 200 characters)." : "Preferred work location is required.") : undefined}>
-                      <input maxLength={200} style={fieldInputStyle(hasIssue("Preferred work location is required.", "Preferred work location is too long (maximum 200 characters)."))} value={form.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
+                    <Field label="Preferred Work Location" required style={{ flex: isMobile ? "1 1 100%" : "1 1 240px" }} error={hasIssue("Preferred work location is required.") ? "Preferred work location is required." : undefined}>
+                      <input style={fieldInputStyle(hasIssue("Preferred work location is required."))} value={form.preferredWorkLocation} maxLength={LRA_LIMITS.preferredWorkLocation} onChange={e => onUpdateForm({ preferredWorkLocation: e.target.value.toUpperCase() })} placeholder="E.G. ROXAS CITY, CAPIZ" />
                     </Field>
                   </div>
 
+                  {/* Language Proficiency */}
                   <Field label="Language Proficiency" required error={hasIssue("Please select at least one language you're proficient in.") ? "Please select at least one language you're proficient in." : undefined}>
                     <p style={{ color: COLORS.bodyText, fontSize: "0.85rem", marginBottom: 10, marginTop: -4 }}>
                       Select all languages you can speak/write proficiently.
@@ -2418,7 +2196,7 @@ export default function LraSchedulesDesign({
                       })}
                     </div>
                     {form.languages.includes("Others") && (
-                      <input maxLength={40} style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
+                      <input style={{ ...inputStyle, marginTop: 10, border: hasIssue("Please specify your other language(s).") ? "1.5px solid #c0151a" : inputBorder }} value={form.otherLanguage} maxLength={LRA_LIMITS.otherLanguage} onChange={e => onUpdateForm({ otherLanguage: e.target.value.toUpperCase() })} placeholder="PLEASE SPECIFY OTHER LANGUAGE(S)" />
                     )}
                   </Field>
 
@@ -2430,6 +2208,7 @@ export default function LraSchedulesDesign({
                     highlightError={consentError}
                   />
 
+                  {/* Validation summary */}
                   {attempted && issues.length > 0 && (
                     <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "14px 18px", animation: "fadeUp 0.25s ease both" }}>
                       <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.85rem", marginBottom: 6 }}>Please fix the following before submitting:</p>
@@ -2439,31 +2218,33 @@ export default function LraSchedulesDesign({
                     </div>
                   )}
 
+                  {/* Submit error */}
                   {submitError && (
                     <div style={{ background: "rgba(192,21,26,0.05)", border: "1.5px solid rgba(192,21,26,0.2)", borderRadius: 10, padding: "12px 16px" }}>
                       <p style={{ color: COLORS.red, fontSize: "0.85rem", margin: 0, wordBreak: "break-word" }}>⚠️ Submission failed: {submitError}</p>
                     </div>
                   )}
 
+                  {/* Submit + Back buttons */}
                   <div className="peso-btn-row" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: isMobile ? "stretch" : "center", flexDirection: isMobile ? "column-reverse" : "row" }}>
                     <button
                       type="button"
-                      onClick={onSubmit}
+                      onClick={returningApplicant ? onSubmitReturning : onSubmit}
                       disabled={submitDisabled}
                       style={{ ...primaryBtn(submitDisabled), width: isMobile ? "100%" : "auto", justifyContent: "center", alignSelf: isMobile ? "stretch" : "flex-start" }}
                       onMouseEnter={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.redHover; }}
                       onMouseLeave={e => { if (!submitDisabled) e.currentTarget.style.background = COLORS.red; }}
                     >
                       {submitting && <span style={{ display: "inline-block", width: 14, height: 14, border: "2px solid rgba(255,255,255,0.4)", borderTopColor: "white", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} />}
-                      {submitting ? "Registering…" : "Submit"}
+                      {submitting ? "Saving…" : returningApplicant ? (alreadyHere ? "Save changes" : "Register for this recruitment activity") : "Submit"}
                     </button>
                   </div>
 
                 </div>
               </div>
-              )}
               </div>
 
+              {/* Blue card: lists the positions offered at this event (read-only) */}
               {selectedEvent && eventHasPositions && (
                 <AvailablePositionsCard
                   positions={selectedEvent.positions}

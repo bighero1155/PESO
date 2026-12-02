@@ -2,76 +2,46 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\OtpService;
 use App\Services\TurnstileService;
-use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
+/**
+ * Admin sign-in (password -> emailed code -> token), logout and "me".
+ * Employers use EmployerAuthController, so the old employer login/register
+ * methods that used to live here were removed (they had no route).
+ */
 class AuthController extends Controller
 {
     /** OtpService scope for the admin's emailed login code. */
     private const ADMIN_OTP_SCOPE = 'admin_login';
 
-    /** OtpService scope for employer email verification (register + verify later). */
-    private const EMPLOYER_OTP_SCOPE = 'employer-register';
-
     /** How long the admin has to enter the emailed code after the password step. */
     private const LOGIN_CHALLENGE_TTL = 600;
+
+    /** Wrong passwords allowed (per account + IP) before a temporary lock. */
+    private const PASSWORD_MAX_FAILS = 5;
+
+    /** Wrong codes allowed (per admin account) before a temporary lock. */
+    private const CODE_MAX_FAILS = 5;
+
+    /** Lock window in seconds (15 minutes). */
+    private const LOCK_SECONDS = 900;
 
     public function __construct(
         private OtpService $otp,
         private TurnstileService $turnstile
     ) {
-    }
-
-    /**
-     * Employer login (password -> token). The admin can NOT sign in here: the
-     * admin goes through adminLogin() + verifyLoginOtp() so the emailed code
-     * can't be skipped.
-     */
-    public function login(Request $request)
-    {
-        $request->validate([
-            'identifier' => 'required|string',
-            'password'   => 'required|string',
-        ]);
-
-        $user = $this->findByIdentifier((string) $request->identifier);
-
-        if (! $user || ! Hash::check($request->password, $user->password)) {
-            throw ValidationException::withMessages([
-                'identifier' => ['The provided credentials are incorrect.'],
-            ]);
-        }
-
-        if ($user->role === 'admin') {
-            throw ValidationException::withMessages([
-                'identifier' => ['Administrators must sign in from the admin login page.'],
-            ]);
-        }
-
-        // Only employers (and the admin, handled above) have accounts.
-        if ($user->role !== 'employer') {
-            throw ValidationException::withMessages([
-                'identifier' => ['The provided credentials are incorrect.'],
-            ]);
-        }
-
-        if (is_null($user->email_verified_at)) {
-            return response()->json([
-                'message'    => 'Please verify your email before logging in. Check your inbox.',
-                'unverified' => true,
-                'email'      => $user->email,
-            ], 403);
-        }
-
-        return $this->issueToken($user);
     }
 
     /**
@@ -83,24 +53,55 @@ class AuthController extends Controller
     public function adminLogin(Request $request)
     {
         $request->validate([
-            'identifier'     => 'required|string',
-            'password'       => 'required|string',
+            'identifier'     => 'required|string|max:255',
+            'password'       => 'required|string|max:255',
             'turnstileToken' => 'nullable|string|max:2048',
         ]);
 
-        // Bot check first (only enforced when OTP_REQUIRE_TURNSTILE=true).
+        $identifier = strtolower(trim((string) $request->identifier));
+        $ip         = (string) $request->ip();
+        $lockKey    = $this->passwordKey($identifier, $ip);
+
+        // Too many wrong passwords for this account from this IP: stop here.
+        if (RateLimiter::tooManyAttempts($lockKey, self::PASSWORD_MAX_FAILS)) {
+            $this->audit(null, 'admin.login', 'unknown account', 'blocked', "Locked out, ip $ip");
+
+            throw ValidationException::withMessages([
+                'identifier' => [$this->lockMessage(RateLimiter::availableIn($lockKey))],
+            ]);
+        }
+
+        // Bot check (only enforced when OTP_REQUIRE_TURNSTILE=true).
         if (
             config('services.otp.require_turnstile', false)
-            && ! $this->turnstile->verify((string) $request->input('turnstileToken'), $request->ip())
+            && ! $this->turnstile->verify((string) $request->input('turnstileToken'), $ip)
         ) {
             throw ValidationException::withMessages([
                 'identifier' => [TurnstileService::FAILED_MESSAGE],
             ]);
         }
 
-        $user = $this->findByIdentifier((string) $request->identifier);
+        $user = $this->findByIdentifier($identifier);
 
-        if (! $user || $user->role !== 'admin' || ! Hash::check($request->password, $user->password)) {
+        // Always hash once, even for unknown accounts, so the reply time does
+        // not reveal whether the account exists.
+        if ($user) {
+            $passwordOk = Hash::check((string) $request->password, $user->password);
+        } else {
+            Hash::make((string) $request->password);
+            $passwordOk = false;
+        }
+
+        if (! $user || ! $passwordOk || $user->role !== 'admin') {
+            RateLimiter::hit($lockKey, self::LOCK_SECONDS);
+            $this->audit(
+                $user,
+                'admin.login',
+                $user ? "user #{$user->getKey()}" : 'unknown account',
+                'failed',
+                "Wrong credentials, ip $ip"
+            );
+
             throw ValidationException::withMessages([
                 'identifier' => ['The provided credentials are incorrect.'],
             ]);
@@ -111,13 +112,17 @@ class AuthController extends Controller
             self::ADMIN_OTP_SCOPE,
             'PESO Capiz admin login',
             null,
-            $request->ip(),
+            $ip,
             false // Turnstile was already checked above
         );
 
         if (! ($sent['success'] ?? false)) {
             return response()->json(['error' => $sent['error'] ?? OtpService::SEND_FAILED], 429);
         }
+
+        // Password was right: the wrong-password counter starts over.
+        RateLimiter::clear($lockKey);
+        $this->audit($user, 'admin.login.password', "user #{$user->getKey()}", 'success', "Code emailed, ip $ip");
 
         return response()->json([
             'requiresOtp' => true,
@@ -143,11 +148,28 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $ip      = (string) $request->ip();
+        $codeKey = $this->codeKey($user);
+
+        if (RateLimiter::tooManyAttempts($codeKey, self::CODE_MAX_FAILS)) {
+            $this->audit($user, 'admin.login.code', "user #{$user->getKey()}", 'blocked', "Code locked, ip $ip");
+
+            return response()->json([
+                'error' => $this->lockMessage(RateLimiter::availableIn($codeKey)),
+            ], 429);
+        }
+
         $result = $this->otp->verify($user->email, self::ADMIN_OTP_SCOPE, (string) $request->code);
 
         if (! ($result['success'] ?? false)) {
+            RateLimiter::hit($codeKey, self::LOCK_SECONDS);
+            $this->audit($user, 'admin.login.code', "user #{$user->getKey()}", 'failed', "Wrong or expired code, ip $ip");
+
             return response()->json(['error' => $result['error'] ?? 'Incorrect or expired code.'], 422);
         }
+
+        RateLimiter::clear($codeKey);
+        $this->audit($user, 'admin.login', "user #{$user->getKey()}", 'success', "Signed in, ip $ip");
 
         return $this->issueToken($user);
     }
@@ -168,7 +190,14 @@ class AuthController extends Controller
             ], 422);
         }
 
-        $sent = $this->otp->send($user->email, self::ADMIN_OTP_SCOPE, 'PESO Capiz admin login', null, $request->ip(), false);
+        $codeKey = $this->codeKey($user);
+        if (RateLimiter::tooManyAttempts($codeKey, self::CODE_MAX_FAILS)) {
+            return response()->json([
+                'error' => $this->lockMessage(RateLimiter::availableIn($codeKey)),
+            ], 429);
+        }
+
+        $sent = $this->otp->send($user->email, self::ADMIN_OTP_SCOPE, 'PESO Capiz admin login', null, (string) $request->ip(), false);
 
         if (! ($sent['success'] ?? false)) {
             return response()->json(['error' => $sent['error'] ?? OtpService::SEND_FAILED], 429);
@@ -176,6 +205,22 @@ class AuthController extends Controller
 
         return response()->json(['success' => true]);
     }
+
+    public function logout(Request $request)
+    {
+        $user = $request->user();
+        $user->currentAccessToken()->delete();
+        $this->audit($user, 'admin.logout', "user #{$user->getKey()}", 'success', 'ip ' . $request->ip());
+
+        return response()->json(['message' => 'Successfully logged out']);
+    }
+
+    public function me(Request $request)
+    {
+        return response()->json($request->user());
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
 
     private function findByIdentifier(string $identifier): ?User
     {
@@ -234,103 +279,42 @@ class AuthController extends Controller
         return substr($name, 0, 1) . str_repeat('*', max(1, strlen($name) - 1)) . '@' . $domain;
     }
 
-    /**
-     * Public registration is for EMPLOYERS only. The admin account comes from
-     * the seeder and can never be created here.
-     *
-     * The page first calls POST /api/otp/send and /api/otp/verify with scope
-     * "employer-register", then sends the returned token as verificationToken.
-     */
-    public function register(Request $request)
+    /** Counter key for wrong passwords: one per typed account name + IP. */
+    private function passwordKey(string $identifier, string $ip): string
     {
-        $request->validate([
-            'first_name'         => 'nullable|string|max:55',
-            'middle_name'        => 'nullable|string|max:55',
-            'last_name'          => 'nullable|string|max:55',
-            'age'                => 'required|string|max:3',
-            'address'            => 'nullable|string|max:255',
-            'contact_number'     => 'nullable|string|max:55|unique:users,contact_number',
-            'username'           => 'required|string|max:55|unique:users,username',
-            'section'            => 'nullable|string|max:55',
-            'school'             => 'nullable|string|max:255',
-            'email'              => 'required|email|unique:users,email',
-            'password'           => 'required|string|min:8',
-            'role'               => 'nullable|in:employer',
-            'verificationToken'  => 'required|string',
-        ]);
+        return 'admin-pw:' . sha1($identifier . '|' . $ip);
+    }
 
-        $email = strtolower(trim((string) $request->email));
+    /** Counter key for wrong emailed codes: one per admin account. */
+    private function codeKey(User $user): string
+    {
+        return 'admin-code:' . $user->getKey();
+    }
 
-        if (! $this->otp->isVerifiedToken($email, self::EMPLOYER_OTP_SCOPE, (string) $request->verificationToken)) {
-            throw ValidationException::withMessages([
-                'email' => ['Your email verification has expired or is invalid. Please verify your email again.'],
-            ]);
-        }
+    private function lockMessage(int $seconds): string
+    {
+        $minutes = max(1, (int) ceil($seconds / 60));
 
-        User::create([
-            'first_name'        => $request->first_name,
-            'middle_name'       => $request->middle_name,
-            'last_name'         => $request->last_name,
-            'age'               => $request->age,
-            'address'           => $request->address,
-            'contact_number'    => $request->contact_number,
-            'username'          => strtolower($request->username),
-            'section'           => $request->section,
-            'school'            => $request->school,
-            'email'             => $email,
-            'password'          => Hash::make($request->password),
-            'role'              => 'employer',
-            'email_verified_at' => now(), // OTP already proved this
-        ]);
-
-        return response()->json([
-            'message' => 'Registration successful. You can now log in.',
-        ], 201);
+        return "Too many failed attempts. Please try again in $minutes minute" . ($minutes === 1 ? '' : 's') . '.';
     }
 
     /**
-     * For an employer who registered before OTP existed and is still unverified:
-     * the page verifies the email with scope "employer-register", then calls this.
+     * Writes a row to audit_logs. Never throws and never stores passwords or
+     * codes. The typed account name is NOT stored (people sometimes type their
+     * password in that box); only the matched user id.
      */
-    public function verifyEmailOtp(Request $request)
+    private function audit(?User $user, string $action, string $target, string $status, string $detail = ''): void
     {
-        $request->validate([
-            'email'             => 'required|email',
-            'verificationToken' => 'required|string',
-        ]);
-
-        $email = strtolower(trim((string) $request->email));
-        $user  = User::where('email', $email)->first();
-
-        if (! $user) {
-            return response()->json(['message' => 'User not found.'], 404);
+        try {
+            (new AuditLog())->forceFill([
+                'actor'  => $user ? ($user->username ?: $user->email) : 'anonymous',
+                'action' => $action,
+                'target' => $target,
+                'status' => $status,
+                'detail' => mb_substr($detail, 0, 500),
+            ])->save();
+        } catch (Throwable $e) {
+            Log::warning('[Auth] Could not write audit log: ' . $e->getMessage());
         }
-
-        if ($user->hasVerifiedEmail()) {
-            return response()->json(['message' => 'Email is already verified.'], 400);
-        }
-
-        if (! $this->otp->isVerifiedToken($email, self::EMPLOYER_OTP_SCOPE, (string) $request->verificationToken)) {
-            throw ValidationException::withMessages([
-                'email' => ['Your verification code has expired or is invalid. Please try again.'],
-            ]);
-        }
-
-        $user->markEmailAsVerified();
-        event(new Verified($user));
-
-        return response()->json(['message' => 'Email verified. You can now log in.']);
-    }
-
-    public function logout(Request $request)
-    {
-        $request->user()->currentAccessToken()->delete();
-
-        return response()->json(['message' => 'Successfully logged out']);
-    }
-
-    public function me(Request $request)
-    {
-        return response()->json($request->user());
     }
 }

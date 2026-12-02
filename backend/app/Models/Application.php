@@ -10,7 +10,8 @@ class Application extends Model
     protected $guarded = [];
 
     protected $casts = [
-        'referred_at' => 'datetime',
+        'referred_at'            => 'datetime',
+        'hire_status_updated_at' => 'datetime',
     ];
 
     public function applicant(): BelongsTo

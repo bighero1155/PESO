@@ -56,8 +56,51 @@ export interface SubmitFormState {
   topics: string[];
 }
 
-const CDSP_OTP_URL =
-  "https://script.google.com/macros/s/AKfycbxVUdDDcjlero2CFR_8W7zPa313LMvwD08Rl-5xMyz219Yt8PA-cxezW9IgjNXdxaZ_Og/exec";
+// Laravel API. VITE_API_URL may be "http://host" or "http://host/api": both work.
+//   GET  {API}/cdsp               approved + cancelled activities and PESO's blocked dates (one call)
+//   POST {API}/cdsp/otp/send      email a 6-digit code (needs a Turnstile token)
+//   POST {API}/cdsp/otp/verify    check the code -> token
+//   POST {API}/cdsp/submit        the teacher's request (needs the token); the admin approves it later
+const API_BASE = `${(
+  (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
+).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
+
+export const CDSP_API = `${API_BASE}/cdsp`;
+
+const JSON_HEADERS = { "Content-Type": "application/json", Accept: "application/json" };
+
+interface ApiResult {
+  status: number;                         // 0 = the request never reached the server
+  data: Record<string, unknown> | null;
+}
+
+async function postJson(url: string, body: unknown): Promise<ApiResult> {
+  try {
+    const res = await fetch(url, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => null);
+    return { status: res.status, data: data && typeof data === "object" ? (data as Record<string, unknown>) : null };
+  } catch {
+    return { status: 0, data: null };
+  }
+}
+
+/** Laravel sends { error } for our messages and { message } for throttling / framework errors. */
+function errorFrom(r: ApiResult): string {
+  if (r.status === 0) return "Network error — please check your connection and try again.";
+  if (r.status === 429) return "Too many attempts. Please wait a moment and try again.";
+  const e = r.data?.error ?? r.data?.message;
+  return typeof e === "string" && e ? e : "Something went wrong. Please try again.";
+}
+
+// Field limits: the same ones the server enforces.
+export const CDSP_LIMITS = { institution: 250, time: 60, name: 150, position: 100, contact: 40, topic: 200, topics: 20 } as const;
+export const CDSP_CONTACT_RE = /^[0-9+()\-\s]{7,40}$/;
+
+/** Today as "YYYY-MM-DD" in the browser's local time (used as the earliest date a teacher can pick). */
+export const todayYMD = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 export const PARTICIPANT_GROUP_OPTIONS = [
   "Junior High School",
@@ -77,264 +120,6 @@ export const EMPTY_SUBMIT_FORM: SubmitFormState = {
   participants: [],
   topics: [""],
 };
-
-export const STATIC_EVENTS: CdspEvent[] = [
-  {
-    date: "2026-08-07",
-    institution: "Bungsuan National High School, Bungsuan, Dumarao, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "Junior High School", female: 30, male: 42 },
-      { label: "Senior High School", female: 60, male: 48 },
-      { label: "Faculty",            female: 3,  male: 4  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-07-11",
-    institution: "Maindang National High School, Maindang, Cuartero, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "Junior High School", female: 37, male: 38 },
-      { label: "Senior High School", female: 49, male: 52 },
-      { label: "Faculty",            female: 1,  male: 7  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-06-01",
-    institution: "Capiz State University - Roxas City Campus, Fuentes Drive, Roxas City, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 221, male: 274 },
-      { label: "Faculty", female: 3,  male: 0  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-29",
-    institution: "Capiz State University - Tapaz Sattelite College, San Julian, Tapaz, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 40, male: 27 },
-      { label: "Faculty", female: 2,  male: 1  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-26",
-    institution: "Capiz State University - Sigma Sattelite College, Poblacion Sur, Sigma, Capiz",
-    time: "1:00 p.m. – 3:00 p.m.",
-    participants: [
-      { label: "College", female: 101, male: 44 },
-      { label: "Faculty", female: 2,  male: 1  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-26",
-    institution: "Capiz State University - Dumarao Sattelite College, Codingle, Dumarao, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 75, male: 39 },
-      { label: "Faculty", female: 5,  male: 2  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-25",
-    institution: "Capiz State University - Pilar Sattelite College, Natividad, Pilar, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 129, male: 62 },
-      { label: "Faculty", female: 5,  male: 1  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-20",
-    institution: "Capiz State University - Burias Campus, Burias, Mambusao, Capiz",
-    time: "1:00 p.m. – 3:00 p.m.",
-    participants: [
-      { label: "College", female: 93, male: 18 },
-      { label: "Faculty", female: 0,  male: 0  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-20",
-    institution: "Capiz State University - Mambusao Sattelite College, Poblacion Proper, Mambusao, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 51, male: 15 },
-      { label: "Faculty", female: 0,  male: 0  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-05-07",
-    institution: "Hercor College - Roxas City, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 319, male: 245 },
-      { label: "Faculty", female: 0,  male: 0  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-04-08",
-    institution: "Filamer Christian University - Roxas City, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "College", female: 222, male: 130 },
-      { label: "Faculty", female: 0,  male: 0  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-      "Resume and Job Interview Preparation",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-02-20",
-    institution: "Ramon A. Benjamin Sr. National High School - Dacuton, Dumarao, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "Junior High School", female: 113, male: 92 },
-      { label: "Senior High School", female: 54, male: 30 },
-      { label: "Faculty",            female: 8,  male: 4  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-01-28",
-    institution: "Commissioner Luis R. Asis National High School - Poblacion Ilaya, Panay, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "Senior High School", female: 92, male: 116 },
-      { label: "Faculty",            female: 9,  male: 1  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-  {
-    date: "2026-01-27",
-    institution: "Marciano M. Patricio National High School - Natividad, Pilar, Capiz",
-    time: "8:00 a.m. – 11:00 a.m.",
-    participants: [
-      { label: "Senior High School", female: 96, male: 56 },
-      { label: "Faculty",            female: 10,  male: 1  },
-    ],
-    topics: [
-      "Programs and Core Services of PESO",
-      "LMI Situation in Capiz",
-      "Four Curriculum Exits",
-      "Businesses Top 10 Skills Priorities for 2027",
-      "Career advice for New Entrants to the Labor Force",
-    ],
-    images: [],
-    placeholderCount: 3,
-  },
-];
 
 export const MONTH_NAMES = [
   "January","February","March","April","May","June",
@@ -525,95 +310,87 @@ export const driveLinkToEmbedUrl = (url: string): string => {
   return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`;
 };
 
-interface ApiCdspRow {
-  institution: string;
-  event_date: string;
-  time_range: string;
-  participants: ParticipantGroup[];
-  topics: string[];
-  photos?: string[];
-  status?: string;
-}
-
-/** Fetches admin-approved schedules from Apps Script and maps them to CdspEvents (photo links become embeddable URLs). Returns [] on failure. */
-export async function fetchApprovedCdspSchedules(): Promise<CdspEvent[]> {
-  try {
-    const res = await fetch(CDSP_OTP_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "getSchedules" }),
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (!data.success || !Array.isArray(data.rows)) return [];
-    const rows: ApiCdspRow[] = data.rows;
-    return rows.map((row) => ({
-      date: row.event_date,
-      institution: row.institution,
-      time: row.time_range,
-      participants: row.participants || [],
-      topics: row.topics,
-      images: (row.photos || []).map((url) => ({
-        src: driveLinkToEmbedUrl(url),
-        alt: "",
-      })),
-      placeholderCount: 3,
-      status: row.status === "cancelled" ? ("cancelled" as const) : ("approved" as const),
-    }));
-  } catch {
-    return [];
-  }
+interface ApiCdspEvent {
+  date?: unknown;
+  institution?: unknown;
+  time?: unknown;
+  participants?: unknown;
+  topics?: unknown;
+  photos?: unknown;
+  status?: unknown;
 }
 
 interface ApiUnavailableDateRow {
-  date: string;
-  period?: string;
-  label: string;
+  date?: unknown;
+  period?: unknown;
+  label?: unknown;
 }
 
-/** Fetches admin-blocked dates from Apps Script; rows without a period count as full-day blocks. Returns [] on failure. */
-export async function fetchUnavailableDates(): Promise<UnavailableDate[]> {
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** Maps one activity from the API to a CdspEvent (photo links become embeddable URLs). */
+function toCdspEvent(row: ApiCdspEvent): CdspEvent {
+  const participants = Array.isArray(row.participants)
+    ? (row.participants as Record<string, unknown>[]).map((g) => ({
+        label: str(g.label),
+        female: Number(g.female) || 0,
+        male: Number(g.male) || 0,
+      }))
+    : [];
+  const photos = Array.isArray(row.photos) ? row.photos.filter((u): u is string => typeof u === "string") : [];
+
+  return {
+    date: str(row.date),
+    institution: str(row.institution),
+    time: str(row.time),
+    participants,
+    topics: Array.isArray(row.topics) ? row.topics.filter((t): t is string => typeof t === "string") : [],
+    images: photos.map((url) => ({ src: driveLinkToEmbedUrl(url), alt: "" })),
+    placeholderCount: 3,
+    status: row.status === "cancelled" ? "cancelled" : "approved",
+  };
+}
+
+/** Blocked dates: rows without a valid period count as full-day blocks. */
+function toUnavailableDate(row: ApiUnavailableDateRow): UnavailableDate {
+  return {
+    date: str(row.date),
+    period: row.period === "am" || row.period === "pm" ? row.period : "full",
+    label: str(row.label),
+  };
+}
+
+/** Loads the public calendar: approved + cancelled activities and PESO's blocked dates. ok=false if the server couldn't be reached. */
+export async function fetchCdspData(): Promise<{ ok: boolean; events: CdspEvent[]; unavailableDates: UnavailableDate[] }> {
   try {
-    const res = await fetch(CDSP_OTP_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "getUnavailableDates" }),
-    });
-    if (!res.ok) return [];
+    const res = await fetch(CDSP_API, { headers: { Accept: "application/json" } });
+    if (!res.ok) return { ok: false, events: [], unavailableDates: [] };
     const data = await res.json();
-    if (!data.success || !Array.isArray(data.dates)) return [];
-    const rows: ApiUnavailableDateRow[] = data.dates;
-    return rows.map((row) => ({
-      date: row.date,
-      period: row.period === "am" || row.period === "pm" ? row.period : "full",
-      label: row.label || "",
-    }));
+    if (!data?.success) return { ok: false, events: [], unavailableDates: [] };
+
+    return {
+      ok: true,
+      events: Array.isArray(data.events) ? (data.events as ApiCdspEvent[]).map(toCdspEvent) : [],
+      unavailableDates: Array.isArray(data.unavailableDates)
+        ? (data.unavailableDates as ApiUnavailableDateRow[]).map(toUnavailableDate).filter((u) => u.date)
+        : [],
+    };
   } catch {
-    return [];
+    return { ok: false, events: [], unavailableDates: [] };
   }
 }
 
-/** Asks Apps Script to email a one-time code to the teacher, verified with a Cloudflare Turnstile token. */
+/** Asks the server to email a one-time code to the teacher, verified with a Cloudflare Turnstile token. */
 export async function sendCdspOtp(
   email: string,
   turnstileToken: string
 ): Promise<{ success: boolean; error?: string }> {
-  try {
-    const res = await fetch(CDSP_OTP_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "sendOtp",
-        email,
-        formLabel: "CDSP Schedule Submission",
-        turnstileToken,
-      }),
-    });
-    const data = await res.json();
-    return data.success ? { success: true } : { success: false, error: data.error };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
+  const r = await postJson(`${CDSP_API}/otp/send`, {
+    email: email.trim().toLowerCase(),
+    formLabel: "CDSP Schedule Submission",
+    turnstileToken,
+  });
+  return r.data?.success ? { success: true } : { success: false, error: errorFrom(r) };
 }
 
 /** Verifies the emailed code and returns a verification token that must accompany the schedule submission. */
@@ -621,50 +398,31 @@ export async function verifyCdspOtp(
   email: string,
   code: string
 ): Promise<{ success: boolean; token?: string; error?: string }> {
-  try {
-    const res = await fetch(CDSP_OTP_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "verifyOtp", email, code }),
-    });
-    const data = await res.json();
-    return data.success
-      ? { success: true, token: data.token }
-      : { success: false, error: data.error };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
+  const r = await postJson(`${CDSP_API}/otp/verify`, { email: email.trim().toLowerCase(), code: code.trim() });
+  return r.data?.success && typeof r.data.token === "string"
+    ? { success: true, token: r.data.token }
+    : { success: false, error: errorFrom(r) };
 }
 
-/** Sends the teacher's trimmed form data plus the verification token to Apps Script, which saves it to Sheets for admin approval. */
+/** Sends the teacher's form data plus the verification token; the request waits for admin approval. */
 export async function submitCdspSchedule(
   form: SubmitFormState,
   verificationToken: string
 ): Promise<{ success: boolean; message?: string; error?: string }> {
-  try {
-    const res = await fetch(CDSP_OTP_URL, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "submitSchedule",
-        verificationToken,
-        institution: form.institution.trim(),
-        event_date: form.event_date,
-        time_range: form.time_range.trim(),
-        teacher_name: form.teacher_name.trim(),
-        teacher_email: form.teacher_email.trim(),
-        teacher_contact: form.teacher_contact.trim(),
-        teacher_position: form.teacher_position.trim(),
-        participants: form.participants,
-        topics: form.topics.filter((t) => t.trim().length > 0),
-      }),
-    });
-    const data = await res.json();
-    if (data.success) return { success: true, message: data.message };
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
-  }
+  const r = await postJson(`${CDSP_API}/submit`, {
+    verificationToken,
+    institution: form.institution.trim(),
+    event_date: form.event_date,
+    time_range: form.time_range.trim(),
+    teacher_name: form.teacher_name.trim(),
+    teacher_email: form.teacher_email.trim().toLowerCase(),
+    teacher_contact: form.teacher_contact.trim(),
+    teacher_position: form.teacher_position.trim(),
+    participants: form.participants,
+    topics: form.topics.map((t) => t.trim()).filter((t) => t.length > 0),
+  });
+  if (r.data?.success) return { success: true, message: typeof r.data.message === "string" ? r.data.message : undefined };
+  return { success: false, error: errorFrom(r) };
 }
 
 /** Page container: owns the calendar, modal, and fetched-data state, and hands everything to CdspScheduleDesign for rendering. */
@@ -680,24 +438,33 @@ export default function CdspSchedule() {
 
   const [dbEvents, setDbEvents] = useState<CdspEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [showSubmissionModal, setShowSubmissionModal] = useState(false);
   const [justSubmitted, setJustSubmitted] = useState(false);
 
   const [unavailableDates, setUnavailableDates] = useState<UnavailableDate[]>([]);
   const [loadingUnavailableDates, setLoadingUnavailableDates] = useState(true);
 
-  const allEvents = [...STATIC_EVENTS, ...dbEvents];
+  const allEvents = dbEvents;
   const unavailableByDate = buildUnavailableDateMap(unavailableDates);
 
-  useEffect(() => {
-    fetchApprovedCdspSchedules().then((events) => {
-      setDbEvents(events);
+  /** Loads the calendar (activities + blocked dates in one call). Also used by the "Try again" button. */
+  const loadCalendar = () => {
+    setLoadingEvents(true);
+    setLoadingUnavailableDates(true);
+    setLoadError(false);
+    fetchCdspData().then((data) => {
+      setDbEvents(data.events);
+      setUnavailableDates(data.unavailableDates);
+      setLoadError(!data.ok);
       setLoadingEvents(false);
-    });
-    fetchUnavailableDates().then((dates) => {
-      setUnavailableDates(dates);
       setLoadingUnavailableDates(false);
     });
+  };
+
+  useEffect(() => {
+    loadCalendar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -768,6 +535,8 @@ export default function CdspSchedule() {
       summaryModal={summaryModal}
       isMobile={isMobile}
       loadingEvents={loadingEvents}
+      loadError={loadError}
+      onRetryLoad={loadCalendar}
       showSubmissionModal={showSubmissionModal}
       justSubmitted={justSubmitted}
       unavailableDates={unavailableDates}

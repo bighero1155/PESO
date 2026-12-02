@@ -1,25 +1,36 @@
 <?php
 
+/*
+|--------------------------------------------------------------------------
+| CORS: which websites may call this API from a browser
+|--------------------------------------------------------------------------
+| Set CORS_ALLOWED_ORIGINS in .env to your real frontend address(es),
+| comma separated, no trailing slash, e.g.
+|   CORS_ALLOWED_ORIGINS=https://peso-capiz.vercel.app,https://www.yourdomain.gov.ph
+| The default below is only for local development.
+*/
+
 return [
+
     'paths' => ['api/*'],
 
-    'allowed_methods' => ['*'],
+    'allowed_methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 
-    // Comma-separated list in .env (see section 4).
     'allowed_origins' => array_values(array_filter(array_map(
         'trim',
-        explode(',', env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173'))
+        explode(',', (string) env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173'))
     ))),
 
     'allowed_origins_patterns' => [],
 
     'allowed_headers' => ['*'],
 
-    // Lets the browser read the CSV filename on export downloads.
+    // Lets the browser read the file name of CSV/Excel exports.
     'exposed_headers' => ['Content-Disposition'],
 
-    'max_age' => 0,
+    'max_age' => 3600,
 
-    // You use Bearer tokens, not cookies.
+    // The app uses bearer tokens, not cookies.
     'supports_credentials' => false,
+
 ];

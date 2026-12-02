@@ -32,12 +32,13 @@ import OjtPage from "./pages/ojt";
 import TurnstileGate from './services/turnstilegate';
 import QuarterlyReportPage from "./pages/Quarterlyreport";
 
-// ── New Laravel admin (jobs + applicants + employers + job fairs) ───────────
+// ── New Laravel admin (jobs + applicants + employers + job fairs) ───────────────────────
 import AdminLogin from "./Admin/AdminLogin";
 import AdminLayout from "./Admin/AdminLayout";
 import AdminApplicants from "./Admin/AdminApplicants";
 import AdminJobs from "./Admin/AdminJobs";
-import AdminJobFairs from "./Admin/AdminJobFairs";
+import AdminJobFairs, { AdminLra, AdminSra } from "./Admin/AdminJobFairs";
+import AdminCdsp from "./Admin/AdminCdsp";
 import AdminEmployers from "./Employers/AdminEmployers";
 import Employer from "./Employers/Employer";
 
@@ -248,7 +249,7 @@ const router = createBrowserRouter([
     ),
   },
 
-  // ── NEW admin (Laravel): login, applicants, jobs, employers, job fairs ──
+  // ── NEW admin (Laravel): login, applicants, jobs, employers ─────────────
   // Has its own login + token check inside AdminLayout, so no ProtectedRoute.
   { path: "/admin/login", element: <RouteLoader><AdminLogin /></RouteLoader> },
   {
@@ -260,6 +261,9 @@ const router = createBrowserRouter([
       { path: "jobs", element: <AdminJobs /> },
       { path: "employers", element: <AdminEmployers /> },
       { path: "jobfairs", element: <AdminJobFairs /> },
+      { path: "lra", element: <AdminLra /> },
+      { path: "sra", element: <AdminSra /> },
+      { path: "cdsp", element: <AdminCdsp /> },
     ],
   },
 

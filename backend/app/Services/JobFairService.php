@@ -12,9 +12,28 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
-/** Everything for the Job Fair flow that is not HTTP: public shapes, summary, confirmation email. */
+/** Everything for the public event flows (Job Fair, LRA, SRA) that is not HTTP: public shapes, summary, confirmation email. */
 class JobFairService
 {
+    /**
+     * Per-kind settings. `list`, `id`, `name`, `registered` are the JSON key names each public page already uses.
+     * `scope` is the OTP scope, so a code for one event type is not valid for another.
+     */
+    public const KINDS = [
+        'fair' => [
+            'label' => 'Job Fair', 'noun' => 'job fair', 'plural' => 'job fairs', 'scope' => 'jobfair',
+            'list' => 'fairs', 'id' => 'jobFairId', 'name' => 'fairName', 'registered' => 'registeredFairIds',
+        ],
+        'lra' => [
+            'label' => 'LRA', 'noun' => 'recruitment activity', 'plural' => 'recruitment activities', 'scope' => 'lra',
+            'list' => 'events', 'id' => 'lraId', 'name' => 'eventName', 'registered' => 'registeredEventIds',
+        ],
+        'sra' => [
+            'label' => 'SRA', 'noun' => 'recruitment activity', 'plural' => 'recruitment activities', 'scope' => 'sra',
+            'list' => 'events', 'id' => 'sraId', 'name' => 'eventName', 'registered' => 'registeredEventIds',
+        ],
+    ];
+
     public const MIN_AGE = 15;
     public const MAX_AGE = 100;
 
@@ -56,11 +75,13 @@ class JobFairService
 
     // ── "Welcome back" summary ────────────────────────────────────────────────
 
-    public function summary(Applicant $a): array
+    public function summary(Applicant $a, string $kind = 'fair'): array
     {
+        $k = self::KINDS[$kind] ?? self::KINDS['fair'];
+
         $regs = EventRegistration::query()
             ->where('applicant_id', $a->id)
-            ->whereHas('event', fn ($q) => $q->where('kind', 'fair'))
+            ->whereHas('event', fn ($q) => $q->where('kind', $kind))
             ->with('event')
             ->orderBy('id')
             ->get();
@@ -72,12 +93,12 @@ class JobFairService
             'education'           => J::EDUCATION[(int) $a->education_rank] ?? '',
             'preferredOccupation' => (string) $a->preferred_occupation,
             'registrations'       => $regs->map(fn ($r) => [
-                'fairName' => $r->event->name,
+                $k['name'] => $r->event->name,
                 'date'     => $r->event->event_date->format('F j, Y'),
                 'time'     => $r->event->event_time,
                 'venue'    => $r->event->venue,
             ])->values()->all(),
-            'registeredFairIds'   => $regs->pluck('event_id')->values()->all(),
+            $k['registered'] => $regs->pluck('event_id')->values()->all(),
             'profile'             => $this->profile($a),
         ];
     }
@@ -164,13 +185,15 @@ class JobFairService
                 $m->to($a->email)->subject('Pre-Registration Confirmation – ' . $fair->name . ' | PESO Capiz');
             });
         } catch (Throwable $e) {
-            Log::error('[JobFair] Confirmation email failed: ' . $e->getMessage());
+            Log::error('[Event:' . $fair->kind . '] Confirmation email failed: ' . $e->getMessage());
         }
     }
 
     private function confirmationHtml(Event $fair, Applicant $a, Collection $positions): string
     {
         $fullName = trim(preg_replace('/\s+/', ' ', "{$a->first_name} {$a->middle_name} {$a->last_name}") ?? '');
+
+        $k = self::KINDS[$fair->kind] ?? self::KINDS['fair'];
 
         $positionsBlock = '';
         if ($positions->isNotEmpty()) {
@@ -187,6 +210,7 @@ class JobFairService
                 'Please monitor our Facebook page for further updates and details.</p>' .
                 '<p><strong>Event Details:</strong></p>' .
                 '<ul>' .
+                    '<li><strong>' . e($k['label']) . ':</strong> ' . e($fair->name) . '</li>' .
                     '<li><strong>Date:</strong> '  . e($fair->event_date->format('F j, Y')) . '</li>' .
                     '<li><strong>Time:</strong> '  . e($fair->event_time) . '</li>' .
                     '<li><strong>Venue:</strong> ' . e($fair->venue) . '</li>' .
@@ -211,7 +235,7 @@ class JobFairService
                 '</div>' .
                 '<p><strong>Important:</strong> Pre-registration does not guarantee employment. ' .
                 'All applicants will still undergo the recruitment and selection process of the participating employers.</p>' .
-                '<p>We look forward to seeing you at the job fair and wish you success in your job search.</p>' .
+                '<p>We look forward to seeing you at the ' . e($k['noun']) . ' and wish you success in your job search.</p>' .
                 '<p>Thank you.</p>' .
                 '<p><strong>PESO Capiz</strong></p>' .
             '</div>';

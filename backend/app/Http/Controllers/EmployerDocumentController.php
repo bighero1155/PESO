@@ -92,7 +92,7 @@ class EmployerDocumentController extends Controller
             });
         } catch (QueryException $e) {
             if (in_array((string) $e->getCode(), ['23000', '23505'], true)) {
-                J::refuse("That document can't be added. Please share a different file.");
+                J::refuse('That file is already used by another employer account. Please upload your own copy of the document to Google Drive and share that link.');
             }
             throw $e;
         }
@@ -119,7 +119,7 @@ class EmployerDocumentController extends Controller
         if ($existing) {
             J::refuse((string) $existing->user_id === (string) $userId
                 ? 'That document is already on your account.'
-                : "That document can't be added. Please share a different file.");
+                : 'That file is already used by another employer account. Please upload your own copy of the document to Google Drive and share that link.');
         }
     }
 

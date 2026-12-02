@@ -87,6 +87,9 @@ export default function AdminLayout() {
             <NavLink to="/admin/jobs" style={linkStyle}>Jobs</NavLink>
             <NavLink to="/admin/employers" style={linkStyle}>Employers</NavLink>
             <NavLink to="/admin/jobfairs" style={linkStyle}>Job Fairs</NavLink>
+            <NavLink to="/admin/lra" style={linkStyle}>LRA</NavLink>
+            <NavLink to="/admin/sra" style={linkStyle}>SRA</NavLink>
+            <NavLink to="/admin/cdsp" style={linkStyle}>CDSP</NavLink>
           </nav>
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
             <span style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.78rem" }}>{user.username}</span>

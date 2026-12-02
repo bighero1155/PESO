@@ -5,6 +5,7 @@ import capizSeal from "/assets/sealofcapiz.png";
 import dpoDpsLogo from "/assets/dpodps1.jpg";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import Footer from "../pages/Footer";
+import PrivacyNotice from "../components/PrivacyNotice";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -525,6 +526,7 @@ export default function PesoLanding() {
       <Services />
       <FeaturedVideos />
       <Footer />
+      <PrivacyNotice />
     </>
   );
 }

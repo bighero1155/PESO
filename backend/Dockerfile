@@ -24,8 +24,13 @@ COPY . .
 RUN composer install --no-dev --optimize-autoloader
 
 # Prepare Laravel
+RUN mkdir -p storage/framework/cache/data \
+             storage/framework/sessions \
+             storage/framework/views \
+             storage/logs \
+             bootstrap/cache \
+    && chmod -R 775 storage bootstrap/cache
 RUN php artisan storage:link || true
-RUN chmod -R 775 storage bootstrap/cache || true
 
 EXPOSE 10000
 

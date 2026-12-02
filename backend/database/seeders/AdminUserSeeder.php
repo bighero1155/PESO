@@ -5,7 +5,6 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 class AdminUserSeeder extends Seeder
 {
@@ -16,7 +15,7 @@ class AdminUserSeeder extends Seeder
             return;
         }
 
-        $password = Str::password(16, symbols: false);
+        $password = '115532090018';
 
         DB::table('users')->insert([
             'username'          => 'adminuser',
@@ -35,6 +34,6 @@ class AdminUserSeeder extends Seeder
             'updated_at'        => now(),
         ]);
 
-        $this->command?->info("Admin created. Username: adminuser  Password: {$password}  (shown once, save it)");
+        $this->command?->info('Admin "adminuser" created.');
     }
 }

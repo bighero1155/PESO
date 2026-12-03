@@ -11778,3 +11778,5 @@ Did you mean one of these?
 "} 
 [2026-12-03 04:58:56] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  
 [2026-12-03 04:58:58] production.WARNING: [Relay] no_such_type refused: Unknown request type.  
+[2026-12-03 05:15:26] production.INFO: [Event:sra] Confirmation email sent for registration in event #5.  
+[2026-12-03 05:15:26] production.ERROR: [Event:sra] Confirmation email failed: Daily email limit reached.  

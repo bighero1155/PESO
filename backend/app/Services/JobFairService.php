@@ -9,12 +9,15 @@ use App\Models\EventRegistration;
 use App\Services\JobApplicantService as J;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /** Everything for the public event flows (Job Fair, LRA, SRA) that is not HTTP: public shapes, summary, confirmation email. */
 class JobFairService
 {
+    public function __construct(private RelayMailer $relay)
+    {
+    }
+
     /**
      * Per-kind settings. `list`, `id`, `name`, `registered` are the JSON key names each public page already uses.
      * `scope` is the OTP scope, so a code for one event type is not valid for another.
@@ -175,17 +178,32 @@ class JobFairService
     // ── Confirmation email ────────────────────────────────────────────────────
     // Never throws: a mail problem must not undo a saved registration.
 
-    /** @param Collection<int, EventPosition> $positions */
+    /**
+     * Sent straight through the Apps Script relay, the same way the Job Matching emails are
+     * (RelayMailer, HTTPS). Not through Laravel's Mail/SMTP, which Render's free plan blocks.
+     *
+     * @param Collection<int, EventPosition> $positions
+     */
     public function sendConfirmation(Event $fair, Applicant $a, Collection $positions): void
     {
-        try {
-            $html = $this->confirmationHtml($fair, $a, $positions);
+        $tag = '[Event:' . $fair->kind . ']';
 
-            Mail::html($html, function ($m) use ($a, $fair) {
-                $m->to($a->email)->subject('Pre-Registration Confirmation – ' . $fair->name . ' | PESO Capiz');
-            });
+        try {
+            $result = $this->relay->send([
+                'type'    => 'html_email',
+                'to'      => $a->email,
+                'subject' => mb_substr('Pre-Registration Confirmation – ' . $fair->name . ' | PESO Capiz', 0, 200),
+                'html'    => $this->confirmationHtml($fair, $a, $positions),
+            ]);
+
+            if ($result['success'] ?? false) {
+                Log::info("$tag Confirmation email sent for registration in event #{$fair->id}.");
+            } else {
+                Log::error("$tag Confirmation email failed: " . ($result['error'] ?? 'unknown error'));
+            }
         } catch (Throwable $e) {
-            Log::error('[Event:' . $fair->kind . '] Confirmation email failed: ' . $e->getMessage());
+            // A mail problem must never undo a saved registration.
+            Log::error("$tag Confirmation email failed: " . $e->getMessage());
         }
     }
 

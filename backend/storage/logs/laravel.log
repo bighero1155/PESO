@@ -11776,3 +11776,5 @@ Did you mean one of these?
 #66 C:\\Users\\Chuwi\\Documents\\PesoCapiz\\backend\\vendor\\laravel\\framework\\src\\Illuminate\\Foundation\\resources\\server.php(23): require_once('...')
 #67 {main}
 "} 
+[2026-12-03 04:58:56] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  
+[2026-12-03 04:58:58] production.WARNING: [Relay] no_such_type refused: Unknown request type.  

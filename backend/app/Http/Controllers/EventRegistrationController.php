@@ -75,7 +75,8 @@ abstract class EventRegistrationController extends Controller
         $d     = J::cleanInput($request->only(['email', 'formLabel', 'turnstileToken']));
         $label = mb_substr(trim(str_replace(['<', '>'], '', (string) ($d['formLabel'] ?? ''))), 0, 80) ?: 'PESO Capiz';
 
-        J::refuseEmployerEmail($d['email'] ?? '');   // employer accounts can't register as applicants
+        // No employer-email check here on purpose (it would reveal which emails are employer
+        // accounts to anyone). It runs in otpVerify(), after the person proves they own the inbox.
 
         $result = $this->otp->send(
             (string) ($d['email'] ?? ''),
@@ -98,6 +99,9 @@ abstract class EventRegistrationController extends Controller
         if (! ($result['success'] ?? false)) {
             return response()->json($result);
         }
+
+        // Only the inbox owner gets this far, so telling them is safe.
+        J::refuseEmployerEmail($d['email'] ?? '');
 
         // One person, one profile: anyone already in `applicants` (Jobs or any event) is "returning".
         $applicant = Applicant::where('email', $d['email'])->first();

@@ -47,10 +47,9 @@ class OtpController extends Controller
             return $this->invalid($validator->errors()->first());
         }
 
-        // Applicant forms: an employer account's email can't be used to apply.
-        if (in_array($request->input('scope'), self::APPLICANT_SCOPES, true)) {
-            JobApplicantService::refuseEmployerEmail($request->input('email'));
-        }
+        // No employer-email check here on purpose: answering differently for an employer's
+        // email would let anyone find out which emails are employer accounts. It is checked
+        // in verify(), once the person has proved they own the inbox.
 
         $result = $this->otp->send(
             strtolower(trim((string) $request->input('email'))),
@@ -86,6 +85,11 @@ class OtpController extends Controller
 
         if (! $result['success']) {
             return response()->json($result, 422);
+        }
+
+        // Only the inbox owner gets this far, so telling them is safe.
+        if (in_array($scope, self::APPLICANT_SCOPES, true)) {
+            JobApplicantService::refuseEmployerEmail($email);
         }
 
         // The code was correct, so this person owns the inbox: only now is it

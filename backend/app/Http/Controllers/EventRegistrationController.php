@@ -138,11 +138,12 @@ abstract class EventRegistrationController extends Controller
             throw $e;
         }
 
-        $this->fairs->sendConfirmation($fair, $applicant, $positions);
+        $emailError = $this->fairs->sendConfirmation($fair, $applicant, $positions);
 
         // So the page can treat them as a returning person right away (edit, register for another fair).
         return response()->json([
             'success'            => true,
+            'emailError'         => $emailError,   // null = confirmation email sent
             'returningApplicant' => $this->fairs->summary($applicant->fresh(), $this->kind()),
         ]);
     }
@@ -199,13 +200,15 @@ abstract class EventRegistrationController extends Controller
             throw $e;
         }
 
+        $emailError = null;
         if (! $alreadyRegistered) {
-            $this->fairs->sendConfirmation($fair, $applicant, $positions);
+            $emailError = $this->fairs->sendConfirmation($fair, $applicant, $positions);
         }
 
         return response()->json([
             'success'            => true,
             'alreadyRegistered'  => $alreadyRegistered,
+            'emailError'         => $emailError,   // null = sent (or nothing to send)
             'returningApplicant' => $this->fairs->summary($applicant->fresh(), $this->kind()),
         ]);
     }

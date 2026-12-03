@@ -533,6 +533,7 @@ export interface SubmitResult {
   success: boolean;
   error?: string;
   alreadyRegistered?: boolean;                       // returning applicant who only saved edits
+  emailError?: string | null;                        // why the confirmation email wasn't sent (null = sent)
   returningApplicant?: SraReturningApplicant | null;
 }
 
@@ -541,6 +542,7 @@ function toSubmitResult(r: ApiResult): SubmitResult {
     return {
       success: true,
       alreadyRegistered: r.data.alreadyRegistered === true,
+      emailError: typeof r.data.emailError === "string" && r.data.emailError ? r.data.emailError : null,
       returningApplicant: normalizeReturningApplicant(r.data.returningApplicant),
     };
   }
@@ -1020,6 +1022,7 @@ export default function SraSchedules() {
   const [submitSuccess, setSubmitSuccess] = useState(false);   // lives only in this visit; a reload goes back to the form
   const [editingDetails, setEditingDetails] = useState(false); // returning applicant editing their saved details
   const [savedOnly, setSavedOnly]         = useState(false);   // they saved edits without a new registration
+  const [emailError, setEmailError]       = useState<string | null>(null);   // confirmation email problem
   const [isMobile, setIsMobile]           = useState(false);
   const formTopRef                        = useRef<HTMLDivElement>(null);
   const [events, setEvents]               = useState<SraEvent[]>([]);
@@ -1266,6 +1269,7 @@ export default function SraSchedules() {
       clearDraft();
       if (result.returningApplicant) setReturningApplicant(result.returningApplicant);
       setSavedOnly(!!result.alreadyRegistered);
+      setEmailError(result.emailError ?? null);
       setEditingDetails(false);
       setSubmitSuccess(true);
     } else {
@@ -1332,6 +1336,7 @@ export default function SraSchedules() {
       returningApplicant={returningApplicant}
       editingDetails={editingDetails}
       savedOnly={savedOnly}
+      emailError={emailError}
       onUpdateForm={updateForm}
       onToggleLanguage={toggleLanguage}
       onSelectSra={handleSelectSra}

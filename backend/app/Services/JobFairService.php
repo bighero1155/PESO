@@ -182,9 +182,12 @@ class JobFairService
      * Sent straight through the Apps Script relay, the same way the Job Matching emails are
      * (RelayMailer, HTTPS). Not through Laravel's Mail/SMTP, which Render's free plan blocks.
      *
+     * Returns null when the email was sent, otherwise the reason (shown on the success page,
+     * so a failure is visible without reading server logs).
+     *
      * @param Collection<int, EventPosition> $positions
      */
-    public function sendConfirmation(Event $fair, Applicant $a, Collection $positions): void
+    public function sendConfirmation(Event $fair, Applicant $a, Collection $positions): ?string
     {
         $tag = '[Event:' . $fair->kind . ']';
 
@@ -198,12 +201,19 @@ class JobFairService
 
             if ($result['success'] ?? false) {
                 Log::info("$tag Confirmation email sent for registration in event #{$fair->id}.");
-            } else {
-                Log::error("$tag Confirmation email failed: " . ($result['error'] ?? 'unknown error'));
+
+                return null;
             }
+
+            $error = (string) ($result['error'] ?? 'unknown error');
+            Log::error("$tag Confirmation email failed: $error");
+
+            return $error;
         } catch (Throwable $e) {
             // A mail problem must never undo a saved registration.
             Log::error("$tag Confirmation email failed: " . $e->getMessage());
+
+            return 'The confirmation email could not be sent.';
         }
     }
 

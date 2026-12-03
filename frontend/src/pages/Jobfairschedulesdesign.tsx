@@ -53,6 +53,7 @@ export interface JobFairSchedulesDesignProps {
   returningApplicant: JobFairReturningApplicant | null;
   editingDetails: boolean;
   savedOnly: boolean;
+  emailError?: string | null;
   onUpdateForm: (patch: Partial<JobFairSchedulesFormState>) => void;
   onToggleLanguage: (lang: string) => void;
   onSelectFair: (fair: JobFairSchedulesJobFair) => void;
@@ -1536,12 +1537,13 @@ function JobFairCard({ fair, index, isMobile, single = false, onSelect, onViewIm
 // Used for both new and returning applicants. A returning applicant also gets
 // a "Register for another job fair" button.
 
-function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly, onRegisterAnother, onEditDetails }: {
+function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly, emailError, onRegisterAnother, onEditDetails }: {
   form: JobFairSchedulesFormState;
   firstName: string;
   isMobile: boolean;
   canRegisterAnother: boolean;
   savedOnly: boolean;
+  emailError?: string | null;
   onRegisterAnother: () => void;
   onEditDetails: () => void;
 }) {
@@ -1560,8 +1562,13 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly,
             <p style={{ color: COLORS.bodyText, fontSize: isMobile ? "0.92rem" : "1.05rem", lineHeight: 1.7, margin: 0, wordBreak: "break-word" }}>
               {savedOnly
                 ? "Your registration for this job fair is unchanged."
-                : <>Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.</>}
+                : emailError
+                  ? <>Your registration is saved, but we couldn't send the confirmation email to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>. Please take a screenshot of this page.</>
+                  : <>Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.</>}
             </p>
+            {!savedOnly && emailError && (
+              <p style={{ color: COLORS.red, fontSize: "0.8rem", margin: "8px 0 0", wordBreak: "break-word" }}>Reason: {emailError}</p>
+            )}
           </div>
 
           {/* Right: summary + reminders.
@@ -1693,7 +1700,7 @@ function RegistrationRow({ fairName, date, time, venue }: { fairName: string; da
 
 export default function JobFairSchedulesDesign({
   form, fairs, fairsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, onUpdateForm, onToggleLanguage,
+  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, emailError, onUpdateForm, onToggleLanguage,
   onSelectFair, onBackToFairs, onReloadFairs, onEmailVerified, onChangeEmail, onSubmit,
   onRegisterAnother, onSubmitReturning, onEditDetails,
 }: JobFairSchedulesDesignProps) {
@@ -1854,6 +1861,7 @@ export default function JobFairSchedulesDesign({
             isMobile={isMobile}
             canRegisterAnother={!!returningApplicant}
             savedOnly={savedOnly}
+            emailError={emailError}
             onRegisterAnother={onRegisterAnother}
             onEditDetails={onEditDetails}
           />

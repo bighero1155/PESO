@@ -53,6 +53,7 @@ export interface SraSchedulesDesignProps {
   returningApplicant: SraReturningApplicant | null;
   editingDetails: boolean;
   savedOnly: boolean;
+  emailError?: string | null;
   onUpdateForm: (patch: Partial<SraFormState>) => void;
   onToggleLanguage: (lang: string) => void;
   onSelectSra: (event: SraEvent) => void;
@@ -1536,12 +1537,13 @@ function SraEventCard({ event, index, isMobile, single = false, onSelect, onView
 // Used for both new and returning applicants. A returning applicant also gets
 // a "Register for another recruitment activity" button.
 
-function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly, onRegisterAnother, onEditDetails }: {
+function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly, emailError, onRegisterAnother, onEditDetails }: {
   form: SraFormState;
   firstName: string;
   isMobile: boolean;
   canRegisterAnother: boolean;
   savedOnly: boolean;
+  emailError?: string | null;
   onRegisterAnother: () => void;
   onEditDetails: () => void;
 }) {
@@ -1560,8 +1562,13 @@ function SuccessPage({ form, firstName, isMobile, canRegisterAnother, savedOnly,
             <p style={{ color: COLORS.bodyText, fontSize: isMobile ? "0.92rem" : "1.05rem", lineHeight: 1.7, margin: 0, wordBreak: "break-word" }}>
               {savedOnly
                 ? "Your registration for this recruitment activity is unchanged."
-                : <>Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.</>}
+                : emailError
+                  ? <>Your registration is saved, but we couldn't send the confirmation email to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>. Please take a screenshot of this page.</>
+                  : <>Confirmation sent to <strong style={{ color: COLORS.navy }}>{form.email.trim()}</strong>.</>}
             </p>
+            {!savedOnly && emailError && (
+              <p style={{ color: COLORS.red, fontSize: "0.8rem", margin: "8px 0 0", wordBreak: "break-word" }}>Reason: {emailError}</p>
+            )}
           </div>
 
           {/* Right: summary + reminders.
@@ -1693,7 +1700,7 @@ function RegistrationRow({ eventName, date, time, venue }: { eventName: string; 
 
 export default function SraSchedulesDesign({
   form, events, eventsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, onUpdateForm, onToggleLanguage,
+  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, emailError, onUpdateForm, onToggleLanguage,
   onSelectSra, onBackToEvents, onReloadEvents, onEmailVerified, onChangeEmail, onSubmit,
   onRegisterAnother, onSubmitReturning, onEditDetails,
 }: SraSchedulesDesignProps) {
@@ -1854,6 +1861,7 @@ export default function SraSchedulesDesign({
             isMobile={isMobile}
             canRegisterAnother={!!returningApplicant}
             savedOnly={savedOnly}
+            emailError={emailError}
             onRegisterAnother={onRegisterAnother}
             onEditDetails={onEditDetails}
           />

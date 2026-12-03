@@ -37,6 +37,12 @@ return [
 
     'mailers' => [
 
+        // Sends through the Apps Script relay over HTTPS (see App\Mail\RelayTransport).
+        // Use on hosts that block SMTP, e.g. Render's free plan: MAIL_MAILER=relay
+        'relay' => [
+            'transport' => 'relay',
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),

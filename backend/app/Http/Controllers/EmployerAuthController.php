@@ -52,8 +52,10 @@ class EmployerAuthController extends Controller
     {
         $d = $this->registrationData($request);
 
-        // No "account already exists" check here on purpose: it would tell anyone which emails
-        // have accounts. register() checks it after the code proves the person owns the inbox.
+        // Checked before emailing a code, so no verification email is wasted on an existing account.
+        if (User::whereRaw('LOWER(email) = ?', [strtolower($d['email'])])->exists()) {
+            J::refuse(self::EXISTS_ERROR);
+        }
 
         $sent = $this->otp->send(
             $d['email'],

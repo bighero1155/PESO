@@ -61,7 +61,7 @@ class JobApplicantController extends Controller
             }
         });
 
-        J::refuseEmployerEmail($d['email'] ?? '');
+        J::refuseAccountEmail($d['email'] ?? '');
 
         $attrs = $this->applicantAttributes($d);
 
@@ -115,7 +115,7 @@ class JobApplicantController extends Controller
             'consentGiven.accepted' => self::CONSENT_ERROR,
         ]);
 
-        J::refuseEmployerEmail($d['email'] ?? '');
+        J::refuseAccountEmail($d['email'] ?? '');
 
         try {
             [$applicant, $applications] = DB::transaction(function () use ($d) {

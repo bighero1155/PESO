@@ -80,19 +80,21 @@ class JobApplicantService
         );
     }
 
-    public const EMPLOYER_EMAIL_ERROR =
-        'This email is already registered as an employer account, so it cannot be used to register as an applicant. '
-        . 'Please use a different email address.';
+    // Deliberately general: it never says what kind of account the email belongs to.
+    public const ACCOUNT_EMAIL_ERROR =
+        'This email is already in use and cannot be used for this registration. Please use a different email address.';
 
     /**
-     * Applicant forms (Jobs, Job Fair, LRA, SRA) must not accept an email that belongs to an
-     * employer account (any status: pending, approved, rejected or disabled).
+     * Applicant forms (Jobs, Job Fair, LRA, SRA) must not accept an email that already belongs to
+     * an account in `users` (employer of any status, admin, staff). Checked BEFORE the code is
+     * emailed so no verification email is wasted. Existing applicants are NOT refused: they use
+     * the returning-applicant flow.
      */
-    public static function refuseEmployerEmail(mixed $email): void
+    public static function refuseAccountEmail(mixed $email): void
     {
         $e = strtolower(trim((string) $email));
-        if ($e !== '' && User::whereRaw('LOWER(email) = ?', [$e])->where('role', 'employer')->exists()) {
-            self::refuse(self::EMPLOYER_EMAIL_ERROR);
+        if ($e !== '' && User::whereRaw('LOWER(email) = ?', [$e])->exists()) {
+            self::refuse(self::ACCOUNT_EMAIL_ERROR);
         }
     }
 

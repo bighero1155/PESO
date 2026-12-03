@@ -75,8 +75,8 @@ abstract class EventRegistrationController extends Controller
         $d     = J::cleanInput($request->only(['email', 'formLabel', 'turnstileToken']));
         $label = mb_substr(trim(str_replace(['<', '>'], '', (string) ($d['formLabel'] ?? ''))), 0, 80) ?: 'PESO Capiz';
 
-        // No employer-email check here on purpose (it would reveal which emails are employer
-        // accounts to anyone). It runs in otpVerify(), after the person proves they own the inbox.
+        // Refuse an email that already has an account, before any code is emailed.
+        J::refuseAccountEmail($d['email'] ?? '');
 
         $result = $this->otp->send(
             (string) ($d['email'] ?? ''),
@@ -100,9 +100,6 @@ abstract class EventRegistrationController extends Controller
             return response()->json($result);
         }
 
-        // Only the inbox owner gets this far, so telling them is safe.
-        J::refuseEmployerEmail($d['email'] ?? '');
-
         // One person, one profile: anyone already in `applicants` (Jobs or any event) is "returning".
         $applicant = Applicant::where('email', $d['email'])->first();
         $result['returningApplicant'] = $applicant ? $this->fairs->summary($applicant, $this->kind()) : null;
@@ -115,7 +112,7 @@ abstract class EventRegistrationController extends Controller
     {
         $d = $this->validated($this->guard($request), $this->registerRules(), $this->registerMessages(), $this->profileChecks());
 
-        J::refuseEmployerEmail($d['email'] ?? '');
+        J::refuseAccountEmail($d['email'] ?? '');
 
         $fair  = $this->openFair($d[$this->cfg('id')]);
         $attrs = $this->applicantAttributes($d);
@@ -158,7 +155,7 @@ abstract class EventRegistrationController extends Controller
     {
         $d = $this->validated($this->guard($request), $this->registerRules(), $this->registerMessages(), $this->profileChecks());
 
-        J::refuseEmployerEmail($d['email'] ?? '');
+        J::refuseAccountEmail($d['email'] ?? '');
 
         $fair = Event::where('kind', $this->kind())->with('positions')->find($d[$this->cfg('id')]);
         if (! $fair || ! $fair->is_active) {

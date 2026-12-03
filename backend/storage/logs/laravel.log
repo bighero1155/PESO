@@ -11782,3 +11782,10 @@ Did you mean one of these?
 [2026-12-03 05:15:26] production.ERROR: [Event:sra] Confirmation email failed: Daily email limit reached.  
 [2026-12-03 05:38:22] production.INFO: [Event:lra] Confirmation email sent for registration in event #1.  
 [2026-12-03 05:38:22] production.ERROR: [Event:lra] Confirmation email failed: Unknown request type.  
+[2026-12-03 05:47:21] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  
+[2026-12-03 05:47:24] production.WARNING: [Relay] html_email refused: Unauthorized.  
+[2026-12-03 05:47:29] production.WARNING: [Relay] html_email refused: Unauthorized.  
+[2026-12-03 05:47:43] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  
+[2026-12-03 05:47:45] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  
+[2026-12-03 05:47:47] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  
+[2026-12-03 05:47:49] production.WARNING: [Relay] html_email refused: Email is not a valid email address.  

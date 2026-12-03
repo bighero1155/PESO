@@ -122,7 +122,11 @@ class RelayMailer
             return $this->fail(self::SEND_FAILED);
         }
 
-        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        // Keep the payload pure ASCII: characters like Ñ, – or emoji are written as \uXXXX.
+        // Apps Script signs the text with a different byte encoding than PHP for non-ASCII
+        // characters, so the signature only matches when every character is ASCII.
+        // (JSON.parse on the relay turns \uXXXX back into the real characters.)
+        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
         if ($json === false) {
             return $this->fail(self::SEND_FAILED);
         }

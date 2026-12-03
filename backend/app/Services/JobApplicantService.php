@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Applicant;
 use App\Models\Application;
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Carbon;
@@ -77,6 +78,22 @@ class JobApplicantService
         throw new HttpResponseException(
             response()->json(['success' => false, 'error' => $message], $status)
         );
+    }
+
+    public const EMPLOYER_EMAIL_ERROR =
+        'This email is already registered as an employer account, so it cannot be used to register as an applicant. '
+        . 'Please use a different email address.';
+
+    /**
+     * Applicant forms (Jobs, Job Fair, LRA, SRA) must not accept an email that belongs to an
+     * employer account (any status: pending, approved, rejected or disabled).
+     */
+    public static function refuseEmployerEmail(mixed $email): void
+    {
+        $e = strtolower(trim((string) $email));
+        if ($e !== '' && User::whereRaw('LOWER(email) = ?', [$e])->where('role', 'employer')->exists()) {
+            self::refuse(self::EMPLOYER_EMAIL_ERROR);
+        }
     }
 
     /** Port of clean_(): strings/numbers only, control chars removed, whitespace collapsed, trimmed. */

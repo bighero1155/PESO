@@ -61,6 +61,8 @@ class JobApplicantController extends Controller
             }
         });
 
+        J::refuseEmployerEmail($d['email'] ?? '');
+
         $attrs = $this->applicantAttributes($d);
 
         // One email = one applicant. Existing emails use the returning flow.
@@ -112,6 +114,8 @@ class JobApplicantController extends Controller
             'skills.max'            => 'Too many skills selected.',
             'consentGiven.accepted' => self::CONSENT_ERROR,
         ]);
+
+        J::refuseEmployerEmail($d['email'] ?? '');
 
         try {
             [$applicant, $applications] = DB::transaction(function () use ($d) {

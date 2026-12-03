@@ -20,6 +20,9 @@ class OtpController extends Controller
 {
     private const SCOPES = ['jobs', 'job-fair', 'lra', 'cdsp', 'employer-register'];
 
+    /** Scopes used by applicant forms (employer emails are refused there). */
+    private const APPLICANT_SCOPES = ['jobs', 'job-fair', 'lra'];
+
     public function __construct(
         private OtpService $otp,
         private JobApplicantService $jobs
@@ -42,6 +45,11 @@ class OtpController extends Controller
 
         if ($validator->fails()) {
             return $this->invalid($validator->errors()->first());
+        }
+
+        // Applicant forms: an employer account's email can't be used to apply.
+        if (in_array($request->input('scope'), self::APPLICANT_SCOPES, true)) {
+            JobApplicantService::refuseEmployerEmail($request->input('email'));
         }
 
         $result = $this->otp->send(

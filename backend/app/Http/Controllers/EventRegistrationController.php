@@ -75,6 +75,8 @@ abstract class EventRegistrationController extends Controller
         $d     = J::cleanInput($request->only(['email', 'formLabel', 'turnstileToken']));
         $label = mb_substr(trim(str_replace(['<', '>'], '', (string) ($d['formLabel'] ?? ''))), 0, 80) ?: 'PESO Capiz';
 
+        J::refuseEmployerEmail($d['email'] ?? '');   // employer accounts can't register as applicants
+
         $result = $this->otp->send(
             (string) ($d['email'] ?? ''),
             $this->cfg('scope'),
@@ -108,6 +110,8 @@ abstract class EventRegistrationController extends Controller
     public function register(Request $request): JsonResponse
     {
         $d = $this->validated($this->guard($request), $this->registerRules(), $this->registerMessages(), $this->profileChecks());
+
+        J::refuseEmployerEmail($d['email'] ?? '');
 
         $fair  = $this->openFair($d[$this->cfg('id')]);
         $attrs = $this->applicantAttributes($d);
@@ -149,6 +153,8 @@ abstract class EventRegistrationController extends Controller
     public function registerReturning(Request $request): JsonResponse
     {
         $d = $this->validated($this->guard($request), $this->registerRules(), $this->registerMessages(), $this->profileChecks());
+
+        J::refuseEmployerEmail($d['email'] ?? '');
 
         $fair = Event::where('kind', $this->kind())->with('positions')->find($d[$this->cfg('id')]);
         if (! $fair || ! $fair->is_active) {

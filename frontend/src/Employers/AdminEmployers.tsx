@@ -234,7 +234,7 @@ export default function AdminEmployers() {
                         {fmtSize(d.size) && <span style={{ color: COLORS.mutedText }}> · {fmtSize(d.size)}</span>}
                       </span>
                       <a href={d.url} target="_blank" rel="noopener noreferrer" style={{ color: COLORS.red, fontWeight: 700, textDecoration: "none" }}>
-                        Open ↗
+                        Open
                       </a>
                     </li>
                   ))}

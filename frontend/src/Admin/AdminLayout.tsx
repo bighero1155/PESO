@@ -98,7 +98,6 @@ export default function AdminLayout() {
               <div className="adm-nav-title">{group.title}</div>
               {group.links.map(l => (
                 <NavLink key={l.to} to={l.to} className={({ isActive }) => `adm-link${isActive ? " active" : ""}`} onClick={() => setMenuOpen(false)}>
-                  <span className="adm-link-icon" aria-hidden>{l.icon}</span>
                   {l.label}
                 </NavLink>
               ))}
@@ -127,22 +126,22 @@ export default function AdminLayout() {
   );
 }
 
-const NAV: { title: string; links: { to: string; label: string; icon: string }[] }[] = [
+const NAV: { title: string; links: { to: string; label: string }[] }[] = [
   {
     title: "Job Matching",
     links: [
-      { to: "/admin/applicants", label: "Applicants", icon: "👥" },
-      { to: "/admin/jobs", label: "Jobs", icon: "💼" },
-      { to: "/admin/employers", label: "Employers", icon: "🏢" },
+      { to: "/admin/applicants", label: "Applicants" },
+      { to: "/admin/jobs", label: "Jobs" },
+      { to: "/admin/employers", label: "Employers" },
     ],
   },
   {
     title: "Events",
     links: [
-      { to: "/admin/jobfairs", label: "Job Fairs", icon: "🎪" },
-      { to: "/admin/lra", label: "LRA", icon: "📍" },
-      { to: "/admin/sra", label: "SRA", icon: "⭐" },
-      { to: "/admin/cdsp", label: "CDSP", icon: "🎓" },
+      { to: "/admin/jobfairs", label: "Job Fairs" },
+      { to: "/admin/lra", label: "LRA" },
+      { to: "/admin/sra", label: "SRA" },
+      { to: "/admin/cdsp", label: "CDSP" },
     ],
   },
 ];
@@ -171,7 +170,7 @@ const SIDEBAR_CSS = `
   }
   .adm-link {
     display: flex; align-items: center; gap: 12px;
-    padding: 10px 12px; margin: 2px 0; border-radius: 9px;
+    padding: 10px 14px; margin: 2px 0; border-radius: 8px;
     color: rgba(255,255,255,0.75); text-decoration: none;
     font-weight: 700; font-size: 0.9rem;
     border-left: 3px solid transparent;
@@ -180,7 +179,6 @@ const SIDEBAR_CSS = `
   .adm-link:hover { background: rgba(255,255,255,0.07); color: white; }
   .adm-link.active { background: rgba(245,200,66,0.14); color: ${COLORS.gold}; border-left-color: ${COLORS.gold}; }
   .adm-link:focus-visible { outline: 2px solid ${COLORS.gold}; outline-offset: 2px; }
-  .adm-link-icon { width: 22px; text-align: center; font-size: 1rem; }
 
   .adm-account { padding: 16px 18px 20px; border-top: 1px solid rgba(255,255,255,0.08); }
   .adm-avatar {

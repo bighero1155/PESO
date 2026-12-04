@@ -254,7 +254,7 @@ function ActivityFormModal({
           <input style={inputStyle} value={t} maxLength={200} onChange={e => setTopics(prev => prev.map((x, j) => (j === i ? e.target.value : x)))} placeholder="e.g. Programs and Core Services of PESO" />
           {topics.length > 1 && (
             <button type="button" aria-label="Remove topic" onClick={() => setTopics(prev => prev.filter((_, j) => j !== i))}
-              style={{ background: "transparent", border: "none", color: COLORS.red, cursor: "pointer", fontSize: "1.1rem", padding: "0 6px" }}>✕</button>
+              style={{ background: "transparent", border: "none", color: COLORS.red, cursor: "pointer", fontSize: "0.8rem", fontWeight: 700, padding: "0 6px", fontFamily: "inherit" }}>Remove</button>
           )}
         </div>
       ))}

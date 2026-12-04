@@ -395,7 +395,7 @@ function RegistrantsModal({ kind, L, event, onClose, toast }: { kind: EventKind;
                 disabled={!rows.length || !ack}
                 onClick={() => { downloadRegistrantsCsv(L.csv, event.name, rows); toast("CSV downloaded."); }}
               >
-                ⬇ Download CSV
+                Download CSV
               </Button>
             </div>
           </div>

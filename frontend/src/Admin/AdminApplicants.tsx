@@ -470,9 +470,9 @@ function ApplicantDetailModal({
       {a && !editing && (
         <>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-            <Button kind="navy" small onClick={() => setEditing("profile")}>✏️ Edit applicant</Button>
+            <Button kind="navy" small onClick={() => setEditing("profile")}>Edit applicant</Button>
             <Button kind="ghost" small onClick={() => setDeleting(true)} style={{ color: COLORS.red, borderColor: "rgba(192,21,26,0.35)" }}>
-              🗑 Delete permanently
+              Delete permanently
             </Button>
           </div>
 
@@ -833,7 +833,7 @@ export default function AdminApplicants() {
         title="Applicant records"
         actions={
           <Button kind="success" disabled={!total} onClick={() => setExporting(true)}>
-            ⬇ Download CSV
+            Download CSV
           </Button>
         }
       >
@@ -925,14 +925,14 @@ export default function AdminApplicants() {
                         <span style={{ fontSize: "0.8rem", color: COLORS.navy, fontWeight: 600 }}>{app.position}</span>
                         <Badge tone={HIRE_TONE[app.hireStatus]}>{app.hireStatus}</Badge>
                         {(app.status === "failed" || app.status === "no-employer") && (
-                          <span style={{ color: COLORS.red, fontSize: "0.7rem", fontWeight: 700 }}>⚠ email</span>
+                          <span style={{ color: COLORS.red, fontSize: "0.7rem", fontWeight: 700 }}>Email failed</span>
                         )}
                       </div>
                     ))}
                   </td>
                   <td>
                     {a.resumeLink ? (
-                      <a href={a.resumeLink} target="_blank" rel="noopener noreferrer" style={{ color: COLORS.red, fontWeight: 700, textDecoration: "none" }}>View ↗</a>
+                      <a href={a.resumeLink} target="_blank" rel="noopener noreferrer" style={{ color: COLORS.red, fontWeight: 700, textDecoration: "none" }}>View</a>
                     ) : (
                       <span style={{ color: COLORS.mutedText }}>—</span>
                     )}
@@ -953,9 +953,9 @@ export default function AdminApplicants() {
 
         {data && data.lastPage > 1 && (
           <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 14, padding: 16 }}>
-            <Button kind="ghost" small disabled={page <= 1 || loading} onClick={() => setPage(p => p - 1)}>← Prev</Button>
+            <Button kind="ghost" small disabled={page <= 1 || loading} onClick={() => setPage(p => p - 1)}>Previous</Button>
             <span style={{ color: COLORS.navy, fontSize: "0.82rem", fontWeight: 700 }}>Page {data.page} of {data.lastPage}</span>
-            <Button kind="ghost" small disabled={page >= data.lastPage || loading} onClick={() => setPage(p => p + 1)}>Next →</Button>
+            <Button kind="ghost" small disabled={page >= data.lastPage || loading} onClick={() => setPage(p => p + 1)}>Next</Button>
           </div>
         )}
       </Panel>

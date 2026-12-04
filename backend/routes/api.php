@@ -205,6 +205,7 @@ Route::middleware(['auth:sanctum', EnsureRole::class . ':admin'])->group(functio
             Route::get('/',       [ApplicantAdminController::class, 'index']);
             Route::get('/{id}',   [ApplicantAdminController::class, 'show'])->whereNumber('id');
             Route::put('/{id}',   [ApplicantEditController::class, 'update'])->whereNumber('id')->middleware('throttle:30,1');
+            Route::delete('/{id}', [ApplicantAdminController::class, 'destroy'])->whereNumber('id')->middleware('throttle:30,1');
         });
         Route::post('/admin/applications/{id}/retry-referral', [ApplicantAdminController::class, 'retryReferral'])
             ->whereNumber('id')->middleware('throttle:20,1');

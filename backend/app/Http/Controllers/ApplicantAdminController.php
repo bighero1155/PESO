@@ -59,6 +59,30 @@ class ApplicantAdminController extends Controller
         return response()->json(['success' => true, 'applicant' => $this->fullArray($a)]);
     }
 
+    // ── DELETE /api/admin/applicants/{id} : permanent deletion ────────────────
+    // Removes the applicant row for good. The database also deletes, by cascade, their job
+    // applications, event registrations (Job Fair / LRA / SRA) and the positions picked there.
+    // Nothing is kept: the audit log only records WHO deleted WHICH id, not the person's details.
+    public function destroy(Request $request, int $id): JsonResponse
+    {
+        $a = Applicant::find($id) ?? J::refuse('Applicant not found. It may have been deleted already.', 404);
+
+        $applications  = $a->applications()->count();
+        $registrations = DB::table('event_registrations')->where('applicant_id', $a->id)->count();
+
+        DB::transaction(fn () => $a->delete());
+
+        AuditLog::create([
+            'actor'  => mb_substr((string) ($request->user()->username ?: $request->user()->email), 0, 100),
+            'action' => 'applicant_delete',
+            'target' => "applicant #{$id}",
+            'status' => 'ok',
+            'detail' => "permanently deleted with {$applications} job application(s) and {$registrations} event registration(s)",
+        ]);
+
+        return response()->json(['success' => true]);
+    }
+
     // ── GET /api/admin/applicants/stats : numbers for the dashboard ───────────
     public function stats(Request $request): JsonResponse
     {

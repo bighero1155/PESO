@@ -343,6 +343,69 @@ function ApplicantEditForm({
   );
 }
 
+/**
+ * Permanent deletion. The admin must type DELETE, so one stray click can't remove a person.
+ * The server also removes their job applications and event registrations.
+ */
+function DeleteApplicantDialog({ applicant, onCancel, onDeleted }: {
+  applicant: ApplicantDetail;
+  onCancel: () => void;
+  onDeleted: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = typed.trim().toUpperCase() === "DELETE";
+
+  const run = async () => {
+    if (!ready || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteApplicant(applicant.id);
+      onDeleted();
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Delete applicant permanently?" width={480} onClose={() => { if (!busy) onCancel(); }}>
+      <p style={{ color: COLORS.bodyText, lineHeight: 1.6, margin: "0 0 10px" }}>
+        This removes <strong style={{ color: COLORS.navy }}>{applicant.name}</strong> ({applicant.email}) from the database
+        for good, together with:
+      </p>
+      <ul style={{ color: COLORS.bodyText, margin: "0 0 12px", paddingLeft: 20, lineHeight: 1.7, fontSize: "0.9rem" }}>
+        <li>{applicant.applications.length} job application{applicant.applications.length === 1 ? "" : "s"} (employers will no longer see them)</li>
+        <li>all of their Job Fair, LRA and SRA registrations</li>
+      </ul>
+      <p style={{ color: COLORS.red, fontWeight: 700, fontSize: "0.88rem", margin: "0 0 14px" }}>This cannot be undone.</p>
+
+      <Field label='Type "DELETE" to confirm'>
+        <input
+          data-keep-case
+          style={inputStyle}
+          value={typed}
+          autoFocus
+          onChange={e => setTyped(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") void run(); }}
+          placeholder="DELETE"
+        />
+      </Field>
+
+      {error && <div style={{ marginTop: 12 }}><ErrorBox message={error} /></div>}
+
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
+        <Button kind="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <Button kind="danger" disabled={!ready || busy} onClick={() => void run()}>
+          {busy ? "Deleting…" : "Delete permanently"}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
 function ApplicantDetailModal({
   id,
   onClose,
@@ -358,6 +421,7 @@ function ApplicantDetailModal({
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<number | null>(null);
   const [editing, setEditing] = useState<"profile" | "resume" | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -405,9 +469,25 @@ function ApplicantDetailModal({
 
       {a && !editing && (
         <>
-          <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 12 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
             <Button kind="navy" small onClick={() => setEditing("profile")}>✏️ Edit applicant</Button>
+            <Button kind="ghost" small onClick={() => setDeleting(true)} style={{ color: COLORS.red, borderColor: "rgba(192,21,26,0.35)" }}>
+              🗑 Delete permanently
+            </Button>
           </div>
+
+          {deleting && (
+            <DeleteApplicantDialog
+              applicant={a}
+              onCancel={() => setDeleting(false)}
+              onDeleted={() => {
+                toast(`${a.name} was permanently deleted.`);
+                setDeleting(false);
+                onClose();
+                onChanged();
+              }}
+            />
+          )}
 
           <Section title="Contact">
             <Info label="Email" value={a.email} />

@@ -527,6 +527,9 @@ export const api = {
     request<{ status: string }>("POST", `/admin/applications/${applicationId}/retry-referral`),
   updateApplicant: (id: number, body: ApplicantInput) =>
     request<{ success: boolean }>("PUT", `/admin/applicants/${id}`, body),
+  /** Permanent: removes the applicant and all their applications and event registrations. */
+  deleteApplicant: (id: number) =>
+    request<{ success: boolean }>("DELETE", `/admin/applicants/${id}`),
 
   employers: (status: string, search: string) =>
     request<EmployersPage>("GET", "/admin/employers", undefined, { status, search }),

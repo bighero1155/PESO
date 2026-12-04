@@ -39,6 +39,7 @@ import AdminApplicants from "./Admin/AdminApplicants";
 import AdminJobs from "./Admin/AdminJobs";
 import AdminJobFairs, { AdminLra, AdminSra } from "./Admin/AdminJobFairs";
 import AdminCdsp from "./Admin/AdminCdsp";
+import AdminContact from "./Admin/AdminContact";
 import AdminEmployers from "./Employers/AdminEmployers";
 import Employer from "./Employers/Employer";
 
@@ -264,6 +265,7 @@ const router = createBrowserRouter([
       { path: "lra", element: <AdminLra /> },
       { path: "sra", element: <AdminSra /> },
       { path: "cdsp", element: <AdminCdsp /> },
+      { path: "contact", element: <AdminContact /> },
     ],
   },
 

@@ -128,20 +128,16 @@ export default function AdminLayout() {
 
 const NAV: { title: string; links: { to: string; label: string }[] }[] = [
   {
-    title: "Job Matching",
+    title: "",
     links: [
-      { to: "/admin/applicants", label: "Applicants" },
-      { to: "/admin/jobs", label: "Jobs" },
+      { to: "/admin/applicants", label: "Home" },
       { to: "/admin/employers", label: "Employers" },
-    ],
-  },
-  {
-    title: "Events",
-    links: [
+      { to: "/admin/jobs", label: "Jobs" },
       { to: "/admin/jobfairs", label: "Job Fairs" },
       { to: "/admin/lra", label: "LRA" },
       { to: "/admin/sra", label: "SRA" },
       { to: "/admin/cdsp", label: "CDSP" },
+      { to: "/admin/contact", label: "Contact Us" },
     ],
   },
 ];

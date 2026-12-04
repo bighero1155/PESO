@@ -222,6 +222,31 @@ export interface Stats {
   byDay: Record<string, number>;
 }
 
+// ── Contact Us messages ──────────────────────────────────────────────────────
+
+export type ContactStatus = "new" | "read" | "replied";
+
+export interface ContactMessage {
+  id: number;
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+  status: ContactStatus;
+  receivedAt: string | null;   // ISO 8601
+  readAt: string | null;
+  repliedAt: string | null;
+  handledBy: string;
+}
+
+export interface ContactPage {
+  messages: ContactMessage[];
+  total: number;
+  page: number;
+  lastPage: number;
+  counts: Record<ContactStatus, number>;
+}
+
 export type EmployerStatus = "pending" | "approved" | "rejected" | "disabled";
 
 export interface EmployerDoc {
@@ -530,6 +555,13 @@ export const api = {
   /** Permanent: removes the applicant and all their applications and event registrations. */
   deleteApplicant: (id: number) =>
     request<{ success: boolean }>("DELETE", `/admin/applicants/${id}`),
+
+  contactMessages: (status: string, search: string, page: number) =>
+    request<ContactPage>("GET", "/admin/contact", undefined, { status, search, page }),
+  setContactStatus: (id: number, status: ContactStatus) =>
+    request<{ message: ContactMessage }>("PATCH", `/admin/contact/${id}/status`, { status }),
+  deleteContactMessage: (id: number) =>
+    request<{ success: boolean }>("DELETE", `/admin/contact/${id}`),
 
   employers: (status: string, search: string) =>
     request<EmployersPage>("GET", "/admin/employers", undefined, { status, search }),

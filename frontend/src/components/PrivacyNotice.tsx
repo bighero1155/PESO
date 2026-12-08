@@ -2,13 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import pesoLogo from "/assets/peso-logo.png";
 
 /**
- * Data Privacy Act (RA 10173) notice shown on a visitor's first visit.
- * - "I Understand & Acknowledge" is remembered in localStorage, so it is not shown again.
+ * Data Privacy Act (RA 10173) notice, shown EVERY time the home page is opened.
+ * - Nothing is remembered: "I Understand & Acknowledge" only closes it for this view.
  * - There is no close button: acknowledging is the only way to dismiss it.
- * Bump STORAGE_KEY's version when the notice text changes so everyone sees it again.
  */
-
-const STORAGE_KEY = "peso_privacy_ack_v1";
 
 // Fill these in once the Data Protection Officer's details are final. Empty = row is hidden.
 const DPO_LANDLINE: string = "";
@@ -25,22 +22,11 @@ const C = {
   border: "rgba(26,29,94,0.12)",
 };
 
-function alreadyHandled(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_KEY) !== null;
-  } catch {
-    return false; // storage blocked (private mode): just show it
-  }
-}
-
 export default function PrivacyNotice() {
-  const [open, setOpen] = useState(() => !alreadyHandled());
+  const [open, setOpen] = useState(true);   // opens every time the home page loads
   const ackRef = useRef<HTMLButtonElement>(null);
 
-  const acknowledge = () => {
-    try { localStorage.setItem(STORAGE_KEY, new Date().toISOString()); } catch { /* ignore */ }
-    setOpen(false);
-  };
+  const acknowledge = () => setOpen(false);
 
   // Lock page scroll and focus the acknowledge button while open.
   useEffect(() => {

@@ -559,9 +559,6 @@ function AuthCard(props: EmployerDesignProps) {
               </p>
             )}
             <div style={{ display: "flex", alignItems: "center", gap: 12, color: C.muted, fontSize: "0.78rem", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
-              <span style={{ flex: 1, height: 1, background: C.line }} />
-              or use your email
-              <span style={{ flex: 1, height: 1, background: C.line }} />
             </div>
           </>
         )}

@@ -16,6 +16,7 @@ interface GsiButtonOptions {
   shape?: "rectangular" | "pill";
   logo_alignment?: "left" | "center";
   width?: number;
+  locale?: string;
 }
 
 interface Gsi {
@@ -34,7 +35,7 @@ function loadGsi(): Promise<Gsi> {
   if (loader) return loader;
   loader = new Promise<Gsi>((resolve, reject) => {
     const s = document.createElement("script");
-    s.src = "https://accounts.google.com/gsi/client";
+    s.src = "https://accounts.google.com/gsi/client?hl=en";
     s.async = true;
     s.defer = true;
     s.onload = () => (window.google?.accounts?.id ? resolve(window.google.accounts.id) : reject(new Error("Google sign-in did not load.")));
@@ -73,6 +74,7 @@ export default function GoogleSignInButton({ onCredential, text = "continue_with
           text,
           shape: "rectangular",
           logo_alignment: "left",
+          locale: "en_US",   // same language as the rest of the site
           width: Math.max(200, Math.min(400, box.current.offsetWidth || 320)),
         });
       })

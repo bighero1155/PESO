@@ -519,13 +519,13 @@ function AuthCard(props: EmployerDesignProps) {
   };
 
   const titles: Record<AuthMode, string> = {
-    login: "Sign in to your employer dashboard",
+    login: "Sign in to your account",
     register: "Create an employer account",
     forgot: "Set or reset your password",
     google: "Finish your employer account",
   };
   const subtitles: Record<AuthMode, string> = {
-    login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in. If your account is still waiting for approval, you'll be able to add your documents instead.",
+    login: "PESO Capiz Employer Dashboard. After your password, we'll email you a 6-digit code to finish signing in.",
     register: "Use your company email. We'll verify it with a 6-digit code. New accounts are reviewed by PESO Capiz before you can use the dashboard, so please add links to your business documents. If PESO Capiz has already linked your company to this email, your account is approved right away.",
     forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
     google: "Google has verified your email, so no code or password is needed. Add your details and business documents. PESO Capiz will review your account; once approved, just click \"Sign in with Google\" to open your dashboard.",
@@ -534,34 +534,16 @@ function AuthCard(props: EmployerDesignProps) {
   const showGoogle = !!GOOGLE_CLIENT_ID && step === "form" && (mode === "login" || mode === "register");
 
   return (
-    <div className="emp-card" style={{ ...card, maxWidth: 560, margin: "0 auto" }}>
-      <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.5rem, 4vw, 2rem)", color: C.navy, margin: "0 0 8px" }}>
+    <div className="emp-card" style={{ ...card, maxWidth: mode === "login" ? 460 : 560, margin: "0 auto" }}>
+      <h1 style={{ fontFamily: "'Playfair Display', serif", fontSize: "clamp(1.5rem, 4vw, 2rem)", color: C.navy, margin: "0 0 8px", textAlign: "center" }}>
         {titles[mode]}
       </h1>
-      <p style={{ color: C.body, fontSize: "0.92rem", lineHeight: 1.65, margin: "0 0 22px" }}>{subtitles[mode]}</p>
+      <p style={{ color: C.body, fontSize: "0.9rem", lineHeight: 1.6, margin: "0 0 22px", textAlign: "center" }}>{subtitles[mode]}</p>
 
       <form onSubmit={e => { e.preventDefault(); if (mode === "google") void finishGoogle(); else if (step === "form") void sendCode(); else void verify(); }}
         style={{ display: "flex", flexDirection: "column", gap: 14 }}>
 
         {notice && (/waiting for approval|not approve|session has ended/i.test(notice) ? <WaitBox message={notice} /> : <NoticeBox message={notice} />)}
-
-        {showGoogle && (
-          <>
-            <GoogleSignInButton
-              key={mode}
-              text={mode === "register" ? "signup_with" : "signin_with"}
-              disabled={busy}
-              onCredential={c => void onGoogle(c)}
-            />
-            {mode === "register" && (
-              <p style={{ color: C.muted, fontSize: "0.78rem", lineHeight: 1.5, margin: 0, textAlign: "center" }}>
-                Signing up with Google needs no password or email code. Your account still goes to PESO Capiz for review.
-              </p>
-            )}
-            <div style={{ display: "flex", alignItems: "center", gap: 12, color: C.muted, fontSize: "0.78rem", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
-            </div>
-          </>
-        )}
 
         {step === "form" && (
           <>
@@ -585,7 +567,12 @@ function AuthCard(props: EmployerDesignProps) {
             )}
 
             {mode === "login" && (
-              <PasswordField label="Password" value={password} onChange={setPassword} newPw={false} />
+              <div>
+                <PasswordField label="Password" value={password} onChange={setPassword} newPw={false} />
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}>
+                  <button type="button" onClick={() => switchMode("forgot")} style={{ ...linkBtn, fontSize: "0.8rem", padding: "2px 0" }}>Forgot password?</button>
+                </div>
+              </div>
             )}
 
             {mode === "register" && (
@@ -673,7 +660,7 @@ function AuthCard(props: EmployerDesignProps) {
 
         {step === "form" ? (
           <button type="submit" disabled={!canSend} style={btn("primary", !canSend)}>
-            {busy ? "Please wait…" : mode === "login" ? "Continue" : mode === "google" ? "Create account" : "Send code"}
+            {busy ? "Please wait…" : mode === "login" ? "Sign in" : mode === "google" ? "Create account" : "Send code"}
           </button>
         ) : (
           <>
@@ -690,19 +677,40 @@ function AuthCard(props: EmployerDesignProps) {
           </>
         )}
 
-        {step === "form" && (
-          <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-            {mode === "login" && (
-              <>
-                <button type="button" onClick={() => switchMode("register")} style={linkBtn}>Create an account</button>
-                <button type="button" onClick={() => switchMode("forgot")} style={linkBtn}>Forgot password?</button>
-              </>
+        {showGoogle && (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, color: C.muted, fontSize: "0.8rem", margin: "4px 0" }}>
+              <span style={{ flex: 1, height: 1, background: C.line }} />
+              {mode === "register" ? "Or sign up with" : "Or continue with"}
+              <span style={{ flex: 1, height: 1, background: C.line }} />
+            </div>
+            <GoogleSignInButton
+              key={mode}
+              text={mode === "register" ? "signup_with" : "signin_with"}
+              disabled={busy}
+              onCredential={c => void onGoogle(c)}
+            />
+            {mode === "register" && (
+              <p style={{ color: C.muted, fontSize: "0.78rem", lineHeight: 1.5, margin: 0, textAlign: "center" }}>
+                Signing up with Google needs no password or email code. Your account still goes to PESO Capiz for review.
+              </p>
             )}
-            {mode !== "login" && <button type="button" onClick={() => switchMode("login")} style={linkBtn}>Back to sign in</button>}
-          </div>
+          </>
         )}
 
-        <button type="button" onClick={onNavigateHome} style={{ ...btn("ghost"), alignSelf: "flex-start" }}>
+        {step === "form" && (
+          <p style={{ textAlign: "center", color: C.body, fontSize: "0.86rem", margin: "6px 0 0" }}>
+            {mode === "login" ? (
+              <>No account yet? <button type="button" onClick={() => switchMode("register")} style={{ ...linkBtn, padding: 0 }}>Create an account</button></>
+            ) : mode === "register" ? (
+              <>Already have an account? <button type="button" onClick={() => switchMode("login")} style={{ ...linkBtn, padding: 0 }}>Sign in</button></>
+            ) : (
+              <button type="button" onClick={() => switchMode("login")} style={{ ...linkBtn, padding: 0 }}>Back to sign in</button>
+            )}
+          </p>
+        )}
+
+        <button type="button" onClick={onNavigateHome} style={{ ...linkBtn, alignSelf: "center", color: C.muted, padding: "4px 0" }}>
           Back to home
         </button>
       </form>
@@ -838,7 +846,6 @@ function PendingView(props: EmployerDesignProps) {
   const [status, setStatus]         = useState<AccountStatus | undefined>("pending");
   const [reviewNote, setReviewNote] = useState("");
   const [serverMsg, setServerMsg]   = useState("");
-  const [round, setRound]           = useState(0);   // bumping this remounts the documents card, which reloads the status
 
   const rejected = status === "rejected";
 
@@ -860,7 +867,6 @@ function PendingView(props: EmployerDesignProps) {
           {!rejected && serverMsg && !props.pendingNotice && <WaitBox message={serverMsg} />}
 
           <div className="emp-actions" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <button type="button" onClick={() => setRound(r => r + 1)} style={btn("ghost")}>Check status</button>
             <button type="button" onClick={onSignOut} style={btn("ghost")}>Sign out</button>
             <button type="button" onClick={onNavigateHome} style={btn("ghost")}>Back to home</button>
           </div>
@@ -868,7 +874,6 @@ function PendingView(props: EmployerDesignProps) {
       </div>
 
       <DocumentsCard
-        key={round}
         onAddDocumentLink={props.onAddDocumentLink}
         onLoadDocuments={props.onLoadDocuments}
         onStatus={(s, note, msg) => { setStatus(s); setReviewNote(note); setServerMsg(msg); }}

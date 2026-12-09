@@ -23,9 +23,12 @@ import {
   type NewCompanyValues,
   type PositionValues,
   type RegisterForm,
+  type GoogleProfileForm,
+  type GoogleSignup,
   type UploadedDocument,
 } from "./Employer";
 import EventRegistrantsModal from "./EventRegistrantsModal";
+import GoogleSignInButton, { GOOGLE_CLIENT_ID } from "./GoogleSignInButton";
 
 // ── Props ────────────────────────────────────────────────────────────────────
 
@@ -41,6 +44,8 @@ export interface EmployerDesignProps {
   onVerifyLogin: (email: string, code: string) => Promise<ActionResult>;
   onRegisterSendCode: (form: RegisterForm, turnstileToken: string) => Promise<ActionResult>;
   onRegister: (form: RegisterForm, code: string, links: string[]) => Promise<ActionResult>;
+  onGoogleSignIn: (credential: string) => Promise<ActionResult>;
+  onGoogleRegister: (signup: GoogleSignup, form: GoogleProfileForm, links: string[]) => Promise<ActionResult>;
   onForgotSendCode: (email: string, turnstileToken: string) => Promise<ActionResult>;
   onResetPassword: (email: string, code: string, newPassword: string) => Promise<ActionResult>;
   onSendChangeCode: () => Promise<ActionResult>;
@@ -256,7 +261,7 @@ export default function EmployerDesign(props: EmployerDesignProps) {
 
 // ── Password rules (new passwords only; sign-in accepts whatever the account already has) ──
 
-type AuthMode = "login" | "register" | "forgot";
+type AuthMode = "login" | "register" | "forgot" | "google";   // google = finish sign-up after Google sign-in
 
 const PASSWORD_MIN = 10;
 const PASSWORD_MAX = 72;
@@ -399,6 +404,7 @@ function AuthCard(props: EmployerDesignProps) {
   const [error, setError]         = useState<string | null>(null);
   const [notice, setNotice]       = useState<string | null>(props.notice);
   const [cooldown, setCooldown]   = useState(0);
+  const [gSignup, setGSignup]     = useState<GoogleSignup | null>(null);   // set after Google sign-in for a new email
   const tsRef = useRef<TurnstileInstance>(null);
 
   useEffect(() => {
@@ -414,8 +420,10 @@ function AuthCard(props: EmployerDesignProps) {
   const formOk =
     mode === "login"    ? emailValid && password.length > 0 :
     mode === "register" ? emailValid && !!firstName.trim() && !!lastName.trim() && !!position.trim() && validPassword(password, em) && pwMatch :
+    mode === "google"   ? !!gSignup && !!firstName.trim() && !!lastName.trim() && !!position.trim() :
                           emailValid;
-  const canSend = formOk && !!cfToken && !busy;
+  // Google already proved the person, so the finish step needs no Turnstile check.
+  const canSend = formOk && (mode === "google" || !!cfToken) && !busy;
   const canVerify =
     code.length === 6 && !busy && (mode !== "forgot" || (validPassword(password, em) && pwMatch));
 
@@ -426,7 +434,43 @@ function AuthCard(props: EmployerDesignProps) {
   const switchMode = (m: AuthMode) => {
     setMode(m); setStep("form"); setPassword(""); setConfirm(""); setCode("");
     setLinks([]); setLinkInput(""); setLinkError(null);
-    setError(null); setNotice(null); setCooldown(0);
+    setError(null); setNotice(null); setCooldown(0); setGSignup(null);
+  };
+
+  // Google's button handed back a signed credential.
+  const onGoogle = async (credential: string) => {
+    setBusy(true); setError(null); setNotice(null);
+    const res = await props.onGoogleSignIn(credential);
+    setBusy(false);
+    if (!res.success) { setError(res.error || "Google sign-in failed. Please try again."); return; }
+    if (res.googleSignup) {
+      const g = res.googleSignup;
+      switchMode("google");
+      setGSignup(g);
+      setEmail(g.email);
+      setFirst(g.firstName.toUpperCase());
+      setMiddle("");
+      setLast(g.lastName.toUpperCase());
+    }
+    // Otherwise signed in (dashboard) or waiting for approval: the page switches view.
+  };
+
+  const finishGoogle = async () => {
+    if (!canSend || !gSignup) return;
+    setBusy(true); setError(null);
+    const res = await props.onGoogleRegister(
+      gSignup,
+      { firstName: firstName.trim(), middleName: middleName.trim(), lastName: lastName.trim(), position: position.trim() },
+      links
+    );
+    setBusy(false);
+    if (res.success) return;   // the page switches to the waiting area (or the dashboard)
+    if (res.expired) {
+      switchMode("login");
+      setNotice(res.error || "Your Google sign-in expired. Please sign in with Google again.");
+      return;
+    }
+    setError(res.error || "Could not create your account. Please try again.");
   };
 
   const freshToken = () => { setCfToken(""); tsRef.current?.reset(); };
@@ -478,12 +522,16 @@ function AuthCard(props: EmployerDesignProps) {
     login: "Sign in to your employer dashboard",
     register: "Create an employer account",
     forgot: "Set or reset your password",
+    google: "Finish your employer account",
   };
   const subtitles: Record<AuthMode, string> = {
     login: "Enter your email and password. We'll then email you a 6-digit code to finish signing in. If your account is still waiting for approval, you'll be able to add your documents instead.",
     register: "Use your company email. We'll verify it with a 6-digit code. New accounts are reviewed by PESO Capiz before you can use the dashboard, so please add links to your business documents. If PESO Capiz has already linked your company to this email, your account is approved right away.",
     forgot: "Enter your email and we'll send a 6-digit code to set or reset your password. First time here? PESO Capiz employers can set their password this way too.",
+    google: "Google has verified your email, so no code or password is needed. Add your details and business documents. PESO Capiz will review your account; once approved, just click \"Sign in with Google\" to open your dashboard.",
   };
+
+  const showGoogle = !!GOOGLE_CLIENT_ID && step === "form" && (mode === "login" || mode === "register");
 
   return (
     <div className="emp-card" style={{ ...card, maxWidth: 560, margin: "0 auto" }}>
@@ -492,20 +540,43 @@ function AuthCard(props: EmployerDesignProps) {
       </h1>
       <p style={{ color: C.body, fontSize: "0.92rem", lineHeight: 1.65, margin: "0 0 22px" }}>{subtitles[mode]}</p>
 
-      <form onSubmit={e => { e.preventDefault(); if (step === "form") void sendCode(); else void verify(); }}
+      <form onSubmit={e => { e.preventDefault(); if (mode === "google") void finishGoogle(); else if (step === "form") void sendCode(); else void verify(); }}
         style={{ display: "flex", flexDirection: "column", gap: 14 }}>
 
         {notice && (/waiting for approval|not approve|session has ended/i.test(notice) ? <WaitBox message={notice} /> : <NoticeBox message={notice} />)}
 
+        {showGoogle && (
+          <>
+            <GoogleSignInButton
+              key={mode}
+              text={mode === "register" ? "signup_with" : "signin_with"}
+              disabled={busy}
+              onCredential={c => void onGoogle(c)}
+            />
+            {mode === "register" && (
+              <p style={{ color: C.muted, fontSize: "0.78rem", lineHeight: 1.5, margin: 0, textAlign: "center" }}>
+                Signing up with Google needs no password or email code. Your account still goes to PESO Capiz for review.
+              </p>
+            )}
+            <div style={{ display: "flex", alignItems: "center", gap: 12, color: C.muted, fontSize: "0.78rem", fontWeight: 700, letterSpacing: 1, textTransform: "uppercase" }}>
+              <span style={{ flex: 1, height: 1, background: C.line }} />
+              or use your email
+              <span style={{ flex: 1, height: 1, background: C.line }} />
+            </div>
+          </>
+        )}
+
         {step === "form" && (
           <>
             <div>
-              <Label>{mode === "register" ? "Company email" : "Email"}</Label>
+              <Label hint={mode === "google" ? "Verified by Google" : undefined}>{mode === "register" || mode === "google" ? "Company email" : "Email"}</Label>
               <input type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" autoComplete="username"
-                value={email} onChange={e => setEmail(e.target.value)} placeholder="hr@yourcompany.com" style={inputStyle} />
+                value={email} onChange={e => setEmail(e.target.value)} placeholder="hr@yourcompany.com"
+                readOnly={mode === "google"}
+                style={mode === "google" ? { ...inputStyle, background: "#f3f4f8", color: C.muted } : inputStyle} />
             </div>
 
-            {mode === "register" && (
+            {(mode === "register" || mode === "google") && (
               <>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 14 }}>
                   <div><Label>First name *</Label><input value={firstName} maxLength={60} onChange={e => setFirst(e.target.value)} autoComplete="given-name" style={inputStyle} /></div>
@@ -526,7 +597,11 @@ function AuthCard(props: EmployerDesignProps) {
                 <PasswordChecklist password={password} email={em} />
                 <PasswordField label="Confirm password *" value={confirm} onChange={setConfirm} newPw />
                 {confirm && !pwMatch && <p style={{ color: C.red, fontSize: "0.8rem", fontWeight: 600, margin: 0 }}>Passwords don't match.</p>}
+              </>
+            )}
 
+            {(mode === "register" || mode === "google") && (
+              <>
                 <div style={{ border: `1.5px solid ${C.line}`, borderRadius: 10, padding: "14px 16px", background: "rgba(26,29,94,0.02)", display: "flex", flexDirection: "column", gap: 10 }}>
                   <Label hint={`Google Drive links · max ${DOC_MAX_FILES}`}>Business documents</Label>
                   <p style={{ color: C.body, fontSize: "0.8rem", lineHeight: 1.55, margin: 0 }}>
@@ -588,7 +663,7 @@ function AuthCard(props: EmployerDesignProps) {
           </>
         )}
 
-        <div style={{ maxWidth: "100%", overflow: "hidden" }}>
+        <div style={{ maxWidth: "100%", overflow: "hidden", display: mode === "google" ? "none" : undefined }}>
           {TURNSTILE_SITE_KEY ? (
             <Turnstile ref={tsRef} siteKey={TURNSTILE_SITE_KEY} options={TURNSTILE_OPTIONS}
               onSuccess={setCfToken} onExpire={() => setCfToken("")} onError={() => setCfToken("")} />
@@ -601,7 +676,7 @@ function AuthCard(props: EmployerDesignProps) {
 
         {step === "form" ? (
           <button type="submit" disabled={!canSend} style={btn("primary", !canSend)}>
-            {busy ? "Please wait…" : mode === "login" ? "Continue" : "Send code"}
+            {busy ? "Please wait…" : mode === "login" ? "Continue" : mode === "google" ? "Create account" : "Send code"}
           </button>
         ) : (
           <>

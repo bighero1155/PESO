@@ -37,6 +37,8 @@ Route::prefix('employer')->group(function () {
     Route::post('/login',              [EmployerAuthController::class, 'login'])->middleware('throttle:10,1');
     Route::post('/login/verify',       [EmployerAuthController::class, 'verifyLogin'])->middleware('throttle:10,1');
     Route::post('/login/resend',       [EmployerAuthController::class, 'resendLogin'])->middleware('throttle:6,1');
+    Route::post('/google',             [EmployerAuthController::class, 'google'])->middleware('throttle:10,1');
+    Route::post('/google/register',    [EmployerAuthController::class, 'googleRegister'])->middleware('throttle:10,1');
     Route::post('/password/forgot',    [EmployerAuthController::class, 'forgot'])->middleware('throttle:6,1');
     Route::post('/password/reset',     [EmployerAuthController::class, 'reset'])->middleware('throttle:10,1');
 

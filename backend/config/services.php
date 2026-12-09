@@ -30,6 +30,9 @@ return [
         // false = skip the Turnstile check (set true once the widget works)
         'require_turnstile' => env('OTP_REQUIRE_TURNSTILE', false),
     ],
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),   // the same Client ID as VITE_GOOGLE_CLIENT_ID on the frontend
+    ],
     'turnstile' => [
         'secret' => env('TURNSTILE_SECRET_KEY'),
     ],

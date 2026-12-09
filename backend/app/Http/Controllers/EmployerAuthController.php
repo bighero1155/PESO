@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\EmployerProfile;
 use App\Models\User;
 use App\Services\EmployerService;
+use App\Services\GoogleIdTokenService;
 use App\Services\JobApplicantService as J;
 use App\Services\OtpService;
 use App\Services\TurnstileService;
@@ -18,9 +19,10 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
 /**
- * Employer accounts: register (email code), sign in (password + emailed code),
+ * Employer accounts: register (email code or Google), sign in (password + emailed code, or Google),
  * forgot / reset / change password. Pending and rejected employers only ever
  * get a LIMITED token (documents + status). OTP scopes here are NOT in the
  * public OtpController, so nobody can trigger them from outside.
@@ -34,6 +36,7 @@ class EmployerAuthController extends Controller
     private const LOGIN_MAX_FAILS      = 5;
     private const LOGIN_LOCK_SECONDS   = 900;
     private const CHALLENGE_TTL        = 600;
+    private const GOOGLE_TICKET_TTL    = 900;   // 15 minutes to finish the Google sign-up form
     private const EXISTS_ERROR         = 'An account with this email already exists. Please sign in, or reset your password.';
     private const BAD_CODE_ERROR       = 'Incorrect or expired code. Please try again.';
     private const SESSION_EXPIRED      = 'Your login session expired. Please sign in again.';
@@ -41,7 +44,8 @@ class EmployerAuthController extends Controller
     public function __construct(
         private OtpService $otp,
         private TurnstileService $turnstile,
-        private EmployerService $accounts
+        private EmployerService $accounts,
+        private GoogleIdTokenService $google
     ) {
     }
 
@@ -92,10 +96,20 @@ class EmployerAuthController extends Controller
             J::refuse(self::EXISTS_ERROR);
         }
 
+        return $this->createAccount($d, Hash::make($d['password']), 'email code');
+    }
+
+    /**
+     * Creates the employer account once the email is proven (by the emailed code or by Google).
+     *  - New employer: "pending" + a LIMITED token to add documents (the waiting area).
+     *  - Email PESO already linked to a company/job: "approved" + full token + the companies are claimed.
+     */
+    private function createAccount(array $d, string $passwordHash, string $via): JsonResponse
+    {
         $known = $this->accounts->isKnownEmployer($d['email']);
 
         try {
-            [$user, $profile] = DB::transaction(function () use ($d, $known) {
+            [$user, $profile] = DB::transaction(function () use ($d, $known, $passwordHash) {
                 // forceFill: email_verified_at is not in User::$fillable and would be dropped silently.
                 $user = new User();
                 $user->forceFill([
@@ -107,9 +121,9 @@ class EmployerAuthController extends Controller
                     'address'           => '',                                          // present on the users table; unused for employers
                     'contact_number'    => '',
                     'email'             => $d['email'],
-                    'password'          => Hash::make($d['password']),
+                    'password'          => $passwordHash,
                     'role'              => 'employer',
-                    'email_verified_at' => now(),                                       // the code just proved it
+                    'email_verified_at' => now(),                                       // the code or Google just proved it
                 ])->save();
 
                 $profile = EmployerProfile::create([
@@ -131,13 +145,95 @@ class EmployerAuthController extends Controller
         if ($known) {
             $this->accounts->claimLinked($user);
         }
-        $this->accounts->audit($d['email'], 'employer_register', null, 'ok', $known ? 'auto-approved: email linked by PESO' : 'pending review');
+        $this->accounts->audit($d['email'], 'employer_register', null, 'ok', ($known ? 'auto-approved: email linked by PESO' : 'pending review') . " (via $via)");
 
         return $this->authResponse(
             $user,
             $profile,
             $known ? 'Your account is ready.' : 'Your account was created. Please add your documents. PESO Capiz will review them and email you once your account is approved.'
         );
+    }
+
+    // ── Sign in with Google ───────────────────────────────────────────────────
+
+    /**
+     * POST /api/employer/google : { credential } from Google's button.
+     *  - Employer account exists: signed in right away (no password, no emailed code).
+     *    Pending / rejected accounts get the limited token, so they land in the waiting area.
+     *  - No account yet: a short-lived signed ticket is returned; the person adds name,
+     *    position and documents, then calls /google/register.
+     */
+    public function google(Request $request): JsonResponse
+    {
+        $g = $this->google->verify((string) $request->input('credential'));
+        if (! $g) {
+            J::refuse('Google sign-in failed. Please try again.');
+        }
+
+        $user = User::whereRaw('LOWER(email) = ?', [$g['email']])->first();
+
+        if ($user && $user->role !== 'employer') {
+            J::refuse(J::ACCOUNT_EMAIL_ERROR);
+        }
+
+        if ($user) {
+            $profile = $this->accounts->profileFor($user);
+            if ($profile->status === 'disabled') {
+                J::refuse($this->accounts->statusMessage('disabled'));
+            }
+            if (! $user->email_verified_at) {
+                $user->forceFill(['email_verified_at' => now()]);   // Google just proved the inbox
+            }
+            $user->forceFill(['last_login_at' => now()])->save();
+            $this->accounts->audit($g['email'], 'employer_google_login', null, 'ok');
+
+            return $this->authResponse($user, $profile);
+        }
+
+        return response()->json([
+            'success'     => true,
+            'needsSignup' => true,
+            'ticket'      => Crypt::encryptString(json_encode(['p' => 'employer_google', 'email' => $g['email'], 'exp' => time() + self::GOOGLE_TICKET_TTL])),
+            'email'       => $g['email'],
+            'firstName'   => $g['firstName'],
+            'lastName'    => $g['lastName'],
+        ]);
+    }
+
+    /** POST /api/employer/google/register : ticket + name + position. No password: they sign in with Google. */
+    public function googleRegister(Request $request): JsonResponse
+    {
+        $email = $this->emailFromGoogleTicket((string) $request->input('ticket'));
+        if (! $email) {
+            return response()->json(['success' => false, 'error' => 'Your Google sign-in expired. Please click "Sign in with Google" again.', 'expired' => true], 422);
+        }
+
+        $d = $this->profileData($request, $email);
+
+        if (User::whereRaw('LOWER(email) = ?', [$email])->exists()) {
+            J::refuse(self::EXISTS_ERROR);
+        }
+
+        // A random password nobody knows. They can still set one later with "Forgot password".
+        return $this->createAccount($d, Hash::make(Str::random(64)), 'Google');
+    }
+
+    private function emailFromGoogleTicket(string $ticket): ?string
+    {
+        if ($ticket === '' || strlen($ticket) > 2048) {
+            return null;
+        }
+        try {
+            $data = json_decode(Crypt::decryptString($ticket), true);
+        } catch (DecryptException) {
+            return null;
+        }
+
+        if (! is_array($data) || ($data['p'] ?? '') !== 'employer_google' || ! isset($data['email'], $data['exp']) || (int) $data['exp'] < time()) {
+            return null;
+        }
+
+        return (string) $data['email'];
     }
 
     // ── Sign in ───────────────────────────────────────────────────────────────
@@ -315,8 +411,17 @@ class EmployerAuthController extends Controller
 
     private function registrationData(Request $request): array
     {
+        $d = $this->profileData($request, strtolower(J::clean($request->input('email'))));
+        $d['password'] = $this->accounts->checkPassword($request->input('password'), $d['email']);
+
+        return $d;
+    }
+
+    /** Email + name + position, validated (shared by the email-code and Google registrations). */
+    private function profileData(Request $request, string $email): array
+    {
         $d = [
-            'email'      => strtolower(J::clean($request->input('email'))),
+            'email'      => $email,
             'firstName'  => J::clean($request->input('firstName')),
             'middleName' => J::clean($request->input('middleName')),
             'lastName'   => J::clean($request->input('lastName')),
@@ -341,8 +446,6 @@ class EmployerAuthController extends Controller
         if ($v->fails()) {
             J::refuse($v->errors()->first());
         }
-
-        $d['password'] = $this->accounts->checkPassword($request->input('password'), $d['email']);
 
         return $d;
     }

@@ -163,6 +163,23 @@ export interface ActionResult {
   documents?: UploadedDocument[];
   reviewNote?: string;
   registrants?: EventRegistrant[];
+  googleSignup?: GoogleSignup;   // Google sign-in for an email with no account yet: finish the sign-up form
+  expired?: boolean;
+}
+
+/** Returned by the server when someone signs in with Google but has no employer account yet. */
+export interface GoogleSignup {
+  ticket: string;      // signed by the server, valid 15 minutes
+  email: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface GoogleProfileForm {
+  firstName: string;
+  middleName: string;
+  lastName: string;
+  position: string;
 }
 
 interface Session {
@@ -324,28 +341,56 @@ export default function Employer() {
     toResult(await employerRequest("POST", "/register/send-code", { ...form, turnstileToken }));
 
   // The Drive links entered on the register form are added right after the account exists, with the new token.
+  const uploadLinks = async (res: ApiResult, links: string[]): Promise<string | null> => {
+    if (!(res.success && res.pending && typeof res.token === "string" && links.length > 0)) return null;
+    let done = 0;
+    let lastError = "";
+    for (const link of links) {
+      const invalid = validateDocLink(link);
+      if (invalid) { lastError = invalid; continue; }
+      const up = await employerRequest("POST", "/documents", { link: link.trim() }, res.token);
+      if (up.success) done++;
+      else lastError = up.error || "";
+    }
+    const failed = links.length - done;
+    return failed === 0
+      ? `Your account was created and ${done} document${done !== 1 ? "s were" : " was"} added. PESO Capiz will review ${done !== 1 ? "them" : "it"} and email you when your account is approved.`
+      : `Your account was created. ${done} of ${links.length} document${links.length !== 1 ? "s" : ""} added. ${lastError} You can add the rest below.`;
+  };
+
   const register = async (form: RegisterForm, code: string, links: string[] = []): Promise<ActionResult> => {
     const res = await employerRequest("POST", "/register", { ...form, code });
-
-    let docNotice: string | null = null;
-    if (res.success && res.pending && typeof res.token === "string" && links.length > 0) {
-      let done = 0;
-      let lastError = "";
-      for (const link of links) {
-        const invalid = validateDocLink(link);
-        if (invalid) { lastError = invalid; continue; }
-        const up = await employerRequest("POST", "/documents", { link: link.trim() }, res.token);
-        if (up.success) done++;
-        else lastError = up.error || "";
-      }
-      const failed = links.length - done;
-      docNotice =
-        failed === 0
-          ? `Your account was created and ${done} document${done !== 1 ? "s were" : " was"} added. PESO Capiz will review ${done !== 1 ? "them" : "it"} and email you when your account is approved.`
-          : `Your account was created. ${done} of ${links.length} document${links.length !== 1 ? "s" : ""} added. ${lastError} You can add the rest below.`;
-    }
-
+    const docNotice = await uploadLinks(res, links);
     const result = startSession(res, form.email.trim().toLowerCase());
+    if (docNotice) setPendingNotice(docNotice);
+    return result;
+  };
+
+  // ── Sign in with Google ──
+  // Existing account: signed in right away (pending / rejected go to the waiting area).
+  // New email: the server returns a ticket and the card asks for name, position and documents.
+  const googleSignIn = async (credential: string): Promise<ActionResult> => {
+    const res = await employerRequest("POST", "/google", { credential });
+    if (res.success && res.needsSignup && typeof res.ticket === "string") {
+      return {
+        success: true,
+        googleSignup: {
+          ticket: res.ticket,
+          email: String(res.email ?? ""),
+          firstName: String(res.firstName ?? ""),
+          lastName: String(res.lastName ?? ""),
+        },
+      };
+    }
+    const email = (res.user as { email?: string } | undefined)?.email ?? "";
+    return startSession(res, email);
+  };
+
+  const googleRegister = async (signup: GoogleSignup, form: GoogleProfileForm, links: string[] = []): Promise<ActionResult> => {
+    const res = await employerRequest("POST", "/google/register", { ticket: signup.ticket, ...form });
+    if (!res.success && res.expired) return { ...toResult(res), expired: true };
+    const docNotice = await uploadLinks(res, links);
+    const result = startSession(res, signup.email);
     if (docNotice) setPendingNotice(docNotice);
     return result;
   };
@@ -447,6 +492,8 @@ export default function Employer() {
       onVerifyLogin={verifyLogin}
       onRegisterSendCode={registerSendCode}
       onRegister={register}
+      onGoogleSignIn={googleSignIn}
+      onGoogleRegister={googleRegister}
       onForgotSendCode={forgotSendCode}
       onResetPassword={resetPassword}
       onSendChangeCode={sendChangeCode}

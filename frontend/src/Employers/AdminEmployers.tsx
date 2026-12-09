@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../Admin/adminApi";
 import type { AdminEmployer, EmployerStatus, EmployersPage } from "../Admin/adminApi";
 import { Badge, Button, ConfirmModal, ErrorBox, Modal, Panel, COLORS, fmtDateTime, inputStyle, useToast } from "../Admin/adminUi";
+import { SkeletonTable } from "../components/Skeleton";
 
 type Tab = EmployerStatus | "all";
 type ActionKind = "approve" | "reject" | "disable" | "enable" | "delete";
@@ -169,7 +170,7 @@ export default function AdminEmployers() {
             </thead>
             <tbody>
               {loading && employers.length === 0 && (
-                <tr><td colSpan={7} style={{ textAlign: "center", color: COLORS.mutedText, padding: 28 }}>Loading…</td></tr>
+                <tr><td colSpan={7} style={{ padding: 0 }}><SkeletonTable rows={6} cols={6} /></td></tr>
               )}
               {!loading && !error && employers.length === 0 && (
                 <tr><td colSpan={7} style={{ textAlign: "center", color: COLORS.mutedText, padding: 28 }}>No employers here.</td></tr>

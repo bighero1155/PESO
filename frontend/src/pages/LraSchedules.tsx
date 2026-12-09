@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
-import disposableDomains from "disposable-email-domains";
+import { isDisposableEmail, preloadDisposableDomainsWhenIdle } from "../utils/disposableEmail";
 import LraSchedulesDesign from "./LraSchedulesDesign";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -628,11 +628,9 @@ export function useLraVerification(otpUrl: string) {
 
 // ── Validation ────────────────────────────────────────────────────────────────
 
-const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
-export function isDisposableEmail(value: string): boolean {
-  const domain = value.trim().split("@")[1]?.toLowerCase();
-  return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
-}
+// Throwaway-email check: the 2 MB domain list downloads in the background (see utils/disposableEmail).
+preloadDisposableDomainsWhenIdle();
+export { isDisposableEmail };
 
 const POPULAR_EMAIL_DOMAINS = [
   "gmail.com",

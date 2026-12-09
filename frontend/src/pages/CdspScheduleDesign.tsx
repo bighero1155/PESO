@@ -13,6 +13,7 @@ import {
   CDSP_LIMITS, CDSP_CONTACT_RE, todayYMD,
 } from "./CdspSchedulePage";
 import Footer from "./Footer";
+import { SkeletonCards } from "../components/Skeleton";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
@@ -970,7 +971,7 @@ export default function CdspScheduleDesign({
             </div>
 
             {loadingEvents && (
-              <div style={{ borderTop: "1px solid #f0f0f4", padding: "14px 24px", textAlign: "center", color: "#94a3b8", fontSize: "0.82rem", fontWeight: 600 }}>Loading activities…</div>
+              <div style={{ borderTop: "1px solid #f0f0f4", padding: "14px 18px" }}><SkeletonCards count={2} lines={2} /></div>
             )}
 
             {!loadingEvents && !loadError && allEvents.length === 0 && (

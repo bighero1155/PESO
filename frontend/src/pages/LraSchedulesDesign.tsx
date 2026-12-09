@@ -37,6 +37,7 @@ import {
   type LraReturningApplicant,
 } from "./LraSchedules";
 import Footer from "./Footer";
+import { SkeletonCards } from "../components/Skeleton";
 
 export interface LraSchedulesDesignProps {
   form: LraFormState;
@@ -1307,11 +1308,8 @@ function LraSelectionScreen({
   return (
     <div style={{ maxWidth: 1200, margin: "0 auto", padding: isMobile ? "28px 14px" : "40px 24px" }}>
 
-      {eventsStatus === "loading" && messageBox(
-        <>
-          <span style={{ display: "inline-block", width: 28, height: 28, border: "3px solid rgba(26,29,94,0.12)", borderTopColor: COLORS.navy, borderRadius: "50%", animation: "spin 0.7s linear infinite", marginBottom: 14 }} />
-          <p style={{ color: COLORS.bodyText, fontSize: "0.95rem", margin: 0 }}>Loading recruitment activities…</p>
-        </>
+      {eventsStatus === "loading" && (
+        <div style={{ maxWidth: 900, margin: "0 auto" }}><SkeletonCards count={3} lines={4} /></div>
       )}
 
       {eventsStatus === "error" && messageBox(

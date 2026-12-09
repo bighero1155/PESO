@@ -3,6 +3,7 @@ import { api, CDSP_GROUPS } from "./adminApi";
 import type { AdminCdsp as Activity, CdspInput, CdspList, CdspPeriod, CdspStatus, CdspUnavailable } from "./adminApi";
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, fmtDateTime, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
+import { SkeletonCards } from "../components/Skeleton";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -370,7 +371,7 @@ function UnavailableModal({ onClose, onChanged, toast }: { onClose: () => void; 
       </div>
 
       {error && <ErrorBox message={error} onRetry={() => void load()} />}
-      {!rows && !error && <p style={{ color: COLORS.mutedText }}>Loading…</p>}
+      {!rows && !error && <SkeletonCards count={3} lines={3} />}
 
       {rows && (
         <div style={{ overflowX: "auto" }}>
@@ -531,7 +532,7 @@ export default function AdminCdsp() {
       </div>
 
       {error && <ErrorBox message={error} onRetry={() => void load()} />}
-      {!data && !error && <p style={{ color: COLORS.mutedText }}>Loading…</p>}
+      {!data && !error && <SkeletonCards count={3} lines={3} />}
 
       {data && (
         <Panel pad={false}>

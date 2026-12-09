@@ -29,6 +29,7 @@ import {
 } from "./Employer";
 import EventRegistrantsModal from "./EventRegistrantsModal";
 import GoogleSignInButton, { GOOGLE_CLIENT_ID } from "./GoogleSignInButton";
+import { SkeletonCards } from "../components/Skeleton";
 
 // ── Props ────────────────────────────────────────────────────────────────────
 
@@ -793,7 +794,7 @@ function DocumentsCard({ onAddDocumentLink, onLoadDocuments, onStatus, onClose }
 
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         {loading ? (
-          <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>Loading your documents…</p>
+          <SkeletonCards count={2} lines={2} />
         ) : docs.length === 0 ? (
           <p style={{ color: C.muted, fontSize: "0.88rem", margin: 0 }}>No documents added yet.</p>
         ) : (
@@ -1059,7 +1060,7 @@ function DashboardView(props: EmployerDesignProps) {
         />
       )}
 
-      {!dashboard && loading && <p style={{ color: C.muted, fontSize: "0.9rem" }}>Loading your positions…</p>}
+      {!dashboard && loading && <SkeletonCards count={3} lines={4} />}
 
       {dashboard && (
         <>

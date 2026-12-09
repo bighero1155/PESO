@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import tupadHeroBg from "/assets/TUPAD/tupad.png";
+import tupadHeroBg from "/assets/TUPAD/tupad.webp";
 import tupadLogo from "/assets/tupad.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import Footer from "./Footer";

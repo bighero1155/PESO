@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
-import spesHeroBg from "/assets/spesbg.png";
-import spesLogo from "/assets/spes.png";
+import spesHeroBg from "/assets/spesbg.webp";
+import spesLogo from "/assets/spes.webp";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import Footer from "./Footer";
 

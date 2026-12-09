@@ -28,10 +28,10 @@ const QUARTER_FOLDERS: QuarterFolder[] = [
     short: "Q1",
     months: "January – March",
     items: [
-      { image: "assets/LMI/E1.png", alt: "3rd Quarter Report – page 1", caption: "3rd Quarter Report – Page 1" },
-      { image: "assets/LMI/E2.png", alt: "3rd Quarter Report – page 2", caption: "3rd Quarter Report – Page 2" },
-      { image: "assets/LMI/E3.png", alt: "3rd Quarter Report – page 3", caption: "3rd Quarter Report – Page 3" },
-      { image: "assets/LMI/E4.png", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
+      { image: "assets/LMI/E1.webp", alt: "3rd Quarter Report – page 1", caption: "3rd Quarter Report – Page 1" },
+      { image: "assets/LMI/E2.webp", alt: "3rd Quarter Report – page 2", caption: "3rd Quarter Report – Page 2" },
+      { image: "assets/LMI/E3.webp", alt: "3rd Quarter Report – page 3", caption: "3rd Quarter Report – Page 3" },
+      { image: "assets/LMI/E4.webp", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
     ],
   },
   {
@@ -55,7 +55,7 @@ const QUARTER_FOLDERS: QuarterFolder[] = [
       { image: "assets/LMI/Q1.jpg", alt: "3rd Quarter Report – page 1", caption: "3rd Quarter Report – Page 1" },
       { image: "assets/LMI/Q2.jpg", alt: "3rd Quarter Report – page 2", caption: "3rd Quarter Report – Page 2" },
       { image: "assets/LMI/Q3.jpg", alt: "3rd Quarter Report – page 3", caption: "3rd Quarter Report – Page 3" },
-      { image: "assets/LMI/Q4.png", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
+      { image: "assets/LMI/Q4.webp", alt: "3rd Quarter Report – page 4", caption: "3rd Quarter Report – Page 4" },
     ],
   },
   {

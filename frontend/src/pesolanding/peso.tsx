@@ -67,12 +67,12 @@ const SERVICES: ServiceCard[] = [
 ];
 
 const SERVICE_IMAGES: Record<string, string> = {
-  "Job Placement": "/assets/Job_Placement.png",
-  "Overseas Employment": "/assets/Overseas_Employment.png",
-  "Job Fairs": "/assets/Job_Fairs.png",
-  "Skills Training": "/assets/Skills_Training.png",
-  "Career Counseling": "/assets/Career_Counseling.png",
-  "Labor Market Info": "/assets/Labor_Market_Info.png",
+  "Job Placement": "/assets/Job_Placement.webp",
+  "Overseas Employment": "/assets/Overseas_Employment.webp",
+  "Job Fairs": "/assets/Job_Fairs.webp",
+  "Skills Training": "/assets/Skills_Training.webp",
+  "Career Counseling": "/assets/Career_Counseling.webp",
+  "Labor Market Info": "/assets/Labor_Market_Info.webp",
 };
 
 const MARQUEE_ITEMS = [

@@ -1,47 +1,67 @@
-import React, { useState, useEffect } from "react";
+import React, { Suspense, lazy, useState, useEffect } from "react";
+import { PageSkeleton, AdminContentSkeleton } from "./components/Skeleton";
+
+// Pages are downloaded when first opened. After a new deploy, a visitor who still has
+// the old version open would ask for files that no longer exist; in that case the page
+// reloads once to pick up the new version (instead of showing a blank screen).
+function lazyPage<T extends React.ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  return lazy(() =>
+    load().catch((err) => {
+      const KEY = "peso_chunk_reload_at";
+      const last = Number(sessionStorage.getItem(KEY) || 0);
+      if (Date.now() - last > 10_000) {
+        sessionStorage.setItem(KEY, String(Date.now()));
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});   // keep the skeleton up while reloading
+      }
+      throw err;
+    })
+  );
+}
 import "bootstrap/dist/css/bootstrap.min.css";
 import { createBrowserRouter, RouterProvider, Navigate } from "react-router-dom";
-import NotFound from "./pages/NotFound";
+const NotFound = lazyPage(() => import("./pages/NotFound"));
 import Navbar from "./components/Navbar";
-import UserManagement from "./components/Users/UserManagement";
-import Login from "./pages/Login";
-import Register from "./components/Users/Register";
+const UserManagement = lazyPage(() => import("./components/Users/UserManagement"));
+const Login = lazyPage(() => import("./pages/Login"));
+const Register = lazyPage(() => import("./components/Users/Register"));
 import ProtectedRoute from "./components/ProtectedRoute";
-import LandingPage from "./pages/LandingPage";
-import Dashboard from "./components/Users/Dashboard";
+const LandingPage = lazyPage(() => import("./pages/LandingPage"));
+const Dashboard = lazyPage(() => import("./components/Users/Dashboard"));
 import "./styles/responsive.css";
-import AdminDashboard from "./Admin/AdminDashboard";
+const AdminDashboard = lazyPage(() => import("./Admin/AdminDashboard"));
 import PesoLanding from "./pesolanding/peso";
-import EmployerJobsPage from "./components/Jobs/EmployerJobsPage";
-import JobApplicantsPage from "./components/Jobs/JobApplicantsPage";
-import ApplicantJobsPage from "./components/Jobs/ApplicantJobsPage";
-import MyApplicationsPage from "./components/Jobs/MyApplicationsPage";
-import ContactPage from "./pages/ContactPage";
-import VerifyEmail from "./pages/verifyemail";
-import Jobs from "./pesolanding/Jobs";
-import CdspSchedulePage from "./pages/CdspSchedulePage";
+const EmployerJobsPage = lazyPage(() => import("./components/Jobs/EmployerJobsPage"));
+const JobApplicantsPage = lazyPage(() => import("./components/Jobs/JobApplicantsPage"));
+const ApplicantJobsPage = lazyPage(() => import("./components/Jobs/ApplicantJobsPage"));
+const MyApplicationsPage = lazyPage(() => import("./components/Jobs/MyApplicationsPage"));
+const ContactPage = lazyPage(() => import("./pages/ContactPage"));
+const VerifyEmail = lazyPage(() => import("./pages/verifyemail"));
+const Jobs = lazyPage(() => import("./pesolanding/Jobs"));
+const CdspSchedulePage = lazyPage(() => import("./pages/CdspSchedulePage"));
 import pesoLogo from "/assets/peso-logo.png";
-import SraSchedules from "./pages/SraSchedules";
-import LraSchedules from "./pages/LraSchedules";
-import SpesPage from "./pages/SpesPage";
-import JobFairSchedules from "./pages/Jobfairschedules";
-import GipPage from "./pages/gip";
-import JobStartPage from "./pages/jobstart";
-import TupadPage from "./pages/tupad";
-import OjtPage from "./pages/ojt";
-import TurnstileGate from './services/turnstilegate';
-import QuarterlyReportPage from "./pages/Quarterlyreport";
+const SraSchedules = lazyPage(() => import("./pages/SraSchedules"));
+const LraSchedules = lazyPage(() => import("./pages/LraSchedules"));
+const SpesPage = lazyPage(() => import("./pages/SpesPage"));
+const JobFairSchedules = lazyPage(() => import("./pages/Jobfairschedules"));
+const GipPage = lazyPage(() => import("./pages/gip"));
+const JobStartPage = lazyPage(() => import("./pages/jobstart"));
+const TupadPage = lazyPage(() => import("./pages/tupad"));
+const OjtPage = lazyPage(() => import("./pages/ojt"));
+const QuarterlyReportPage = lazyPage(() => import("./pages/Quarterlyreport"));
 
 // ── New Laravel admin (jobs + applicants + employers + job fairs) ───────────────────────
-import AdminLogin from "./Admin/AdminLogin";
-import AdminLayout from "./Admin/AdminLayout";
-import AdminApplicants from "./Admin/AdminApplicants";
-import AdminJobs from "./Admin/AdminJobs";
-import AdminJobFairs, { AdminLra, AdminSra } from "./Admin/AdminJobFairs";
-import AdminCdsp from "./Admin/AdminCdsp";
-import AdminContact from "./Admin/AdminContact";
-import AdminEmployers from "./Employers/AdminEmployers";
-import Employer from "./Employers/Employer";
+const AdminLogin = lazyPage(() => import("./Admin/AdminLogin"));
+const AdminLayout = lazyPage(() => import("./Admin/AdminLayout"));
+const AdminApplicants = lazyPage(() => import("./Admin/AdminApplicants"));
+const AdminJobs = lazyPage(() => import("./Admin/AdminJobs"));
+const AdminJobFairs = lazyPage(() => import("./Admin/AdminJobFairs"));
+const AdminLra = lazyPage(() => import("./Admin/AdminJobFairs").then(m => ({ default: m.AdminLra })));
+const AdminSra = lazyPage(() => import("./Admin/AdminJobFairs").then(m => ({ default: m.AdminSra })));
+const AdminCdsp = lazyPage(() => import("./Admin/AdminCdsp"));
+const AdminContact = lazyPage(() => import("./Admin/AdminContact"));
+const AdminEmployers = lazyPage(() => import("./Employers/AdminEmployers"));
+const Employer = lazyPage(() => import("./Employers/Employer"));
 
 // ---------------------------
 // PESO LOGO LOADING SCREEN
@@ -139,17 +159,16 @@ const Loading: React.FC<{ visible: boolean }> = ({ visible }) => (
 // Fires the apiLoading event on every route mount to cover
 // the white flash that appears before a page's content renders.
 // ---------------------------
-const RouteLoader: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent("apiLoading", { detail: { isLoading: true } }));
-    // Dismiss after a short tick — the MIN_LOADER_MS in App will keep it visible long enough
-    const t = setTimeout(() =>
-      window.dispatchEvent(new CustomEvent("apiLoading", { detail: { isLoading: false } }))
-      , 50);
-    return () => clearTimeout(t);
-  }, []);
-  return <>{children}</>;
-};
+// Each page's code is downloaded only when that page is opened; a skeleton of
+// the page shows meanwhile (no spinner, no forced wait).
+const RouteLoader: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+);
+
+// Admin pages: the sidebar stays, only the content area shows a skeleton.
+const AdminPage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <Suspense fallback={<AdminContentSkeleton />}>{children}</Suspense>
+);
 
 // ---------------------------
 // ROUTER
@@ -258,14 +277,14 @@ const router = createBrowserRouter([
     element: <RouteLoader><AdminLayout /></RouteLoader>,
     children: [
       { index: true, element: <Navigate to="applicants" replace /> },
-      { path: "applicants", element: <AdminApplicants /> },
-      { path: "jobs", element: <AdminJobs /> },
-      { path: "employers", element: <AdminEmployers /> },
-      { path: "jobfairs", element: <AdminJobFairs /> },
-      { path: "lra", element: <AdminLra /> },
-      { path: "sra", element: <AdminSra /> },
-      { path: "cdsp", element: <AdminCdsp /> },
-      { path: "contact", element: <AdminContact /> },
+      { path: "applicants", element: <AdminPage><AdminApplicants /></AdminPage> },
+      { path: "jobs", element: <AdminPage><AdminJobs /></AdminPage> },
+      { path: "employers", element: <AdminPage><AdminEmployers /></AdminPage> },
+      { path: "jobfairs", element: <AdminPage><AdminJobFairs /></AdminPage> },
+      { path: "lra", element: <AdminPage><AdminLra /></AdminPage> },
+      { path: "sra", element: <AdminPage><AdminSra /></AdminPage> },
+      { path: "cdsp", element: <AdminPage><AdminCdsp /></AdminPage> },
+      { path: "contact", element: <AdminPage><AdminContact /></AdminPage> },
     ],
   },
 
@@ -291,13 +310,14 @@ const router = createBrowserRouter([
 // APP COMPONENT
 // ---------------------------
 const FADE_DURATION = 350;  // ms — must match the CSS transition duration
-const MIN_LOADER_MS = 600;  // loader always visible for at least this long
+const MIN_LOADER_MS = 300;  // avoids a flicker on very fast requests
 
+// The full-screen logo loader now only covers the old pages' API calls (axiosInstance).
+// Pages render immediately: no start-up delay and no browser-check screen.
 const App: React.FC = () => {
-  const [initialLoading, setInitialLoading] = useState(true);
   // visible = opacity 1/0, mounted = actually in DOM (stays true during fade-out)
-  const [loaderVisible, setLoaderVisible] = useState(true);
-  const [loaderMounted, setLoaderMounted] = useState(true);
+  const [loaderVisible, setLoaderVisible] = useState(false);
+  const [loaderMounted, setLoaderMounted] = useState(false);
 
   const showLoader = () => {
     setLoaderMounted(true);
@@ -311,11 +331,6 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setInitialLoading(false);
-      hideLoader();
-    }, 800);
-
     let loaderShownAt: number | null = null;
     let hideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -337,7 +352,6 @@ const App: React.FC = () => {
     window.addEventListener("apiLoading", handleApiLoading);
 
     return () => {
-      clearTimeout(timer);
       if (hideTimer) clearTimeout(hideTimer);
       window.removeEventListener("apiLoading", handleApiLoading);
     };
@@ -346,11 +360,7 @@ const App: React.FC = () => {
   return (
     <>
       {loaderMounted && <Loading visible={loaderVisible} />}
-      {!initialLoading && (
-        <TurnstileGate>
-          <RouterProvider router={router} />
-        </TurnstileGate>
-      )}
+      <RouterProvider router={router} />
     </>
   );
 };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, EDUCATION_LEVELS, educationLabel, todayManila } from "./adminApi";
 import type { AdminJob, Company, PositionInput } from "./adminApi";
 import { Badge, Button, COLORS, ConfirmModal, ErrorBox, Field, Modal, Panel, inputStyle, useToast } from "./adminUi";
+import { SkeletonCards } from "../components/Skeleton";
 
 const MAX_POSITIONS = 20;
 
@@ -341,7 +342,7 @@ export default function AdminJobs() {
       </Panel>
 
       {error && <ErrorBox message={error} onRetry={() => void load()} />}
-      {loading && <p style={{ color: COLORS.mutedText }}>Loading jobs…</p>}
+      {loading && <SkeletonCards count={3} lines={3} />}
 
       {!loading && !error && groups.length === 0 && (
         <Panel>

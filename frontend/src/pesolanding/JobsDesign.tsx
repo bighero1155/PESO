@@ -36,6 +36,7 @@ import {
   type FlowMode,
 } from "./Jobs";
 import Footer from "../pages/Footer";
+import { SkeletonCards } from "../components/Skeleton";
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -1569,7 +1570,7 @@ function AvailableJobsReference({
               WebkitOverflowScrolling: "touch",
             }}>
               {loading ? (
-                <p style={messageStyle}>Loading available positions…</p>
+                <div style={{ padding: "14px 16px" }}><SkeletonCards count={4} lines={3} /></div>
               ) : error ? (
                 <div style={{ padding: "16px 24px" }}>
                   <p style={{ ...messageStyle, padding: 0, marginBottom: 10 }}>

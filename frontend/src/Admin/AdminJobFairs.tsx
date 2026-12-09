@@ -3,6 +3,7 @@ import { api, EDUCATION_LEVELS, educationLabel } from "./adminApi";
 import type { AdminEvent, AdminEventPosition, EventInput, EventPositionInput, EventRegistrant } from "./adminApi";
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
+import { SkeletonCards } from "../components/Skeleton";
 
 type EventKind = "fair" | "lra" | "sra";
 
@@ -379,7 +380,7 @@ function RegistrantsModal({ kind, L, event, onClose, toast }: { kind: EventKind;
   return (
     <Modal title="Registrants" subtitle={event.name} width={980} onClose={onClose}>
       {error && <ErrorBox message={error} />}
-      {!rows && !error && <p style={{ color: COLORS.mutedText }}>Loading…</p>}
+      {!rows && !error && <SkeletonCards count={3} lines={3} />}
 
       {rows && (
         <>
@@ -506,7 +507,7 @@ function AdminEventsPage({ kind }: { kind: EventKind }) {
       </Panel>
 
       {error && <ErrorBox message={error} onRetry={() => void load()} />}
-      {!events && !error && <p style={{ color: COLORS.mutedText }}>Loading…</p>}
+      {!events && !error && <SkeletonCards count={3} lines={3} />}
 
       {events && (
         <Panel pad={false}>

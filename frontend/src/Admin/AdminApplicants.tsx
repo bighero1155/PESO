@@ -4,6 +4,7 @@ import type { ApplicantDetail, ApplicantInput, ApplicantsPage, ApplicationRow, F
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, fmtDateTime, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
 import { ColumnChart, Donut, HBars, RankedList, RingGauges, StackedBar, TrendChart } from "./StatsCharts";
+import { SkeletonCards, SkeletonTable } from "../components/Skeleton";
 
 const STATUS_LABEL: Record<ReferralStatus, string> = {
   pending: "Pending",
@@ -595,7 +596,7 @@ function ApplicantDetailModal({
   return (
     <Modal title={a?.name ?? "Applicant"} subtitle={a?.email} width={820} onClose={onClose}>
       {error && <ErrorBox message={error} />}
-      {!a && !error && <p style={{ color: COLORS.mutedText }}>Loading…</p>}
+      {!a && !error && <SkeletonCards count={2} lines={4} />}
 
       {a && editing && (
         <ApplicantEditForm
@@ -1011,6 +1012,9 @@ export default function AdminApplicants() {
                   <td><Button kind="navy" small onClick={() => setViewId(a.id)}>View</Button></td>
                 </tr>
               ))}
+              {loading && !data && (
+                <tr><td colSpan={9} style={{ padding: 0 }}><SkeletonTable rows={8} cols={6} /></td></tr>
+              )}
               {!loading && data && data.applicants.length === 0 && (
                 <tr>
                   <td colSpan={9} style={{ textAlign: "center", padding: "32px 0", color: COLORS.mutedText }}>

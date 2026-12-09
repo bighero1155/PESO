@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import isEmail from "validator/lib/isEmail";
-import disposableDomains from "disposable-email-domains";
+import { isDisposableEmail, preloadDisposableDomainsWhenIdle } from "../utils/disposableEmail";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import { useEmailVerification } from "../../email/Emailverification";
@@ -41,12 +41,8 @@ const SUBJECT_OPTIONS = [
   "Other",
 ];
 
-const DISPOSABLE_DOMAIN_SET = new Set(disposableDomains);
-
-function isDisposableEmail(value: string): boolean {
-  const domain = value.trim().split("@")[1]?.toLowerCase();
-  return !!domain && DISPOSABLE_DOMAIN_SET.has(domain);
-}
+// Throwaway-email check: the 2 MB domain list downloads in the background (see utils/disposableEmail).
+preloadDisposableDomainsWhenIdle();
 
 function getContactIssues(form: FormState, emailVerified: boolean): string[] {
   const issues: string[] = [];

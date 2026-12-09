@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import gipHeroBg from "/assets/GIP/gip.png";
+import gipHeroBg from "/assets/GIP/gip.webp";
 import gipLogo from "/assets/GIP.png";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import Footer from "./Footer";

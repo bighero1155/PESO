@@ -3,6 +3,7 @@ import { api } from "./adminApi";
 import type { ContactMessage, ContactPage, ContactStatus } from "./adminApi";
 import { Badge, Button, COLORS, ConfirmModal, ErrorBox, Modal, Panel, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
+import { SkeletonTable } from "../components/Skeleton";
 
 /** Admin → Contact Us: read the messages visitors sent, mark them read / replied, delete them. */
 
@@ -132,6 +133,9 @@ export default function AdminContact() {
                   </tr>
                 );
               })}
+              {loading && !data && (
+                <tr><td colSpan={6} style={{ padding: 0 }}><SkeletonTable rows={6} cols={5} /></td></tr>
+              )}
               {!loading && data && data.messages.length === 0 && (
                 <tr>
                   <td colSpan={6} style={{ textAlign: "center", padding: "32px 0", color: COLORS.mutedText }}>

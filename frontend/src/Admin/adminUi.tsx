@@ -166,15 +166,17 @@ export function Panel({
   title,
   actions,
   pad = true,
+  style,
   children,
 }: {
   title?: string;
   actions?: ReactNode;
   pad?: boolean;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
   return (
-    <section style={{ background: "white", borderRadius: 12, boxShadow: "0 4px 18px rgba(26,29,94,0.07)", marginBottom: 18, overflow: "hidden" }}>
+    <section style={{ background: "white", borderRadius: 12, boxShadow: "0 4px 18px rgba(26,29,94,0.07)", marginBottom: 18, overflow: "hidden", ...style }}>
       {(title || actions) && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "14px 20px", borderBottom: "1.5px solid #f0f2f8" }}>
           <span style={{ fontSize: "0.7rem", fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: COLORS.red }}>{title}</span>

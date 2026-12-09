@@ -66,6 +66,146 @@ function StatCard({ label, value, sub, accent }: { label: string; value: number 
   );
 }
 
+// ── Reports ──────────────────────────────────────────────────────────────────
+// 12-column grid: every card in a row is the same height, and each row adds up to 12,
+// so there are no holes. Narrower screens drop to 2 columns, then 1.
+
+const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n * 100) / d)}%` : "—");
+
+const REPORT_CSS = `
+  .rp-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .rp-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; align-items: stretch; }
+  .rp-4 { grid-column: span 4; } .rp-6 { grid-column: span 6; } .rp-8 { grid-column: span 8; }
+  .rp-grid > * { min-width: 0; }
+  @media (max-width: 1200px) {
+    .rp-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rp-8, .rp-4.rp-side { grid-column: span 12; }
+    .rp-4 { grid-column: span 6; }
+    .rp-4.rp-full-md { grid-column: span 12; }
+  }
+  @media (max-width: 760px) {
+    .rp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rp-4, .rp-6, .rp-8 { grid-column: span 12; }
+  }
+`;
+
+const fill: React.CSSProperties = { height: "100%", marginBottom: 0 };
+
+/** New → Interview → Hired / Not selected, one row per stage with its share of all applications. */
+function HiringPipeline({ counts, total }: { counts: Record<string, number>; total: number }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {HIRE_STATUSES.map(s => {
+        const n = counts[s] ?? 0;
+        const w = total > 0 ? Math.max((n * 100) / total, n > 0 ? 3 : 0) : 0;
+        return (
+          <div key={s}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", marginBottom: 5 }}>
+              <span style={{ color: COLORS.navy, fontWeight: 700 }}>{s}</span>
+              <span style={{ color: COLORS.bodyText }}><strong style={{ color: COLORS.navy }}>{n}</strong> · {pct(n, total)}</span>
+            </div>
+            <div style={{ height: 10, borderRadius: 99, background: "#eef0f6", overflow: "hidden" }}>
+              <div style={{ width: `${w}%`, height: "100%", borderRadius: 99, background: HIRE_COLOR[s] }} />
+            </div>
+          </div>
+        );
+      })}
+      <p style={{ color: COLORS.mutedText, fontSize: "0.74rem", margin: 0 }}>Status set by employers on each application.</p>
+    </div>
+  );
+}
+
+function ReportGrid({ stats, hasFilters }: { stats: Stats; hasFilters: boolean }) {
+  const hire = stats.hireStatus ?? {};
+  const referred = stats.referralStatus.sent ?? 0;
+  const interview = hire.Interview ?? 0;
+  const hired = hire.Hired ?? 0;
+
+  return (
+    <>
+      <style>{REPORT_CSS}</style>
+
+      {/* Key numbers PESO reports on: registrations → referrals → interviews → placements */}
+      <div className="rp-kpis">
+        <StatCard label="Applicants" value={stats.total} sub={hasFilters ? "matching filters" : `${stats.returning} returning`} accent={COLORS.navy} />
+        <StatCard label="Applications" value={stats.applications} sub="positions applied for" accent="#6b7bd6" />
+        <StatCard label="Referred" value={referred} sub={`${pct(referred, stats.applications)} sent to employers`} accent={COLORS.gold} />
+        <StatCard label="For interview" value={interview} sub={`${pct(interview, stats.applications)} of applications`} accent="#6b7bd6" />
+        <StatCard label="Hired / placed" value={hired} sub={`${pct(hired, stats.applications)} of applications`} accent={COLORS.green} />
+        <StatCard label="Placement rate" value={pct(hired, referred)} sub="hired ÷ referred" accent={COLORS.red} />
+      </div>
+
+      {/* Row 1: trend + hiring results */}
+      <div className="rp-grid">
+        <div className="rp-8">
+          <Panel title="Applicants over time" style={fill}><TrendChart byDay={stats.byDay} /></Panel>
+        </div>
+        <div className="rp-4 rp-side">
+          <Panel title="Hiring results" style={fill}><HiringPipeline counts={hire} total={stats.applications} /></Panel>
+        </div>
+      </div>
+
+      {/* Row 2: who registered (sex / age / employment — used in DOLE reports) */}
+      <div className="rp-grid">
+        <div className="rp-4">
+          <Panel title="Sex" style={fill}>
+            <Donut entries={Object.entries(stats.byGender)} colors={[COLORS.red, COLORS.navy, COLORS.gold, "#6b7bd6"]} centerLabel="applicants" />
+          </Panel>
+        </div>
+        <div className="rp-4">
+          <Panel title="Age group" style={fill}><ColumnChart entries={Object.entries(stats.byAgeGroup)} /></Panel>
+        </div>
+        <div className="rp-4 rp-full-md">
+          <Panel title="Employment status" style={fill}>
+            <Donut entries={Object.entries(stats.byEmployment)} colors={[COLORS.navy, COLORS.gold, "#6b7bd6", COLORS.red]} centerLabel="applicants" />
+          </Panel>
+        </div>
+      </div>
+
+      {/* Row 3: qualifications and demand */}
+      <div className="rp-grid">
+        <div className="rp-6">
+          <Panel title="Educational attainment" style={fill}>
+            <HBars entries={Object.entries(stats.byEducation).sort((a, b) => b[1] - a[1])} />
+          </Panel>
+        </div>
+        <div className="rp-6">
+          <Panel title="Top positions applied" style={fill}>
+            <RankedList entries={stats.topPositions.map((p): [string, number] => [p.label, p.count])} />
+          </Panel>
+        </div>
+      </div>
+
+      {/* Row 4: special sectors + referral email delivery */}
+      <div className="rp-grid">
+        <div className="rp-6">
+          <Panel title="Special sectors" style={fill}>
+            <RingGauges
+              total={stats.total}
+              items={[
+                { label: "OFW", n: stats.ofw, color: "#6b7bd6" },
+                { label: "4Ps beneficiary", n: stats.fourPs, color: COLORS.green },
+                { label: "PWD", n: stats.pwd, color: COLORS.red },
+              ]}
+            />
+          </Panel>
+        </div>
+        <div className="rp-6">
+          <Panel title="Referral email delivery" style={fill}>
+            <StackedBar
+              entries={(Object.keys(STATUS_LABEL) as ReferralStatus[]).map(k => ({
+                label: STATUS_LABEL[k],
+                n: stats.referralStatus[k] ?? 0,
+                color: STATUS_COLOR[k],
+              }))}
+            />
+          </Panel>
+        </div>
+      </div>
+    </>
+  );
+}
+
 // ── Applicant detail ─────────────────────────────────────────────────────────
 
 function Info({ label, value, full }: { label: string; value: string | number | null | undefined; full?: boolean }) {
@@ -755,76 +895,7 @@ export default function AdminApplicants() {
       {statsError && <ErrorBox message={statsError} onRetry={() => void loadStats()} />}
       {stats && (
         <>
-          <div className="adm-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", marginBottom: 18 }}>
-            <StatCard label="Applicants" value={stats.total} sub={hasFilters ? "matching filters" : "all time"} accent={COLORS.navy} />
-            <StatCard label="Applications" value={stats.applications} sub="positions applied for" accent={COLORS.red} />
-            <StatCard label="Unemployed" value={stats.unemployed} sub={stats.total ? `${Math.round((stats.unemployed * 100) / stats.total)}% of applicants` : "—"} accent={COLORS.gold} />
-            <StatCard label="Returning" value={stats.returning} sub="applied to 2+ positions" accent={COLORS.green} />
-          </div>
-
-          <div style={{ display: "flex", gap: 18, flexWrap: "wrap", alignItems: "flex-start" }}>
-            <div style={{ flex: "2 1 440px", minWidth: 0 }}>
-              <Panel title="Applicants over time">
-                <TrendChart byDay={stats.byDay} />
-              </Panel>
-            </div>
-            <div style={{ flex: "1 1 300px", minWidth: 0 }}>
-              <Panel title="Employment status">
-                <Donut
-                  entries={Object.entries(stats.byEmployment)}
-                  colors={[COLORS.navy, COLORS.gold, "#6b7bd6", COLORS.red]}
-                  centerLabel="applicants"
-                />
-              </Panel>
-            </div>
-          </div>
-
-          <div className="adm-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", marginBottom: 18, alignItems: "start" }}>
-            <Panel title="Sex">
-              <Donut
-                entries={Object.entries(stats.byGender)}
-                colors={[COLORS.red, COLORS.navy, COLORS.gold, "#6b7bd6"]}
-                centerLabel="applicants"
-              />
-            </Panel>
-            <Panel title="Age group">
-              <ColumnChart entries={Object.entries(stats.byAgeGroup)} />
-            </Panel>
-            <Panel title="Educational attainment">
-              <HBars entries={Object.entries(stats.byEducation).sort((a, b) => b[1] - a[1])} />
-            </Panel>
-            <Panel title="Top positions applied">
-              <RankedList entries={stats.topPositions.map((p): [string, number] => [p.label, p.count])} />
-            </Panel>
-            <Panel title="Referral emails">
-              <StackedBar
-                entries={(Object.keys(STATUS_LABEL) as ReferralStatus[]).map(k => ({
-                  label: STATUS_LABEL[k],
-                  n: stats.referralStatus[k] ?? 0,
-                  color: STATUS_COLOR[k],
-                }))}
-              />
-            </Panel>
-            <Panel title="Hiring status">
-              <StackedBar
-                entries={HIRE_STATUSES.map(k => ({
-                  label: k,
-                  n: stats.hireStatus?.[k] ?? 0,
-                  color: HIRE_COLOR[k],
-                }))}
-              />
-            </Panel>
-            <Panel title="Sectors">
-              <RingGauges
-                total={stats.total}
-                items={[
-                  { label: "OFW", n: stats.ofw, color: "#6b7bd6" },
-                  { label: "4Ps beneficiary", n: stats.fourPs, color: COLORS.green },
-                  { label: "PWD", n: stats.pwd, color: COLORS.red },
-                ]}
-              />
-            </Panel>
-          </div>
+          <ReportGrid stats={stats} hasFilters={hasFilters} />
         </>
       )}
 

@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import isEmail from "validator/lib/isEmail";
 import { isDisposableEmail, preloadDisposableDomainsWhenIdle } from "../utils/disposableEmail";
 import JobsDesign from "../pesolanding/JobsDesign";
+import { verifyEmailWithGoogle } from "../utils/googleVerify";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -984,6 +985,8 @@ export default function Jobs() {
   const [resendIn, setResendIn]                 = useState(0);
   const [turnstileToken, setTurnstileToken]     = useState<string | null>(null);
   const [turnstileKey, setTurnstileKey]         = useState(0);   // changing it remounts the widget
+  const [googleBusy, setGoogleBusy]             = useState(false);
+  const [verifiedByGoogle, setVerifiedByGoogle] = useState(false);   // shown as "Registering as …"
 
   // Returning applicant: update contact / resume.
   const [detailsSaving, setDetailsSaving]       = useState(false);
@@ -1098,6 +1101,9 @@ export default function Jobs() {
 
   /** Forget the verification (expired token, different email, "use another email"). */
   const resetVerification = (message?: string) => {
+    // Verified with Google ("Not you?"): also clear that Google email so the next person starts fresh.
+    if (verifiedByGoogle) setForm(prev => ({ ...prev, email: "" }));
+    setVerifiedByGoogle(false);
     setVerificationToken(null);
     setReturning(null);
     setMode("new");
@@ -1217,6 +1223,7 @@ export default function Jobs() {
     }
 
     setVerificationToken(result.token);
+    setVerifiedByGoogle(false);
     setOtpInfo(null);
     setOtpError(null);
     setDetailsError(null);
@@ -1234,9 +1241,53 @@ export default function Jobs() {
     }
   };
 
+  /** "Continue with Google": Google proves the email; the server answers like a correct code. */
+  const handleGoogleCredential = async (credential: string) => {
+    if (googleBusy) return;
+    setGoogleBusy(true);
+    setOtpError(null);
+    const result = await verifyEmailWithGoogle(credential, "jobs");
+    setGoogleBusy(false);
+
+    if (!result.success || !result.token || !result.email) {
+      setOtpError(result.error || "Google sign-in failed. Please try again.");
+      return;
+    }
+
+    const gEmail = result.email;
+    setForm(prev => ({
+      ...prev,
+      email: gEmail,
+      firstName: prev.firstName || (result.firstName ?? "").toUpperCase(),
+      lastName:  prev.lastName  || (result.lastName ?? "").toUpperCase(),
+    }));
+    setVerificationToken(result.token);
+    setVerifiedByGoogle(true);
+    setOtpStage("email");
+    setOtpInfo(null);
+    setDetailsError(null);
+    setDetailsSuccess(null);
+
+    const back = (result.returningApplicant ?? null) as ReturningApplicant | null;
+    if (back) {
+      setReturning(back);
+      setMode("returning");
+      setStep(0);
+    } else {
+      setReturning(null);
+      setMode("new");
+      setStep(1);
+    }
+  };
+
   /** "Use a different email" on the code screen or the welcome-back card. */
   const handleResetVerification = () => {
     resetVerification();
+    // "Not you? / Use a different email": the previous person's details must not stay on a
+    // shared computer. Empty the form; the draft saver then overwrites the saved draft too.
+    clearAllDraft();
+    setForm(EMPTY_FORM);
+    setStep1Attempted(false);
     setStep(1);
   };
 
@@ -1430,6 +1481,9 @@ export default function Jobs() {
       onSendCode={handleSendCode}
       onVerifyCode={handleVerifyCode}
       onResetVerification={handleResetVerification}
+      onGoogleCredential={c => void handleGoogleCredential(c)}
+      googleBusy={googleBusy}
+      verifiedByGoogle={verifiedByGoogle}
       // returning applicant
       returningApplicant={returning}
       detailsSaving={detailsSaving}

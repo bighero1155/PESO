@@ -102,6 +102,9 @@ Route::prefix('cdsp')->group(function () {
 Route::post('/otp/send', [OtpController::class, 'send'])->middleware('throttle:10,1');
 Route::post('/otp/verify', [OtpController::class, 'verify'])->middleware('throttle:20,1');
 
+// "Continue with Google" on the applicant forms: gives the same verified-email token as a correct code.
+Route::post('/google/verify', [\App\Http\Controllers\ApplicantGoogleController::class, 'verify'])->middleware('throttle:10,1');
+
 // Applicants: no account. Every endpoint needs the OTP token (scope "jobs").
 Route::prefix('jobs')->middleware('throttle:10,1')->group(function () {
     Route::post('/apply',          [JobApplicantController::class, 'apply']);

@@ -37,6 +37,7 @@ import {
 } from "./Jobs";
 import Footer from "../pages/Footer";
 import { SkeletonCards } from "../components/Skeleton";
+import GoogleSignInButton, { GOOGLE_CLIENT_ID } from "../Employers/GoogleSignInButton";
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -75,6 +76,9 @@ export interface JobsDesignProps {
   onSendCode: () => void;
   onVerifyCode: (code: string) => void;
   onResetVerification: () => void;
+  onGoogleCredential: (credential: string) => void;
+  googleBusy: boolean;
+  verifiedByGoogle: boolean;
 
   // Returning applicant
   returningApplicant: ReturningApplicant | null;
@@ -816,6 +820,9 @@ export default function JobsDesign({
   onSendCode,
   onVerifyCode,
   onResetVerification,
+  onGoogleCredential,
+  googleBusy,
+  verifiedByGoogle,
   returningApplicant,
   detailsSaving,
   detailsError,
@@ -933,6 +940,9 @@ export default function JobsDesign({
                   onSendCode={onSendCode}
                   onVerifyCode={onVerifyCode}
                   onResetVerification={onResetVerification}
+                  onGoogleCredential={onGoogleCredential}
+                  googleBusy={googleBusy}
+                  verifiedByGoogle={verifiedByGoogle}
                   onStartAddPositions={onStartAddPositions}
                   onUpdateDetails={onUpdateDetails}
                 />
@@ -967,6 +977,9 @@ export default function JobsDesign({
                     onTurnstileToken={onTurnstileToken}
                     onSendCode={onSendCode}
                     onVerifyCode={onVerifyCode}
+                    onGoogleCredential={onGoogleCredential}
+                    googleBusy={googleBusy}
+                    verifiedByGoogle={verifiedByGoogle}
                   />
                 </div>
               </div>
@@ -1055,6 +1068,9 @@ interface VerifyStepProps {
   onSendCode: () => void;
   onVerifyCode: (code: string) => void;
   onResetVerification: () => void;
+  onGoogleCredential: (credential: string) => void;
+  googleBusy: boolean;
+  verifiedByGoogle: boolean;
   onStartAddPositions: () => void;
   onUpdateDetails: (contact: string, resumeLink: string) => void;
 }
@@ -1064,6 +1080,7 @@ function VerifyStep(props: VerifyStepProps) {
     email, verified, otpStage, otpSending, otpVerifying, otpError, otpInfo,
     resendIn, turnstileKey, hasTurnstileToken, returningApplicant,
     onEmailChange, onTurnstileToken, onSendCode, onVerifyCode, onResetVerification,
+    onGoogleCredential, googleBusy,
   } = props;
 
   // Known email, code already proven: show the welcome-back card instead.
@@ -1113,6 +1130,7 @@ function VerifyStep(props: VerifyStepProps) {
       <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {otpStage === "email" ? (
           <>
+            <GoogleOption busy={googleBusy || otpSending} onCredential={onGoogleCredential} />
             <Field label="Email Address" required>
               <input
                 type="email"
@@ -1695,13 +1713,31 @@ function WordCountHint({ value }: { value: string }) {
   );
 }
 
+// ── "Continue with Google" (shown above the email box until the email is verified) ──
+
+function GoogleOption({ busy, onCredential }: { busy: boolean; onCredential: (credential: string) => void }) {
+  if (!GOOGLE_CLIENT_ID) return null;
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <GoogleSignInButton text="continue_with" disabled={busy} onCredential={onCredential} />
+      <div style={{ display: "flex", alignItems: "center", gap: 10, color: COLORS.mutedText, fontSize: "0.76rem", margin: "12px 0 0" }}>
+        <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+        or verify with an email code
+        <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+      </div>
+    </div>
+  );
+}
+
 // ── Email field with inline verification (lives inside Personal Information) ──
 
 function EmailVerifyField({
   email, verified, otpStage, otpSending, otpVerifying, otpError, otpInfo, resendIn,
   turnstileKey, hasTurnstileToken, issue,
   onEmailChange, onTurnstileToken, onSendCode, onVerifyCode, onResetVerification,
+  onGoogleCredential, googleBusy, verifiedByGoogle,
 }: {
+  onGoogleCredential: (credential: string) => void; googleBusy: boolean; verifiedByGoogle: boolean;
   email: string; verified: boolean; otpStage: "email" | "code";
   otpSending: boolean; otpVerifying: boolean; otpError: string | null; otpInfo: string | null;
   resendIn: number; turnstileKey: number; hasTurnstileToken: boolean; issue?: string;
@@ -1734,7 +1770,10 @@ function EmailVerifyField({
   ) : null;
 
   return (
-    <Field label={verified ? "Email Address (verified ✓)" : "Email Address"} required style={{ flex: "1 1 240px" }} error={shownError}>
+    <Field label={verified ? (verifiedByGoogle ? "Registering as (verified by Google ✓)" : "Email Address (verified ✓)") : "Email Address"} required style={{ flex: "1 1 240px" }} error={shownError}>
+      {!locked && (
+        <GoogleOption busy={googleBusy || otpSending} onCredential={onGoogleCredential} />
+      )}
       <input
         type="email"
         inputMode="email"
@@ -1751,8 +1790,8 @@ function EmailVerifyField({
 
       {verified && (
         <p style={{ margin: "5px 0 0", fontSize: "0.78rem", color: COLORS.mutedText }}>
-          Not your email?{" "}
-          <button type="button" style={linkButtonStyle} onClick={onResetVerification}>Change</button>
+          Not {verifiedByGoogle ? "you" : "your email"}?{" "}
+          <button type="button" style={linkButtonStyle} onClick={onResetVerification}>{verifiedByGoogle ? "Use a different email" : "Change"}</button>
         </p>
       )}
 
@@ -1845,6 +1884,9 @@ interface Step1CardProps {
   onTurnstileToken: (token: string | null) => void;
   onSendCode: () => void;
   onVerifyCode: (code: string) => void;
+  onGoogleCredential: (credential: string) => void;
+  googleBusy: boolean;
+  verifiedByGoogle: boolean;
 }
 
 function Step1Card({
@@ -1853,6 +1895,7 @@ function Step1Card({
   verified, otpStage, otpSending, otpVerifying, otpError, otpInfo, resendIn,
   turnstileKey, hasTurnstileToken,
   onEmailChange, onTurnstileToken, onSendCode, onVerifyCode,
+  onGoogleCredential, googleBusy, verifiedByGoogle,
 }: Step1CardProps) {
 
   // Dropdown suggestions built from the admin-managed jobs. Uppercased to match
@@ -1960,6 +2003,9 @@ function Step1Card({
             onSendCode={onSendCode}
             onVerifyCode={onVerifyCode}
             onResetVerification={onResetVerification}
+            onGoogleCredential={onGoogleCredential}
+            googleBusy={googleBusy}
+            verifiedByGoogle={verifiedByGoogle}
           />
           <Field label="Contact Number" required style={{ flex: "1 1 180px" }} error={contactIssue}>
             <input type="tel" inputMode="tel" autoComplete="tel" maxLength={LIMITS.contact} style={fieldInputStyle(!!contactIssue)} value={form.contact} onChange={e => onUpdateForm({ contact: e.target.value.toUpperCase() })} placeholder="09XXXXXXXXX" />

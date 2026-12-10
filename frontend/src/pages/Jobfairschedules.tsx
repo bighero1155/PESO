@@ -1081,6 +1081,7 @@ export default function JobFairSchedules() {
   const [fairs, setFairs]               = useState<JobFairSchedulesJobFair[]>([]);
   const [fairsStatus, setFairsStatus]   = useState<JobFairsStatus>("loading");
   const [emailVerified, setEmailVerified]           = useState(false);
+  const [verifiedByGoogle, setVerifiedByGoogle]     = useState(false);   // memory only: gone on reload
   const [verificationToken, setVerificationToken]   = useState<string | null>(null);
   const [returningApplicant, setReturningApplicant] = useState<JobFairReturningApplicant | null>(null);
   const loadFairs = useCallback(async () => {
@@ -1219,7 +1220,8 @@ export default function JobFairSchedules() {
   const handleEmailVerified = (
     email: string,
     token: string,
-    returning: JobFairReturningApplicant | null
+    returning: JobFairReturningApplicant | null,
+    google?: { firstName: string; lastName: string }
   ) => {
     const summary = normalizeReturningApplicant(returning);
 
@@ -1228,18 +1230,25 @@ export default function JobFairSchedules() {
       ...prev,
       ...(summary?.profile ?? {}),
       email,
+      // New applicant verified with Google: start with the name from Google (they can still edit it).
+      ...(!summary && google ? {
+        firstName: prev.firstName || google.firstName.toUpperCase(),
+        lastName:  prev.lastName  || google.lastName.toUpperCase(),
+      } : {}),
       ...(summary ? { consentGiven: false } : {}),
     }));
     setEditingDetails(false);
     setSavedOnly(false);
     setVerificationToken(token);
     setEmailVerified(true);
+    setVerifiedByGoogle(!!google);
     setReturningApplicant(summary);
     setSubmitError(null);
   };
 
   const handleChangeEmail = () => {
     setEmailVerified(false);
+    setVerifiedByGoogle(false);
     setVerificationToken(null);
     setSubmitError(null);
     setEditingDetails(false);
@@ -1396,6 +1405,7 @@ export default function JobFairSchedules() {
       onBackToFairs={handleBackToFairs}
       onReloadFairs={() => { void loadFairs(); }}
       onEmailVerified={handleEmailVerified}
+      emailVerifiedByGoogle={verifiedByGoogle}
       onChangeEmail={handleChangeEmail}
       onSubmit={handleSubmit}
       onNavigateHome={() => navigate("/")}

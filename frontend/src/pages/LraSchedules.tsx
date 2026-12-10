@@ -1026,6 +1026,7 @@ export default function LraSchedules() {
   const [events, setEvents]               = useState<LraEvent[]>([]);
   const [eventsStatus, setEventsStatus]   = useState<LraEventsStatus>("loading");
   const [emailVerified, setEmailVerified]           = useState(false);
+  const [verifiedByGoogle, setVerifiedByGoogle]     = useState(false);   // memory only: gone on reload
   const [verificationToken, setVerificationToken]   = useState<string | null>(null);
   const [returningApplicant, setReturningApplicant] = useState<LraReturningApplicant | null>(null);
   const loadEvents = useCallback(async () => {
@@ -1164,7 +1165,8 @@ export default function LraSchedules() {
   const handleEmailVerified = (
     email: string,
     token: string,
-    returning: LraReturningApplicant | null
+    returning: LraReturningApplicant | null,
+    google?: { firstName: string; lastName: string }
   ) => {
     const summary = normalizeReturningApplicant(returning);
 
@@ -1173,18 +1175,25 @@ export default function LraSchedules() {
       ...prev,
       ...(summary?.profile ?? {}),
       email,
+      // New applicant verified with Google: start with the name from Google (they can still edit it).
+      ...(!summary && google ? {
+        firstName: prev.firstName || google.firstName.toUpperCase(),
+        lastName:  prev.lastName  || google.lastName.toUpperCase(),
+      } : {}),
       ...(summary ? { consentGiven: false } : {}),
     }));
     setEditingDetails(false);
     setSavedOnly(false);
     setVerificationToken(token);
     setEmailVerified(true);
+    setVerifiedByGoogle(!!google);
     setReturningApplicant(summary);
     setSubmitError(null);
   };
 
   const handleChangeEmail = () => {
     setEmailVerified(false);
+    setVerifiedByGoogle(false);
     setVerificationToken(null);
     setSubmitError(null);
     setEditingDetails(false);
@@ -1341,6 +1350,7 @@ export default function LraSchedules() {
       onBackToEvents={handleBackToEvents}
       onReloadEvents={() => { void loadEvents(); }}
       onEmailVerified={handleEmailVerified}
+      emailVerifiedByGoogle={verifiedByGoogle}
       onChangeEmail={handleChangeEmail}
       onSubmit={handleSubmit}
       onNavigateHome={() => navigate("/")}

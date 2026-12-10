@@ -86,6 +86,11 @@ export default function PrivacyNotice() {
             improvement of service delivery.
           </p>
           <p>
+            On our forms, you may verify your email address with <strong>Google</strong> instead of a one-time code.
+            When you do, we receive only your <strong>name and email address</strong> from Google. We do not receive your
+            Google password or any other information from your Google account, and you are not kept signed in on this website.
+          </p>
+          <p>
             PESO Capiz takes appropriate measures to protect your personal information against unauthorized access,
             disclosure, misuse, alteration, or loss.
           </p>

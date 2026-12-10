@@ -37,6 +37,8 @@ import {
   type SraReturningApplicant,
 } from "./SraSchedules";
 import Footer from "./Footer";
+import GoogleSignInButton, { GOOGLE_CLIENT_ID } from "../Employers/GoogleSignInButton";
+import { verifyEmailWithGoogle, type GoogleForm } from "../utils/googleVerify";
 import { SkeletonCards } from "../components/Skeleton";
 
 export interface SraSchedulesDesignProps {
@@ -51,6 +53,7 @@ export interface SraSchedulesDesignProps {
   isMobile: boolean;
   formTopRef: React.RefObject<HTMLDivElement | null>;
   emailVerified: boolean;
+  emailVerifiedByGoogle: boolean;   // verified with "Continue with Google" (shown as "Registering as …")
   returningApplicant: SraReturningApplicant | null;
   editingDetails: boolean;
   savedOnly: boolean;
@@ -60,7 +63,7 @@ export interface SraSchedulesDesignProps {
   onSelectSra: (event: SraEvent) => void;
   onBackToEvents: () => void;
   onReloadEvents: () => void;
-  onEmailVerified: (email: string, token: string, returningApplicant: SraReturningApplicant | null) => void;
+  onEmailVerified: (email: string, token: string, returningApplicant: SraReturningApplicant | null, google?: { firstName: string; lastName: string }) => void;
   onChangeEmail: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onNavigateHome: () => void;
@@ -634,12 +637,13 @@ const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | u
 interface InlineEmailVerificationProps {
   formLabel: string;
   otpUrl: string;
-  onVerified: (email: string, token: string, returningApplicant: SraReturningApplicant | null) => void;
+  onVerified: (email: string, token: string, returningApplicant: SraReturningApplicant | null, google?: { firstName: string; lastName: string }) => void;
+  googleForm: GoogleForm;
   onChangeEmail: () => void;
 }
 
 function InlineEmailVerification({
-  formLabel, otpUrl, onVerified, onChangeEmail,
+  formLabel, otpUrl, onVerified, onChangeEmail, googleForm,
 }: InlineEmailVerificationProps) {
   const [email, setEmail]     = useState("");
   const [code, setCode]       = useState("");
@@ -651,6 +655,17 @@ function InlineEmailVerification({
   const emailValid    = isEmail(email.trim());
   const editingEmail  = status === "idle" || status === "sending" || status === "error";
   const showCodeEntry = status === "sent" || status === "verifying";
+
+  // "Continue with Google": Google proves the email, the server answers with the same token a code gives.
+  const [gBusy, setGBusy]   = useState(false);
+  const [gError, setGError] = useState<string | null>(null);
+  const handleGoogle = async (credential: string) => {
+    setGBusy(true); setGError(null);
+    const r = await verifyEmailWithGoogle(credential, googleForm);
+    setGBusy(false);
+    if (!r.success || !r.token || !r.email) { setGError(r.error || "Google sign-in failed. Please try again."); return; }
+    onVerified(r.email, r.token, (r.returningApplicant ?? null) as SraReturningApplicant | null, { firstName: r.firstName ?? "", lastName: r.lastName ?? "" });
+  };
 
   // Send/Resend need a valid email AND a fresh Turnstile token.
   const canSend = emailValid && !!cfToken && status !== "sending";
@@ -708,6 +723,18 @@ function InlineEmailVerification({
   // ── Idle / sending / sent / verifying / error: input + inline send/verify ──
   return (
     <div>
+      {GOOGLE_CLIENT_ID && editingEmail && (
+        <div style={{ marginBottom: 12 }}>
+          <GoogleSignInButton text="continue_with" disabled={gBusy} onCredential={c => void handleGoogle(c)} />
+          {gBusy && <p style={{ color: COLORS.mutedText, fontSize: "0.78rem", margin: "6px 0 0", textAlign: "center" }}>Checking your Google account…</p>}
+          {gError && <p role="alert" style={{ color: COLORS.red, fontSize: "0.8rem", fontWeight: 600, margin: "6px 0 0", textAlign: "center" }}>{gError}</p>}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, color: COLORS.mutedText, fontSize: "0.76rem", margin: "12px 0 0" }}>
+            <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+            or verify with an email code
+            <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+          </div>
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input
           type="email"
@@ -1698,7 +1725,7 @@ function RegistrationRow({ eventName, date, time, venue }: { eventName: string; 
 
 export default function SraSchedulesDesign({
   form, events, eventsStatus, issues, attempted, submitting, submitError, submitSuccess,
-  isMobile, formTopRef, emailVerified, returningApplicant, editingDetails, savedOnly, emailError, onUpdateForm, onToggleLanguage,
+  isMobile, formTopRef, emailVerified, emailVerifiedByGoogle, returningApplicant, editingDetails, savedOnly, emailError, onUpdateForm, onToggleLanguage,
   onSelectSra, onBackToEvents, onReloadEvents, onEmailVerified, onChangeEmail, onSubmit,
   onRegisterAnother, onSubmitReturning, onEditDetails,
 }: SraSchedulesDesignProps) {
@@ -1933,16 +1960,17 @@ export default function SraSchedulesDesign({
                       error={hasIssue("Please verify your email before continuing.") ? "Please verify your email before continuing." : undefined}
                     >
                       {emailVerified ? (
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 8, border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)", minHeight: 44 }}>
-                          <span style={{ color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-                            ✓ {form.email}
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", padding: "10px 14px", borderRadius: 8, border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)", minHeight: 44 }}>
+                          <span style={{ minWidth: 0, overflow: "hidden" }}>
+                            {emailVerifiedByGoogle && <span style={{ display: "block", color: COLORS.mutedText, fontSize: "0.72rem", fontWeight: 700, letterSpacing: 0.3 }}>Registering as (verified by Google)</span>}
+                            <span style={{ display: "block", color: COLORS.greenText, fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✓ {form.email}</span>
                           </span>
                           <button
                             type="button"
                             onClick={handleEmailChangeClick}
                             style={{ background: "transparent", border: "none", color: COLORS.red, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
                           >
-                            Use a different email
+                            {emailVerifiedByGoogle ? "Not you? Use a different email" : "Use a different email"}
                           </button>
                         </div>
                       ) : (
@@ -1951,6 +1979,7 @@ export default function SraSchedulesDesign({
                           formLabel={form.sraName || "SRA Registration"}
                           otpUrl={SRA_OTP_URL}
                           onVerified={onEmailVerified}
+                          googleForm="sra"
                           onChangeEmail={handleEmailChangeClick}
                         />
                       )}

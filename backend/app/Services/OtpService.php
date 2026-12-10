@@ -115,6 +115,15 @@ class OtpService
         ];
     }
 
+    /**
+     * The same "email verified" token that a correct code gives, for an email that was proven
+     * another way (Sign in with Google, checked server-side by GoogleIdTokenService).
+     */
+    public function tokenForVerifiedEmail(string $email, string $scope): string
+    {
+        return $this->signToken($this->normalize($email), $scope);
+    }
+
     public function isVerifiedToken(string $email, string $scope, ?string $token): bool
     {
         if ($token === null || $token === '') {

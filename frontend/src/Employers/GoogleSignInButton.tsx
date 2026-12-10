@@ -20,8 +20,9 @@ interface GsiButtonOptions {
 }
 
 interface Gsi {
-  initialize: (o: { client_id: string; callback: (r: { credential?: string }) => void; ux_mode?: "popup"; cancel_on_tap_outside?: boolean }) => void;
+  initialize: (o: { client_id: string; callback: (r: { credential?: string }) => void; ux_mode?: "popup"; cancel_on_tap_outside?: boolean; auto_select?: boolean }) => void;
   renderButton: (el: HTMLElement, o: GsiButtonOptions) => void;
+  disableAutoSelect?: () => void;
 }
 
 declare global {
@@ -65,8 +66,12 @@ export default function GoogleSignInButton({ onCredential, text = "continue_with
           client_id: GOOGLE_CLIENT_ID,
           ux_mode: "popup",
           cancel_on_tap_outside: true,
+          // Shared computers (job fair tables, PESO office, internet cafés): never sign
+          // anyone in automatically. The person must click the button and pick an account.
+          auto_select: false,
           callback: r => { if (r.credential) cb.current(r.credential); },
         });
+        gsi.disableAutoSelect?.();
         box.current.innerHTML = "";
         gsi.renderButton(box.current, {
           theme: "outline",

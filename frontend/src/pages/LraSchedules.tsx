@@ -981,24 +981,18 @@ const EMPTY_FORM: LraFormState = {
   consentGiven:          false,
 };
 
-const SENSITIVE_FIELDS: (keyof LraFormState)[] = ["email", "contact", "address"];
 
+// Drafts are OFF: on a shared computer (job fair table, PESO office, internet café) a half-filled
+// form must not be left for the next person. Every visit starts with an empty form, and any draft
+// an older version of the site saved in this browser is deleted.
 function loadForm(): LraFormState {
-  try {
-    const raw = localStorage.getItem(LS_FORM);
-    if (!raw) return EMPTY_FORM;
-    const parsed = JSON.parse(raw) as Partial<LraFormState>;
-    // Drafts saved before the employment fields existed simply get blanks.
-    return { ...EMPTY_FORM, ...parsed };
-  } catch { return EMPTY_FORM; }
+  try { localStorage.removeItem(LS_FORM); } catch { /* silent */ }
+  return EMPTY_FORM;
 }
 
-function saveForm(form: LraFormState): void {
-  try {
-    const safeToStore: Partial<LraFormState> = { ...form };
-    for (const field of SENSITIVE_FIELDS) delete safeToStore[field];
-    localStorage.setItem(LS_FORM, JSON.stringify(safeToStore));
-  } catch { /* silent */ }
+/** Drafts are off (see loadForm): nothing is written to the browser. */
+function saveForm(_form: LraFormState): void { // eslint-disable-line @typescript-eslint/no-unused-vars
+  /* intentionally empty */
 }
 
 function clearDraft(): void {

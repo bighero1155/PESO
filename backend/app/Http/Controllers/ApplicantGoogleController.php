@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 
 /**
- * "Continue with Google" on the applicant forms (Job Matching, Job Fair, LRA, SRA).
+ * "Continue with Google" on the public forms (Job Matching, Job Fair, LRA, SRA, CDSP, Contact Us).
  *
  * It replaces only the emailed 6-digit code: Google proves the person owns the
  * email, and this answers with exactly what a correct code gives
@@ -30,7 +30,12 @@ class ApplicantGoogleController extends Controller
         'fair' => 'jobfair',
         'lra'  => 'lra',
         'sra'  => 'sra',
+        'cdsp'    => 'cdsp',      // CDSP teacher request
+        'contact' => 'contact',   // Contact Us
     ];
+
+    /** Forms whose code step refuses emails that belong to an account (employer, admin). */
+    private const APPLICANT_FORMS = ['jobs', 'fair', 'lra', 'sra'];
 
     public function __construct(
         private GoogleIdTokenService $google,
@@ -53,10 +58,13 @@ class ApplicantGoogleController extends Controller
             J::refuse('Google sign-in failed. Please try again, or verify your email with a code instead.');
         }
 
-        // Same rule as sending a code: emails that belong to an account (employer, admin) are refused.
-        J::refuseAccountEmail($g['email']);
+        // Same rules as sending a code on that form.
+        $isApplicantForm = in_array($form, self::APPLICANT_FORMS, true);
+        if ($isApplicantForm) {
+            J::refuseAccountEmail($g['email']);   // emails that belong to an account (employer, admin)
+        }
 
-        $applicant = Applicant::where('email', $g['email'])->first();
+        $applicant = $isApplicantForm ? Applicant::where('email', $g['email'])->first() : null;
         $returning = null;
         if ($applicant) {
             $returning = $form === 'jobs'

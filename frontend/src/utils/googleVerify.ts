@@ -7,7 +7,7 @@ const API_BASE = `${(
   (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
 ).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
 
-export type GoogleForm = "jobs" | "fair" | "lra" | "sra";
+export type GoogleForm = "jobs" | "fair" | "lra" | "sra" | "cdsp" | "contact";
 
 export interface GoogleVerifyResult {
   success: boolean;

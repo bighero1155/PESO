@@ -903,7 +903,7 @@ export function getMatchPercent(job: JobListing, form: FormState): number {
 }
 
 // ── localStorage helpers ──────────────────────────────────────────────────────
-// Only the form draft is saved in the browser (with email, contact and address
+// Drafts are OFF (see loadForm), so nothing typed is left in the browser. (Earlier versions saved
 // left out). Which positions someone already applied to is NOT stored here: the
 // server knows it from the database (by email), so it can't be bypassed by
 // clearing browser data. The verification token is never saved: it lives in
@@ -916,22 +916,17 @@ const LEGACY_LS_APPLIED = "peso_applied_job_ids";
 const LEGACY_LS_STEP    = "peso_form_step";
 const LS_FORM           = "peso_form_draft";
 
-const SENSITIVE_FIELDS: (keyof FormState)[] = ["email", "contact", "address"];
 
+// Drafts are OFF: on a shared computer (job fair table, PESO office, internet café) a half-filled
+// form must not be left for the next person. Every visit starts with an empty form, and any draft
+// an older version of the site saved in this browser is deleted.
 function loadForm(): FormState {
-  try {
-    const raw = localStorage.getItem(LS_FORM);
-    if (!raw) return EMPTY_FORM;
-    // Drafts saved before the employment fields existed simply get blanks.
-    return { ...EMPTY_FORM, ...(JSON.parse(raw) as Partial<FormState>) };
-  } catch { return EMPTY_FORM; }
+  try { localStorage.removeItem(LS_FORM); } catch { /* silent */ }
+  return EMPTY_FORM;
 }
-function saveForm(form: FormState): void {
-  try {
-    const safeToStore: Partial<FormState> = { ...form };
-    for (const field of SENSITIVE_FIELDS) delete safeToStore[field];
-    localStorage.setItem(LS_FORM, JSON.stringify(safeToStore));
-  } catch { /* silent */ }
+/** Drafts are off (see loadForm): nothing is written to the browser. */
+function saveForm(_form: FormState): void { // eslint-disable-line @typescript-eslint/no-unused-vars
+  /* intentionally empty */
 }
 
 function clearAllDraft(): void {

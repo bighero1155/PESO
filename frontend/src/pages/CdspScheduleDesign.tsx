@@ -14,6 +14,8 @@ import {
 } from "./CdspSchedulePage";
 import Footer from "./Footer";
 import { SkeletonCards } from "../components/Skeleton";
+import GoogleSignInButton, { GOOGLE_CLIENT_ID } from "../Employers/GoogleSignInButton";
+import { verifyEmailWithGoogle } from "../utils/googleVerify";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 
 // ── Design tokens ──────────────────────────────────────────────────────────────
@@ -347,6 +349,8 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
   const [otpError, setOtpError] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [byGoogle, setByGoogle] = useState(false);   // verified with "Continue with Google"
+  const [gBusy, setGBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Cloudflare Turnstile: the token is single-use, so it is cleared and the
@@ -430,9 +434,22 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
     else setOtpError(result.error || "Incorrect or expired code.");
   };
 
+  // "Continue with Google": Google proves the email; the server answers like a correct code.
+  const handleGoogle = async (credential: string) => {
+    setGBusy(true); setOtpError(null);
+    const r = await verifyEmailWithGoogle(credential, "cdsp");
+    setGBusy(false);
+    if (!r.success || !r.token || !r.email) { setOtpError(r.error || "Google sign-in failed. Please try again."); return; }
+    const gName = [r.firstName, r.lastName].filter(Boolean).join(" ");
+    setForm(prev => ({ ...prev, teacher_email: r.email!, teacher_name: prev.teacher_name || gName }));
+    setVerified(true); setVerificationToken(r.token); setByGoogle(true);
+  };
+
   const handleChangeEmail = () => {
+    // "Not you? / Change" after verifying: the previous person's details must not stay on a shared computer.
+    if (verified) setForm(prev => ({ ...prev, teacher_email: "", teacher_name: "", teacher_position: "", teacher_contact: "" }));
     setOtpSent(false); setOtpCode(""); setVerified(false); setVerificationToken(null); setOtpError(null);
-    setCooldown(0); setCfToken("");
+    setCooldown(0); setCfToken(""); setByGoogle(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -569,11 +586,24 @@ function CdspSubmissionModal({ onClose, onSubmitted, isMobile, isDateUnavailable
               <label style={labelStyle}>Email Address *</label>
               {verified ? (
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 14px", borderRadius: 8, border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)" }}>
-                  <span style={{ color: "#2f8a48", fontWeight: 700, fontSize: "0.92rem" }}>✓ {form.teacher_email.trim()}</span>
-                  <button type="button" onClick={handleChangeEmail} style={{ background: "transparent", border: "none", color: PESO_RED, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer" }}>Change</button>
+                  <span style={{ minWidth: 0, overflow: "hidden" }}>
+                    {byGoogle && <span style={{ display: "block", color: "#9a9ab0", fontSize: "0.72rem", fontWeight: 700 }}>Registering as (verified by Google)</span>}
+                    <span style={{ display: "block", color: "#2f8a48", fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✓ {form.teacher_email.trim()}</span>
+                  </span>
+                  <button type="button" onClick={handleChangeEmail} style={{ background: "transparent", border: "none", color: PESO_RED, fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0 }}>{byGoogle ? "Not you? Use a different email" : "Change"}</button>
                 </div>
               ) : (
                 <>
+                  {GOOGLE_CLIENT_ID && !otpSent && (
+                    <div style={{ marginBottom: 12 }}>
+                      <GoogleSignInButton text="continue_with" disabled={gBusy || otpSending} onCredential={c => void handleGoogle(c)} />
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#9a9ab0", fontSize: "0.76rem", margin: "12px 0 0" }}>
+                        <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+                        or verify with an email code
+                        <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+                      </div>
+                    </div>
+                  )}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input
                       type="email"

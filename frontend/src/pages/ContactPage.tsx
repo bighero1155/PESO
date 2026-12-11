@@ -5,6 +5,8 @@ import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import PesoNavbar from "../pesolanding/PesoNavbar";
 import { useEmailVerification } from "../../email/Emailverification";
 import Footer from "./Footer";
+import GoogleSignInButton, { GOOGLE_CLIENT_ID } from "../Employers/GoogleSignInButton";
+import { verifyEmailWithGoogle } from "../utils/googleVerify";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -100,12 +102,18 @@ function useIsMobile(breakpoint = 768) {
   return isMobile;
 }
 
-// ── Apps Script endpoint ──────────────────────────────────────────────────────
-// Standalone Web App — see ContactPage.gs. One URL handles: sendOtp, verifyOtp,
-// and the final submission (token check, rate limits, sheet write, emails).
+// ── Laravel endpoints (messages land in the admin "Contact Us" page) ────────────
+//   POST {API}/contact/otp/send     email a 6-digit code (needs a Turnstile token)
+//   POST {API}/contact/otp/verify   check the code -> verification token
+//   POST {API}/contact/submit       token check, rate limits, save, emails
+// "Continue with Google" gives the same verification token (utils/googleVerify).
 
-const CONTACT_SUBMIT_URL =
-  "https://script.google.com/macros/s/AKfycbz7sj_I98XjVgLuPuiJAJhnyuZt8lASGVpTAFZyM-I7xZYFPnrTLgXwQ2zZnS4YOIdY/exec";
+const API_BASE = `${(
+  (import.meta.env.VITE_API_URL as string | undefined) ?? "http://127.0.0.1:8000"
+).replace(/\/+$/, "").replace(/\/api$/, "")}/api`;
+const CONTACT_API     = `${API_BASE}/contact`;
+const CONTACT_OTP_URL = `${CONTACT_API}/otp`;
+const CONTACT_SCOPE   = "contact";
 
 async function submitContactForm(
   form: FormState,
@@ -113,9 +121,9 @@ async function submitContactForm(
   honeypot: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(CONTACT_SUBMIT_URL, {
+    const res = await fetch(`${CONTACT_API}/submit`, {
       method:  "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
       body:    JSON.stringify({
         name:    form.name.trim(),
         email:   form.email.trim(),
@@ -125,12 +133,13 @@ async function submitContactForm(
         website: honeypot,
       }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
 
-    if (data.success) return { success: true };
-    return { success: false, error: data.error || "Something went wrong. Please try again." };
-  } catch (err) {
-    return { success: false, error: (err as Error).message };
+    if (res.ok && data?.success) return { success: true };
+    if (res.status === 429) return { success: false, error: "Too many messages. Please wait a few minutes and try again." };
+    return { success: false, error: data?.error || data?.message || "Something went wrong. Please try again." };
+  } catch {
+    return { success: false, error: "Cannot reach the server. Please check your connection and try again." };
   }
 }
 
@@ -152,7 +161,7 @@ const verifyInputStyle: React.CSSProperties = {
 interface InlineEmailVerificationProps {
   formLabel: string;
   otpUrl: string;
-  onVerified: (email: string, token: string) => void;
+  onVerified: (email: string, token: string, googleName?: string) => void;
   onChangeEmail: () => void;
 }
 
@@ -161,7 +170,20 @@ function InlineEmailVerification({ formLabel, otpUrl, onVerified, onChangeEmail 
   const [code, setCode]       = useState("");
   const [cfToken, setCfToken] = useState("");
   const tsRef = useRef<TurnstileInstance>(null);
-  const { status, error, token, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl);
+  const { status, error, token, cooldown, sendCode, verifyCode } = useEmailVerification(otpUrl, CONTACT_SCOPE);
+
+  // "Continue with Google": Google proves the email; the server answers with the same token a code gives.
+  const [gBusy, setGBusy]   = useState(false);
+  const [gError, setGError] = useState<string | null>(null);
+  const [gEmail, setGEmail] = useState<string | null>(null);   // set once Google has verified the email
+  const handleGoogle = async (credential: string) => {
+    setGBusy(true); setGError(null);
+    const r = await verifyEmailWithGoogle(credential, "contact");
+    setGBusy(false);
+    if (!r.success || !r.token || !r.email) { setGError(r.error || "Google sign-in failed. Please try again."); return; }
+    setGEmail(r.email);
+    onVerified(r.email, r.token, [r.firstName, r.lastName].filter(Boolean).join(" "));
+  };
 
   const trimmed       = email.trim();
   const basicValid    = !!trimmed && trimmed.length <= LIMITS.email && isEmail(trimmed);
@@ -190,7 +212,7 @@ function InlineEmailVerification({ formLabel, otpUrl, onVerified, onChangeEmail 
     if (code.length === 6 && status !== "verifying") verifyCode(trimmed, code.trim());
   };
 
-  if (status === "verified") {
+  if (status === "verified" || gEmail) {
     return (
       <div style={{
         display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
@@ -198,15 +220,16 @@ function InlineEmailVerification({ formLabel, otpUrl, onVerified, onChangeEmail 
         border: "1.5px solid rgba(63,174,90,0.35)", background: "rgba(63,174,90,0.06)",
         boxSizing: "border-box", minHeight: 44,
       }}>
-        <span style={{ color: "#2f8a48", fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, fontFamily: "'Source Sans 3', sans-serif" }}>
-          ✓ {trimmed}
+        <span style={{ minWidth: 0, overflow: "hidden", fontFamily: "'Source Sans 3', sans-serif" }}>
+          {gEmail && <span style={{ display: "block", color: "#9a9ab0", fontSize: "0.72rem", fontWeight: 700 }}>Sending as (verified by Google)</span>}
+          <span style={{ display: "block", color: "#2f8a48", fontWeight: 700, fontSize: "0.92rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>✓ {gEmail ?? trimmed}</span>
         </span>
         <button
           type="button"
           onClick={onChangeEmail}
           style={{ background: "transparent", border: "none", color: "#c0151a", fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", flexShrink: 0, fontFamily: "'Source Sans 3', sans-serif", padding: "8px 4px" }}
         >
-          Change
+          {gEmail ? "Not you? Use a different email" : "Change"}
         </button>
       </div>
     );
@@ -214,6 +237,18 @@ function InlineEmailVerification({ formLabel, otpUrl, onVerified, onChangeEmail 
 
   return (
     <div>
+      {GOOGLE_CLIENT_ID && editingEmail && (
+        <div style={{ marginBottom: 12 }}>
+          <GoogleSignInButton text="continue_with" disabled={gBusy} onCredential={c => void handleGoogle(c)} />
+          {gBusy && <p style={{ color: "#9a9ab0", fontSize: "0.78rem", margin: "6px 0 0", textAlign: "center", fontFamily: "'Source Sans 3', sans-serif" }}>Checking your Google account…</p>}
+          {gError && <p role="alert" style={{ color: "#c0151a", fontSize: "0.8rem", fontWeight: 600, margin: "6px 0 0", textAlign: "center", fontFamily: "'Source Sans 3', sans-serif" }}>{gError}</p>}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, color: "#9a9ab0", fontSize: "0.76rem", margin: "12px 0 0", fontFamily: "'Source Sans 3', sans-serif" }}>
+            <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+            or verify with an email code
+            <span style={{ flex: 1, height: 1, background: "rgba(26,29,94,0.12)" }} />
+          </div>
+        </div>
+      )}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <input
           type="email"
@@ -556,8 +591,8 @@ function MapAndForm() {
     setSubmitError(null);
   };
 
-  const handleEmailVerified = (email: string, token: string) => {
-    setForm(prev => ({ ...prev, email }));
+  const handleEmailVerified = (email: string, token: string, googleName?: string) => {
+    setForm(prev => ({ ...prev, email, name: prev.name || (googleName ?? "") }));
     setVerificationToken(token);
     setEmailVerified(true);
     setSubmitError(null);
@@ -566,7 +601,8 @@ function MapAndForm() {
   const handleChangeEmail = () => {
     setEmailVerified(false);
     setVerificationToken(null);
-    setForm(prev => ({ ...prev, email: "" }));
+    // "Not you? / Change": nothing the previous person typed stays on a shared computer.
+    setForm({ name: "", email: "", subject: "", message: "" });
     setEmailWidgetKey(k => k + 1);
   };
 
@@ -858,7 +894,7 @@ function MapAndForm() {
                     <InlineEmailVerification
                       key={emailWidgetKey}
                       formLabel="Contact Form"
-                      otpUrl={CONTACT_SUBMIT_URL}
+                      otpUrl={CONTACT_OTP_URL}
                       onVerified={handleEmailVerified}
                       onChangeEmail={handleChangeEmail}
                     />

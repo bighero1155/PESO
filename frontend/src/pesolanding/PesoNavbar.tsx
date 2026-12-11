@@ -12,28 +12,11 @@ const SHORT_CLOCK_BELOW = 1360;
 type MenuChild = { label: string; href: string };
 type MenuSection = { label: string; href: string | null; children: MenuChild[] };
 
+// One click each: these go straight to their schedules page (no sub-list).
 const DOLE_PROGRAMS_MENU: MenuSection[] = [
-  {
-    label: "Job Fair",
-    href: null,
-    children: [
-      { label: "Job Fair Schedules", href: "/Jobfairschedules" },
-    ],
-  },
-  {
-    label: "Local Recruitment Activity",
-    href: null,
-    children: [
-      { label: "LRA Schedules", href: "/lraschedules" },
-    ],
-  },
-  {
-    label: "Special Recruitment Activity",
-    href: null,
-    children: [
-      { label: "SRA Schedules", href: "/sraschedules" },
-    ],
-  },
+  { label: "Job Fair",                     href: "/Jobfairschedules", children: [] },
+  { label: "Local Recruitment Activity",   href: "/lraschedules",     children: [] },
+  { label: "Special Recruitment Activity", href: "/sraschedules",     children: [] },
 ];
 
 // Youth Programs — split out from DOLE Programs Implemented. SPES, GIP, and

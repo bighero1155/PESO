@@ -1,5 +1,12 @@
 import { useState, useEffect, useRef } from "react";
 import pesoLogo from "/assets/peso-logo.png";
+import PhClock from "../components/PhClock";
+
+// Below this width the menu moves into the drawer (tablets and small laptops
+// otherwise squeeze the seven menu items and the clock into one row).
+const DRAWER_BELOW = 1180;
+// Below this width the clock uses the shorter "Fri, Dec 11, 2026" date.
+const SHORT_CLOCK_BELOW = 1360;
 
 // ── Data ─────────────────────────────────────────────────────────────────────
 type MenuChild = { label: string; href: string };
@@ -114,6 +121,14 @@ function MobileDrawer({
     return () => { document.body.style.overflow = ""; };
   }, [open]);
 
+  // Escape closes the drawer (keyboards, and some phones' back gesture sends it).
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   const toggleCoreSub = (i: number) =>
     setCoreSubOpen(prev => (prev === i ? null : i));
 
@@ -129,12 +144,19 @@ function MobileDrawer({
         }}
       />
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        aria-hidden={!open}
         style={{
           position: "fixed", top: 0, right: 0, bottom: 0, zIndex: 200,
-          width: "min(300px, 85vw)", background: "#1a1d5e",
+          width: "min(320px, 88vw)", background: "#1a1d5e",
+          visibility: open ? "visible" : "hidden",   // hidden links can't be reached with Tab while closed
+          overscrollBehavior: "contain",
+          paddingBottom: "env(safe-area-inset-bottom)",
           boxShadow: "-6px 0 40px rgba(0,0,0,0.45)",
           transform: open ? "translateX(0)" : "translateX(100%)",
-          transition: "transform 0.32s cubic-bezier(0.4,0,0.2,1)",
+          transition: "transform 0.32s cubic-bezier(0.4,0,0.2,1), visibility 0.32s",
           display: "flex", flexDirection: "column", overflowY: "auto",
         }}
       >
@@ -147,12 +169,17 @@ function MobileDrawer({
               <div style={{ color: "rgba(255,255,255,0.6)", fontSize: "0.52rem", letterSpacing: 0.8, textTransform: "uppercase" }}>Capiz</div>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close menu" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: "50%", width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "white", fontSize: "1rem" }}>✕</button>
+          <button onClick={onClose} aria-label="Close menu" style={{ background: "rgba(255,255,255,0.15)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: "50%", width: 40, height: 40, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "white", fontSize: "1rem" }}>✕</button>
+        </div>
+
+        {/* Full date and time, so phone users see it too */}
+        <div style={{ padding: "12px 24px", background: "rgba(0,0,0,0.18)", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+          {open && <PhClock variant="short" color="rgba(255,255,255,0.92)" />}
         </div>
 
         <nav style={{ flex: 1, padding: "12px 0" }}>
           {/* HOME */}
-          <a href="/" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderLeft: "3px solid transparent", borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>HOME</a>
+          <a href="/" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>HOME</a>
 
           {/* CORE SERVICES */}
           <div>
@@ -311,11 +338,16 @@ function MobileDrawer({
             )}
           </div>
 
-          <a href="/employer-portal" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderLeft: "3px solid transparent", borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>Employer Portal</a>
-          
           {/* CONTACT US */}
-          <a href="/contact" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderLeft: "3px solid transparent", borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>Contact Us</a>
+          <a href="/contact" onClick={onClose} style={{ display: "flex", alignItems: "center", padding: "15px 24px", color: "rgba(255,255,255,0.85)", textDecoration: "none", fontSize: "0.95rem", fontWeight: 400, borderBottom: "1px solid rgba(255,255,255,0.05)", letterSpacing: 0.2, transition: "all 0.15s" }}>Contact Us</a>
         </nav>
+
+        {/* Employer login, same page as "Login" on the desktop menu (the old link pointed to a page that does not exist) */}
+        <div style={{ padding: "16px 20px 20px", borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+          <a href="/employer" onClick={onClose} style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: 46, borderRadius: 10, background: "white", color: "#c0151a", textDecoration: "none", fontWeight: 800, fontSize: "0.92rem", letterSpacing: 0.3 }}>
+            Employer Login
+          </a>
+        </div>
       </div>
     </>
   );
@@ -1013,29 +1045,37 @@ export default function PesoNavbar() {
   const [activeLink, setActiveLink] = useState("HOME");
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
+  // Read the width right away, so phones never flash the desktop menu first.
+  const [isMobile, setIsMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < DRAWER_BELOW);
+  const [shortClock, setShortClock] = useState(() => typeof window !== "undefined" && window.innerWidth < SHORT_CLOCK_BELOW);
+  const [tiny, setTiny] = useState(() => typeof window !== "undefined" && window.innerWidth < 340);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
-    window.addEventListener("scroll", onScroll);
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 768px)");
-    const update = () => setIsMobile(mq.matches);
+    const mqMobile = window.matchMedia(`(max-width: ${DRAWER_BELOW - 0.02}px)`);
+    const mqShort  = window.matchMedia(`(max-width: ${SHORT_CLOCK_BELOW - 0.02}px)`);
+    const mqTiny   = window.matchMedia("(max-width: 339.98px)");
+    const update = () => { setIsMobile(mqMobile.matches); setShortClock(mqShort.matches); setTiny(mqTiny.matches); };
     update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
+    for (const mq of [mqMobile, mqShort, mqTiny]) mq.addEventListener("change", update);
+    return () => { for (const mq of [mqMobile, mqShort, mqTiny]) mq.removeEventListener("change", update); };
   }, []);
+
+  // The drawer only exists on small screens: close it if the window grows.
+  useEffect(() => { if (!isMobile) setDrawerOpen(false); }, [isMobile]);
 
   return (
     <>
       <nav style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 100, fontFamily: "'Source Sans 3', sans-serif", transition: "all 0.3s ease" }}>
         <div style={{ background: scrolled ? "rgba(192,21,26,0.97)" : "#c0151a", backdropFilter: scrolled ? "blur(10px)" : "none", boxShadow: scrolled ? "0 4px 20px rgba(0,0,0,0.3)" : "0 2px 8px rgba(0,0,0,0.2)", transition: "all 0.3s ease" }}>
-          <div style={{ maxWidth: 1300, margin: "0 auto", display: "flex", alignItems: "stretch", height: 58, padding: "0 16px", gap: 8 }}>
+          <div style={{ maxWidth: 1440, margin: "0 auto", display: "flex", alignItems: "stretch", height: 58, padding: isMobile ? "0 12px" : "0 16px", gap: isMobile ? 6 : 8 }}>
             {/* Logo */}
-            <a href="#" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", padding: isMobile ? "0 12px 0 4px" : "0 20px 0 4px", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.2)", flexShrink: 0 }}>
+            <a href="/" aria-label="PESO Capiz home" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", padding: isMobile ? "0 8px 0 0" : "0 20px 0 4px", borderRight: isMobile ? "none" : "1px solid rgba(255,255,255,0.2)", flexShrink: 0 }}>
               <img src={pesoLogo} alt="PESO" style={{ width: 40, height: 40, objectFit: "contain", display: "block", filter: "drop-shadow(0 1px 4px rgba(0,0,0,0.35))" }} />
               <div>
                 <div style={{ color: "white", fontWeight: 800, fontSize: "0.95rem", letterSpacing: 1, lineHeight: 1.1 }}>PESO</div>
@@ -1069,11 +1109,24 @@ export default function PesoNavbar() {
               </ul>
             )}
 
+            {/* Philippine Standard Time (right side) */}
+            {!isMobile && (
+              <div style={{ display: "flex", alignItems: "center", flexShrink: 0, paddingLeft: 14, borderLeft: "1px solid rgba(255,255,255,0.2)" }}>
+                <PhClock variant={shortClock ? "short" : "full"} />
+              </div>
+            )}
+
             {isMobile && <div style={{ flex: 1 }} />}
+
+            {isMobile && !tiny && (
+              <div style={{ display: "flex", alignItems: "center", flexShrink: 0, paddingRight: 4 }}>
+                <PhClock variant="compact" />
+              </div>
+            )}
 
             {/* Mobile hamburger */}
             {isMobile && (
-              <button onClick={() => setDrawerOpen(true)} aria-label="Open menu" style={{ display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.12)", border: "1.5px solid rgba(255,255,255,0.3)", borderRadius: 8, width: 42, height: 42, alignSelf: "center", cursor: "pointer", flexShrink: 0, padding: 0 }}>
+              <button onClick={() => setDrawerOpen(true)} aria-label="Open menu" aria-expanded={drawerOpen} style={{ display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(255,255,255,0.12)", border: "1.5px solid rgba(255,255,255,0.3)", borderRadius: 8, width: 42, height: 42, alignSelf: "center", cursor: "pointer", flexShrink: 0, padding: 0 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
                   {[0, 1, 2].map(i => (<span key={i} style={{ display: "block", width: 20, height: 2, background: "white", borderRadius: 2 }} />))}
                 </div>

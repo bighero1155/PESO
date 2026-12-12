@@ -371,14 +371,12 @@ class ApplicantAdminController extends Controller
             ])->values()->all();
     }
 
-    /** CSV cell: "LRA - Name (2026-12-30): Position @ Company, ..." for each registration. */
+    /** CSV cell: "LRA - Name (2026-12-30): Registered" for each registration (event forms have no position choice). */
     private function registrationsText(Applicant $a): string
     {
-        return collect($this->registrationsArray($a))->map(function ($r) {
-            $pos = collect($r['positions'])->map(fn ($p) => "{$p['position']} @ {$p['company']}")->implode(', ');
-
-            return "{$r['kindLabel']} - {$r['eventName']} ({$r['eventDate']}): " . ($pos !== '' ? $pos : 'Registered - no position chosen');
-        })->implode(' | ');
+        return collect($this->registrationsArray($a))
+            ->map(fn ($r) => "{$r['kindLabel']} - {$r['eventName']} ({$r['eventDate']}): Registered")
+            ->implode(' | ');
     }
 
     /** The employer's hiring status for one application (New / Interview / Hired / Not selected). */

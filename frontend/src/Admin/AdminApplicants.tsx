@@ -755,15 +755,7 @@ function ApplicantDetailModal({
               <div style={{ color: COLORS.bodyText, fontSize: "0.78rem", margin: "4px 0 8px" }}>
                 Event date {r.eventDate ?? "—"} · registered {fmtDateTime(r.registeredAt)}
               </div>
-              {r.positions.length === 0 ? (
-                <span style={{ color: COLORS.mutedText, fontSize: "0.8rem" }}>Registered – no position chosen</span>
-              ) : (
-                r.positions.map((p, i) => (
-                  <div key={i} style={{ fontSize: "0.82rem", color: COLORS.navy, padding: "3px 0" }}>
-                    <strong>{p.position}</strong> <span style={{ color: COLORS.bodyText }}>– {p.company}</span>
-                  </div>
-                ))
-              )}
+              <Badge tone="gray">Registered</Badge>
             </div>
           ))}
         </>
@@ -838,40 +830,18 @@ function PositionsCell({ a }: { a: ApplicantRow }) {
         </div>
       )}
 
-      {a.registrations.map(r => {
-        const key = `r${r.id}`;
-        return (
-          <div key={key}>
-            {header(
-              key,
-              <>
-                <Tag><Badge tone={KIND_TONE[r.kind]}>{r.kindLabel}</Badge></Tag>
-                <span style={{ fontSize: "0.72rem", color: COLORS.bodyText, whiteSpace: "nowrap" }}>
-                  {shortDate(r.eventDate)}
-                </span>
-              </>,
-              r.positions.length ? plural(r.positions.length) : "no position",
-              `${r.eventName}${r.past ? " (past event)" : ""}`,
-              r.past,
-            )}
-            {open[key] && (
-              <div style={{ padding: "6px 4px 2px 10px" }}>
-                <div style={{ fontSize: "0.74rem", color: COLORS.bodyText, marginBottom: 4 }}>{r.eventName}{r.past ? " · past event" : ""}</div>
-                {r.positions.length === 0 ? (
-                  <span style={{ fontSize: "0.78rem", color: COLORS.mutedText }}>Registered – no position chosen</span>
-                ) : (
-                  r.positions.map((p, i) => (
-                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
-                      <span style={{ fontSize: "0.8rem", color: COLORS.navy, fontWeight: 600 }}>{p.position}</span>
-                      <Badge tone="gray" title={p.company}>Registered</Badge>
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      {/* Job Fair / LRA / SRA: applicants don't pick positions there, so each event is one "Registered" row. */}
+      {a.registrations.map(r => (
+        <div
+          key={r.id}
+          title={`${r.eventName}${r.past ? " (past event)" : ""} · registered ${fmtDateTime(r.registeredAt)}`}
+          style={{ display: "flex", alignItems: "center", gap: 6, border: "1px solid rgba(26,29,94,0.1)", borderRadius: 8, padding: "5px 8px", opacity: r.past ? 0.7 : 1 }}
+        >
+          <Tag><Badge tone={KIND_TONE[r.kind]}>{r.kindLabel}</Badge></Tag>
+          <span style={{ fontSize: "0.72rem", color: COLORS.bodyText, whiteSpace: "nowrap" }}>{shortDate(r.eventDate)}</span>
+          <span style={{ marginLeft: "auto" }}><Badge tone="gray">Registered</Badge></span>
+        </div>
+      ))}
     </div>
   );
 }

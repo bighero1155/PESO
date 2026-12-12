@@ -117,6 +117,20 @@ export interface ApplicantRow {
   employmentStatus: string;
   resumeLink: string;
   applications: ApplicationRow[];
+  registrations: EventRegistrationRow[];   // Job Fair / LRA / SRA (no hiring status: employers only see a read-only list)
+}
+
+export type EventKind = "fair" | "lra" | "sra";
+
+export interface EventRegistrationRow {
+  id: number;
+  kind: EventKind;
+  kindLabel: string;                       // "Job Fair" | "LRA" | "SRA"
+  eventName: string;
+  eventDate: string | null;                // YYYY-MM-DD
+  past: boolean;
+  registeredAt: string | null;
+  positions: { company: string; position: string }[];   // empty = registered without choosing a position
 }
 
 export interface ApplicantDetail extends ApplicantRow {
@@ -190,6 +204,7 @@ export interface Filters {
   employment: string;
   referral_status: string;
   hire_status: string;
+  source: string;   // "Applied through": "" | "jobs" | "fair" | "lra" | "sra"
   from: string;
   to: string;
 }
@@ -200,6 +215,7 @@ export const EMPTY_FILTERS: Filters = {
   employment: "",
   referral_status: "",
   hire_status: "",
+  source: "",
   from: "",
   to: "",
 };

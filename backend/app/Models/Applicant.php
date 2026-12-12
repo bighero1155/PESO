@@ -24,4 +24,10 @@ class Applicant extends Model
     {
         return $this->hasMany(Application::class);
     }
+
+    /** Job Fair / LRA / SRA registrations (with ->event and ->positions). */
+    public function eventRegistrations(): HasMany
+    {
+        return $this->hasMany(EventRegistration::class);
+    }
 }

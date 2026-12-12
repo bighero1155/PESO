@@ -31,6 +31,13 @@ class ApplicantAdminController extends Controller
         'Other',
     ];
 
+    /** "Applied through" filter: Job Matching, or an event kind. */
+    private const SOURCES = ['jobs', 'fair', 'lra', 'sra'];
+    private const KIND_LABEL = ['fair' => 'Job Fair', 'lra' => 'LRA', 'sra' => 'SRA'];
+
+    /** Everything the list, the View window and the CSV show (one query per relation, no N+1). */
+    private const WITH = ['applications', 'eventRegistrations.event', 'eventRegistrations.positions'];
+
     public function __construct(private J $jobs)
     {
     }
@@ -40,7 +47,7 @@ class ApplicantAdminController extends Controller
     {
         $perPage = min(max((int) $request->input('per_page', 25), 1), 100);
 
-        $page = $this->filtered($request)->with('applications')->orderByDesc('id')->paginate($perPage);
+        $page = $this->filtered($request)->with(self::WITH)->orderByDesc('id')->paginate($perPage);
 
         return response()->json([
             'success'    => true,
@@ -54,7 +61,7 @@ class ApplicantAdminController extends Controller
     // ── GET /api/admin/applicants/{id} ────────────────────────────────────────
     public function show(int $id): JsonResponse
     {
-        $a = Applicant::with('applications')->find($id) ?? J::refuse('Applicant not found.', 404);
+        $a = Applicant::with(self::WITH)->find($id) ?? J::refuse('Applicant not found.', 404);
 
         return response()->json(['success' => true, 'applicant' => $this->fullArray($a)]);
     }
@@ -197,7 +204,7 @@ class ApplicantAdminController extends Controller
             $purpose = "Other: $detail";
         }
 
-        $q     = $this->filtered($request)->with('applications');
+        $q     = $this->filtered($request)->with(self::WITH);
         $rows  = (clone $q)->count();
         $stamp = now('Asia/Manila')->format('Y-m-d');
 
@@ -207,7 +214,7 @@ class ApplicantAdminController extends Controller
             'target' => 'applicants',
             'status' => 'ok',
             'detail' => "purpose: $purpose | rows: $rows | filters: " . json_encode($request->only(
-                ['search', 'education', 'employment', 'job_id', 'referral_status', 'hire_status', 'from', 'to']
+                ['search', 'education', 'employment', 'job_id', 'referral_status', 'hire_status', 'source', 'from', 'to']
             )),
         ]);
 
@@ -215,7 +222,7 @@ class ApplicantAdminController extends Controller
             'Gender', 'Civil Status', 'Has Disability', 'Disability Details', 'Employment Status', 'Employment Type',
             'Employment Details', 'Months Looking For Work', 'Unemployed Reason', 'Unemployed Details', 'OFW Status',
             '4Ps Beneficiary', 'Preferred Occupation', 'Preferred Work Location', 'Languages', 'School',
-            'Degree / Course', 'Educational Attainment', 'Skills', 'Positions Applied For', 'Resume Link'];
+            'Degree / Course', 'Educational Attainment', 'Skills', 'Positions Applied For', 'Resume Link', 'Event Registrations'];
 
         return response()->streamDownload(function () use ($q, $headers) {
             $out = fopen('php://output', 'w');
@@ -241,6 +248,7 @@ class ApplicantAdminController extends Controller
                         26 => implode(', ', $a->skills ?? []),
                         27 => $a->applications->map(fn ($x) => "{$x->company} - {$x->position} ({$this->hireStatus($x)})")->implode(', '),
                         28 => $a->resume_link,
+                        29 => $this->registrationsText($a),
                     ]));
                 }
             });
@@ -261,7 +269,8 @@ class ApplicantAdminController extends Controller
             $q->where(function ($w) use ($like) {
                 $w->whereRaw("CONCAT_WS(' ', first_name, middle_name, last_name) LIKE ?", [$like])
                   ->orWhere('email', 'like', $like)
-                  ->orWhereHas('applications', fn ($a) => $a->where('position', 'like', $like)->orWhere('company', 'like', $like));
+                  ->orWhereHas('applications', fn ($a) => $a->where('position', 'like', $like)->orWhere('company', 'like', $like))
+                  ->orWhereHas('eventRegistrations.positions', fn ($p) => $p->where('position', 'like', $like)->orWhere('company', 'like', $like));
             });
         }
 
@@ -281,6 +290,11 @@ class ApplicantAdminController extends Controller
             $q->whereHas('applications', fn ($a) => $hs === 'New'
                 ? $a->where(fn ($w) => $w->where('hire_status', 'New')->orWhereNull('hire_status'))
                 : $a->where('hire_status', $hs));
+        }
+        if (($src = $r->string('source')->toString()) !== '' && in_array($src, self::SOURCES, true)) {
+            $src === 'jobs'
+                ? $q->whereHas('applications')
+                : $q->whereHas('eventRegistrations.event', fn ($e) => $e->where('kind', $src));
         }
         if ($from = $this->day($r->input('from'))) {
             $q->where('created_at', '>=', $from);
@@ -337,6 +351,36 @@ class ApplicantAdminController extends Controller
         ])->values()->all();
     }
 
+    /** Job Fair / LRA / SRA registrations, newest event first. Events have no hiring status (employers only see a read-only list). */
+    private function registrationsArray(Applicant $a): array
+    {
+        $today = now('Asia/Manila')->toDateString();
+
+        return $a->eventRegistrations
+            ->filter(fn ($r) => $r->event !== null)
+            ->sortByDesc(fn ($r) => $r->event->event_date?->toDateString() ?? '')
+            ->map(fn ($r) => [
+                'id'           => $r->id,
+                'kind'         => $r->event->kind,
+                'kindLabel'    => self::KIND_LABEL[$r->event->kind] ?? 'Event',
+                'eventName'    => $r->event->name,
+                'eventDate'    => $r->event->event_date?->toDateString(),
+                'past'         => $r->event->event_date !== null && $r->event->event_date->toDateString() < $today,
+                'registeredAt' => $r->created_at?->copy()->timezone('Asia/Manila')->toDateTimeString(),
+                'positions'    => $r->positions->map(fn ($p) => ['company' => $p->company, 'position' => $p->position])->values()->all(),
+            ])->values()->all();
+    }
+
+    /** CSV cell: "LRA - Name (2026-12-30): Position @ Company, ..." for each registration. */
+    private function registrationsText(Applicant $a): string
+    {
+        return collect($this->registrationsArray($a))->map(function ($r) {
+            $pos = collect($r['positions'])->map(fn ($p) => "{$p['position']} @ {$p['company']}")->implode(', ');
+
+            return "{$r['kindLabel']} - {$r['eventName']} ({$r['eventDate']}): " . ($pos !== '' ? $pos : 'Registered - no position chosen');
+        })->implode(' | ');
+    }
+
     /** The employer's hiring status for one application (New / Interview / Hired / Not selected). */
     private function hireStatus(Application $x): string
     {
@@ -355,6 +399,7 @@ class ApplicantAdminController extends Controller
             'employmentStatus' => $a->employment_status,
             'resumeLink'       => $a->resume_link,
             'applications'     => $this->applicationsArray($a),
+            'registrations'    => $this->registrationsArray($a),
         ];
     }
 

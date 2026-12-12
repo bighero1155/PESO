@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { api, downloadApplicantsCsv, EDUCATION_LEVELS, EMPTY_FILTERS, EXPORT_PURPOSES, HIRE_STATUSES } from "./adminApi";
-import type { ApplicantDetail, ApplicantInput, ApplicantsPage, ApplicationRow, Filters, HireStatus, ReferralStatus, Stats } from "./adminApi";
+import type { ApplicantDetail, ApplicantInput, ApplicantRow, ApplicantsPage, ApplicationRow, Filters, HireStatus, ReferralStatus, Stats } from "./adminApi";
 import { Badge, Button, COLORS, ErrorBox, Field, Modal, Panel, fmtDateTime, inputStyle, useToast } from "./adminUi";
 import type { ToastFn } from "./adminUi";
 import { ColumnChart, Donut, HBars, RankedList, RingGauges, StackedBar, TrendChart } from "./StatsCharts";
@@ -734,9 +735,144 @@ function ApplicantDetailModal({
               )}
             </div>
           ))}
+          {a.applications.length === 0 && (
+            <p style={{ color: COLORS.mutedText, fontSize: "0.82rem", margin: "0 0 14px" }}>No Job Matching applications.</p>
+          )}
+
+          <div style={{ fontSize: "0.63rem", fontWeight: 800, letterSpacing: 2.5, textTransform: "uppercase", color: COLORS.red, paddingBottom: 6, borderBottom: "1.5px solid #f0f2f8", margin: "18px 0 10px" }}>
+            Event registrations (Job Fair · LRA · SRA)
+          </div>
+          {a.registrations.length === 0 && (
+            <p style={{ color: COLORS.mutedText, fontSize: "0.82rem", margin: 0 }}>No event registrations.</p>
+          )}
+          {a.registrations.map(r => (
+            <div key={r.id} style={{ border: "1.5px solid rgba(26,29,94,0.1)", borderRadius: 10, padding: "12px 14px", marginBottom: 10, opacity: r.past ? 0.75 : 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <Badge tone={KIND_TONE[r.kind]}>{r.kindLabel}</Badge>
+                <span style={{ fontWeight: 700, color: COLORS.navy, fontSize: "0.9rem" }}>{r.eventName}</span>
+                {r.past && <Badge tone="gray">Past event</Badge>}
+              </div>
+              <div style={{ color: COLORS.bodyText, fontSize: "0.78rem", margin: "4px 0 8px" }}>
+                Event date {r.eventDate ?? "—"} · registered {fmtDateTime(r.registeredAt)}
+              </div>
+              {r.positions.length === 0 ? (
+                <span style={{ color: COLORS.mutedText, fontSize: "0.8rem" }}>Registered – no position chosen</span>
+              ) : (
+                r.positions.map((p, i) => (
+                  <div key={i} style={{ fontSize: "0.82rem", color: COLORS.navy, padding: "3px 0" }}>
+                    <strong>{p.position}</strong> <span style={{ color: COLORS.bodyText }}>– {p.company}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          ))}
         </>
       )}
     </Modal>
+  );
+}
+
+// ── "Positions applied" cell: one label per source, each opens like a dropdown ──
+
+const KIND_TONE = { fair: "red", lra: "green", sra: "amber" } as const;
+
+/** "2026-12-30" -> "Dec 30" (adds the year when it isn't this year). */
+function shortDate(iso: string | null): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1] ?? "";
+  return y === new Date().getFullYear() ? `${month} ${d}` : `${month} ${d}, ${y}`;
+}
+
+/** Keeps a label badge on one line inside the narrow cell. */
+const Tag = ({ children }: { children: ReactNode }) => <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>{children}</span>;
+
+function PositionsCell({ a }: { a: ApplicantRow }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const toggle = (key: string) => setOpen(o => ({ ...o, [key]: !o[key] }));
+
+  if (a.applications.length === 0 && a.registrations.length === 0) {
+    return <span style={{ color: COLORS.mutedText }}>—</span>;
+  }
+
+  const failed = a.applications.some(x => x.status === "failed" || x.status === "no-employer");
+
+  const header = (key: string, label: ReactNode, count: string, title?: string, faded?: boolean) => (
+    <button
+      type="button"
+      onClick={() => toggle(key)}
+      aria-expanded={!!open[key]}
+      title={title}
+      style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", background: open[key] ? "#f6f7fb" : "transparent", border: "1px solid rgba(26,29,94,0.1)", borderRadius: 8, padding: "5px 8px", cursor: "pointer", textAlign: "left", fontFamily: "inherit", opacity: faded ? 0.7 : 1 }}
+    >
+      {label}
+      <span style={{ marginLeft: "auto", color: COLORS.mutedText, fontSize: "0.72rem", whiteSpace: "nowrap" }}>{count}</span>
+      <span style={{ color: COLORS.navy, fontSize: "0.6rem", transform: open[key] ? "rotate(180deg)" : "none", transition: "transform .15s" }}>▼</span>
+    </button>
+  );
+
+  const plural = (n: number) => `${n} position${n === 1 ? "" : "s"}`;
+
+  return (
+    <div style={{ display: "grid", gap: 5 }}>
+      {a.applications.length > 0 && (
+        <div>
+          {header(
+            "jobs",
+            <>
+              <Tag><Badge tone="navy">Job Matching</Badge></Tag>
+              {failed && <span style={{ color: COLORS.red, fontSize: "0.68rem", fontWeight: 700 }}>Email failed</span>}
+            </>,
+            plural(a.applications.length),
+          )}
+          {open.jobs && (
+            <div style={{ padding: "6px 4px 2px 10px" }}>
+              {a.applications.map(app => (
+                <div key={app.id} title={`${app.company} — referral email: ${STATUS_LABEL[app.status]}`} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+                  <span style={{ fontSize: "0.8rem", color: COLORS.navy, fontWeight: 600 }}>{app.position}</span>
+                  <Badge tone={HIRE_TONE[app.hireStatus]}>{app.hireStatus}</Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {a.registrations.map(r => {
+        const key = `r${r.id}`;
+        return (
+          <div key={key}>
+            {header(
+              key,
+              <>
+                <Tag><Badge tone={KIND_TONE[r.kind]}>{r.kindLabel}</Badge></Tag>
+                <span style={{ fontSize: "0.72rem", color: COLORS.bodyText, whiteSpace: "nowrap" }}>
+                  {shortDate(r.eventDate)}
+                </span>
+              </>,
+              r.positions.length ? plural(r.positions.length) : "no position",
+              `${r.eventName}${r.past ? " (past event)" : ""}`,
+              r.past,
+            )}
+            {open[key] && (
+              <div style={{ padding: "6px 4px 2px 10px" }}>
+                <div style={{ fontSize: "0.74rem", color: COLORS.bodyText, marginBottom: 4 }}>{r.eventName}{r.past ? " · past event" : ""}</div>
+                {r.positions.length === 0 ? (
+                  <span style={{ fontSize: "0.78rem", color: COLORS.mutedText }}>Registered – no position chosen</span>
+                ) : (
+                  r.positions.map((p, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}>
+                      <span style={{ fontSize: "0.8rem", color: COLORS.navy, fontWeight: 600 }}>{p.position}</span>
+                      <Badge tone="gray" title={p.company}>Registered</Badge>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -944,6 +1080,15 @@ export default function AdminApplicants() {
               {HIRE_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </Field>
+          <Field label="Applied through">
+            <select style={inputStyle} value={draft.source} onChange={e => set({ source: e.target.value })}>
+              <option value="">All</option>
+              <option value="jobs">Job Matching</option>
+              <option value="fair">Job Fair</option>
+              <option value="lra">LRA</option>
+              <option value="sra">SRA</option>
+            </select>
+          </Field>
           <Field label="From">
             <input style={inputStyle} type="date" value={draft.from} onChange={e => set({ from: e.target.value })} />
           </Field>
@@ -973,7 +1118,7 @@ export default function AdminApplicants() {
                 <th>Contact</th>
                 <th>Education</th>
                 <th>Employment</th>
-                <th>Positions &amp; hiring status</th>
+                <th>Positions applied</th>
                 <th>Resume</th>
                 <th />
               </tr>
@@ -987,20 +1132,8 @@ export default function AdminApplicants() {
                   <td style={{ whiteSpace: "nowrap" }}>{a.contact}</td>
                   <td><Badge tone="navy">{a.education || "—"}</Badge></td>
                   <td><Badge tone={a.employmentStatus === "Employed" ? "green" : "amber"}>{a.employmentStatus}</Badge></td>
-                  <td style={{ maxWidth: 320 }}>
-                    {a.applications.map(app => (
-                      <div
-                        key={app.id}
-                        title={`${app.company} — referral email: ${STATUS_LABEL[app.status]}`}
-                        style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 4 }}
-                      >
-                        <span style={{ fontSize: "0.8rem", color: COLORS.navy, fontWeight: 600 }}>{app.position}</span>
-                        <Badge tone={HIRE_TONE[app.hireStatus]}>{app.hireStatus}</Badge>
-                        {(app.status === "failed" || app.status === "no-employer") && (
-                          <span style={{ color: COLORS.red, fontSize: "0.7rem", fontWeight: 700 }}>Email failed</span>
-                        )}
-                      </div>
-                    ))}
+                  <td style={{ minWidth: 240, maxWidth: 340 }}>
+                    <PositionsCell a={a} />
                   </td>
                   <td>
                     {a.resumeLink ? (

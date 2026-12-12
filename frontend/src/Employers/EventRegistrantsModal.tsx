@@ -35,7 +35,7 @@ export default function EventRegistrantsModal({ eventName, load, onClose }: Prop
   const shown = (rows ?? []).filter(
     (r) =>
       !needle ||
-      [r.name, r.education, r.degree, r.preferredOccupation, r.preferredWorkLocation, r.skills.join(" ")]
+      [r.name, r.education, r.degree, r.preferredOccupation, r.preferredWorkLocation]
         .join(" ")
         .toLowerCase()
         .includes(needle),
@@ -71,7 +71,7 @@ export default function EventRegistrantsModal({ eventName, load, onClose }: Prop
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search name, course, skill, occupation…"
+            placeholder="Search name, course, occupation…"
             style={{ width: "100%", padding: "9px 12px", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14, boxSizing: "border-box" }}
           />
         </div>
@@ -87,7 +87,7 @@ export default function EventRegistrantsModal({ eventName, load, onClose }: Prop
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
-                  {["Name", "Age", "Gender", "Education", "Employment", "Preferred job", "Location", "Languages", "Skills", "Registered"].map((h) => (
+                  {["Name", "Age", "Gender", "Education", "Employment", "Preferred job", "Location", "Languages", "Registered"].map((h) => (
                     <th key={h} style={th}>{h}</th>
                   ))}
                 </tr>
@@ -107,7 +107,6 @@ export default function EventRegistrantsModal({ eventName, load, onClose }: Prop
                     <td style={td}>{r.preferredOccupation || "—"}</td>
                     <td style={td}>{r.preferredWorkLocation || "—"}</td>
                     <td style={td}>{r.languages || "—"}</td>
-                    <td style={td}>{r.skills.length ? r.skills.join(", ") : "—"}</td>
                     <td style={{ ...td, whiteSpace: "nowrap" }}>{r.registeredOn ? new Date(r.registeredOn).toLocaleDateString() : "—"}</td>
                   </tr>
                 ))}

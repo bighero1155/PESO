@@ -72,8 +72,7 @@ export interface EventRegistrant {
   preferredOccupation: string;
   preferredWorkLocation: string;
   languages: string;
-  skills: string[];
-  registeredOn: string | null;
+  registeredOn: string | null;   // skills are not shown: event forms don't ask for them (only Job Matching does)
 }
 
 /** An event the employer is part of. The dashboard only has a registrant count; the list is loaded on demand. */

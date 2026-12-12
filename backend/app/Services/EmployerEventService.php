@@ -142,7 +142,6 @@ class EmployerEventService
                     'preferredOccupation'   => (string) $a->preferred_occupation,
                     'preferredWorkLocation' => (string) $a->preferred_work_location,
                     'languages'             => implode(', ', $a->languages ?? []) . ($a->other_language ? " ({$a->other_language})" : ''),
-                    'skills'                => array_values($a->skills ?? []),
                     'registeredOn'          => $r->created_at?->copy()->timezone('Asia/Manila')->format('Y-m-d'),
                 ];
             })
